@@ -47,6 +47,12 @@ def test_every_sbatch_template_pins_partition_exclusion_and_whole_node():
             text = template.read_text()
             assert '"$(hostname -s)" == "${HW_BENCH_SEARCH_NODE}"' in text
             assert 'HW_BENCH_SEARCH_NODE:?' in text
+        elif template.name == "nocap.sbatch":
+            # The no-cap campaign pins the Flat node itself and refuses any other host.
+            text = template.read_text()
+            assert '"$(hostname -s)" == "${HW_BENCH_NOCAP_NODE}"' in text
+            assert 'HW_BENCH_NOCAP_NODE:?' in text
+            assert f'"${{HW_BENCH_NOCAP_NODE}}" == {FLAT_NODE}' in text
         else:
             assert f"--exclude={FLAT_NODE}" in directives, template
         assert "--partition=cresco8_hbm" in directives, template
@@ -63,6 +69,11 @@ def test_every_slurm_invocation_in_scripts_excludes_the_flat_node():
                     assert '--nodelist="${HW_BENCH_SEARCH_NODE}"' in line
                     assert "--exclusive --mem=0" in line
                     assert "slurm/bandwidth_search.sbatch" in line
+                    continue
+                if script.name == "submit_nocap.sh":
+                    assert '--nodelist="${HW_BENCH_NOCAP_NODE}"' in line
+                    assert "--exclusive --mem=0" in line
+                    assert "slurm/nocap.sbatch" in line
                     continue
                 assert f"--exclude={FLAT_NODE}" in line.replace('"', ""), (
                     f"{script.name}: Slurm call without --exclude={FLAT_NODE}: {line}"

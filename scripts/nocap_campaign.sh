@@ -1,0 +1,477 @@
+#!/usr/bin/env bash
+# The no-power-cap campaign on the Flat node: the node used to run at a 350 W PL1 with the PCU
+# clipping for power in every high-bandwidth interval; it now runs with no power cap and core
+# clocks nominally fixed at 1900 MHz, inside the shared partition. Baseline configurations run
+# again unchanged (binaries, flags, element counts, bindings, iteration counts, labels), with the
+# same system-wide perf session beside every launch and, new, a turbostat session beside it, to
+# see whether the per-socket HBM bandwidth (530-590 GB/s capped) moves.
+#
+# Usage: nocap_campaign.sh [--dry-run] STAGE OUT BLOCK      (or NOCAP_DRY_RUN=1)
+#   One invocation is one block and one campaign directory. It runs ON the node, inside the
+#   exclusive allocation of slurm/nocap.sbatch (HW_BENCH_EXCLUSIVE=1, SLURM_JOB_ID); --dry-run
+#   prints the launches of the block with a wall-time estimate each and touches nothing.
+# Blocks, in priority order:
+#   smoke      run_campaign.py part uidle (perf + turbostat), then one counted 56-core read of
+#              constants on socket 0's HBM, about 10 s of steady state
+#   e6         scripts/streamgap_e6.sh again (4 patterns x HBM/DDR x 3 rotated repeats)
+#   ustreams   run_campaign.py part ustreams (HW_BENCH_SKIP_ISA=1 leaves out the six compute peaks)
+#   e7c        scripts/streamgap_e7c.sh again (18 configurations + 2 reads x 3 rotated repeats)
+#   uloaded    run_campaign.py part uloaded (HBM and DDR)
+#   sustained  two 120 s counted 56-core reads on socket 0's HBM, constants and random mantissas
+#   dual       the read cases of run_campaign.py part udual (both sockets on local HBM, on DDR,
+#              each with its one-socket control)
+# Every launch: foreign-job check (the allocation's own job excepted), perf (uncore.BASE_EVENTS,
+# 100 ms) and turbostat (hwbench.turbostat's command, 100 ms) ended with the launch, both gzipped,
+# and a thermal watchdog: any package at TjMax - 5 C kills the launch, writes ABORT_THERMAL and
+# stops the block (exit 3); so do PCU thermal-limit cycles in the steady state of a launch
+# (scripts/nocap_check.py thermal). Node state (scripts/nocap_node_state.sh) at start and end.
+# Nothing here changes the node's configuration; sudo is used only for perf stat and turbostat.
+set -euo pipefail
+DRY="${NOCAP_DRY_RUN:-0}"
+if [[ "${1:-}" == --dry-run ]]; then
+  DRY=1
+  shift
+fi
+STAGE="${1:?staged source tree}"
+OUT="${2:?campaign output directory}"
+BLOCK="${3:?block: smoke|e6|ustreams|e7c|uloaded|sustained|dual}"
+case "${BLOCK}" in
+  smoke | e6 | ustreams | e7c | uloaded | sustained | dual) ;;
+  *) echo "unknown block: ${BLOCK}" >&2; exit 2 ;;
+esac
+PY="${NOCAP_PYTHON:-python3}"
+export PYTHONPATH="${STAGE}/src${PYTHONPATH:+:${PYTHONPATH}}"
+CHECK="${STAGE}/scripts/nocap_check.py"
+SNAPSHOT_SCRIPT="${STAGE}/scripts/nocap_node_state.sh"
+REPEATS="${STREAMGAP_REPEATS:-3}"
+READ_E=1073741824  # doubles in the 8 GiB read working set of the thesis (E6, E7c)
+ARRAY_E=357913920  # elements per array of the thesis 8 GiB, three-array Triad (E7c)
+# About 10 s of 56-core HBM read after the first 2 s: 13.6 s of kernel at the capped 15.1 ms per
+# iteration (E6), 11.7 s at 650 GB/s.
+SMOKE_NTIMES=900
+SUSTAINED_S=120
+CAL_NTIMES=100
+THERMAL_MARGIN_C=5
+BUILD="${OUT}/build"
+TOTAL=0
+LAUNCHES=0
+LABEL=""
+
+log() {
+  if ((DRY)); then echo "$*"; else echo "[$(date -u +%H:%M:%S)] $*" | tee -a "${OUT}/run.log"; fi
+}
+
+# ---------------------------------------------------------------- process control
+tree() {
+  local p
+  echo "$1"
+  for p in $(pgrep -P "$1" || true); do tree "${p}"; done
+}
+# Parents first, so nothing spawns a replacement; root-owned perf/turbostat end with their workload.
+kill_tree() {
+  local pids
+  pids="$(tree "$1")"
+  # shellcheck disable=SC2086 # one pid per word
+  kill -TERM ${pids} 2>/dev/null || true
+}
+
+# ---------------------------------------------------------------- guards
+# check_alone [own]: no Slurm job but the allocation's own on this node ("own": it must be listed).
+check_alone() {
+  local listing="" others try
+  for try in 1 2 3; do
+    if listing="$(squeue -h -w "${HOST}" -o '%i %u %T' 2>&1)"; then
+      others="$(awk -v own="${SLURM_JOB_ID}" '$1 != own' <<<"${listing}")"
+      if [[ -n "${others}" ]]; then
+        log "foreign Slurm job on ${HOST}: ${others}"
+        exit 1
+      fi
+      if [[ "${1:-}" == own ]] && ! awk -v own="${SLURM_JOB_ID}" '$1 == own {found = 1} END {exit !found}' <<<"${listing}"; then
+        log "squeue does not list the own job ${SLURM_JOB_ID} on ${HOST}"
+        exit 1
+      fi
+      return 0
+    fi
+    sleep 5
+  done
+  log "squeue failed (${try} tries): ${listing}"
+  exit 1
+}
+
+# ---------------------------------------------------------------- thermal stop
+abort_thermal() {
+  { date -u +%FT%TZ; echo "launch: ${LABEL}"; printf '%s\n' "$@"; } >"${OUT}/ABORT_THERMAL"
+}
+# PCU thermal-limit cycles in the steady state of the given sessions: stop the block.
+check_pcu_thermal() {
+  local out rc=0
+  out="$("${PY}" "${CHECK}" thermal "$@" 2>&1)" || rc=$?
+  case "${rc}" in
+    0) ;;
+    3) abort_thermal "PCU thermal-limit cycles in steady state (first 2 s and last 0.5 s excluded)" "${out}"
+       log "thermal stop: ${out}"
+       exit 3 ;;
+    *) log "thermal-limit check failed (${rc}): ${out}"; exit 1 ;;
+  esac
+}
+# Sessions of run_campaign records that appeared since the last look (watchdog of a part).
+scan_records() {
+  local f out rc
+  for f in "${OUT}"/records/*.perf.csv.gz; do
+    [[ -e "${f}" ]] || continue
+    if grep -qxF "${f}" "${CHECKED}" 2>/dev/null; then continue; fi
+    rc=0
+    out="$("${PY}" "${CHECK}" thermal "${f}" 2>&1)" || rc=$?
+    if ((rc == 3)); then
+      abort_thermal "PCU thermal-limit cycles in steady state" "${out}"
+      kill_tree "$1"
+      return 1
+    fi
+    # A session still being written fails to parse: look again next time.
+    if ((rc == 0)); then echo "${f}" >>"${CHECKED}"; fi
+  done
+}
+# watchdog PID SCAN: package temperature every second while PID runs; SCAN=1 also checks records.
+watchdog() {
+  local pid="$1" scan="$2" tick=0 f t
+  while kill -0 "${pid}" 2>/dev/null; do
+    for f in "${TEMP_INPUTS[@]}"; do
+      t="$(<"${f}")" || continue
+      if ((t >= LIMIT_MC)); then
+        abort_thermal "package temperature ${t} mC (${f}) reached TjMax - ${THERMAL_MARGIN_C} C = ${LIMIT_MC} mC" \
+          "TjMax ${TJMAX_C} C from ${TJMAX_SOURCE} (${TJMAX_FILE})"
+        kill_tree "${pid}"
+        return 0
+      fi
+    done
+    tick=$((tick + 1))
+    if ((scan && tick % 5 == 0)); then scan_records "${pid}" || return 0; fi
+    sleep 1
+  done
+}
+
+# ---------------------------------------------------------------- sessions
+# Back-to-back turbostat runs (hwbench.turbostat's command and chunk) while PID runs.
+sample_turbostat() {
+  local pid="$1" out="$2" rc
+  : >"${out}"
+  while kill -0 "${pid}" 2>/dev/null; do
+    rc=0
+    "${TURBOSTAT[@]}" >>"${out}" 2>&1 || rc=$?
+    if ((rc)); then
+      echo "turbostat exited ${rc}" >>"${out}"
+      return 1
+    fi
+  done
+}
+
+plan() {
+  printf '  ~%5ss  %s\n' "$1" "$2"
+  TOTAL=$((TOTAL + $1))
+  LAUNCHES=$((LAUNCHES + 1))
+}
+
+# counted LABEL NODE CORES BIND EST args...: one stream_gap launch on socket 0's cores with perf,
+# turbostat and the watchdog beside it (EST: dry-run wall-time estimate, seconds).
+counted() {
+  local label="$1" node="$2" cores="$3" bind="$4" est="$5"
+  shift 5
+  if ((DRY)); then
+    plan "${est}" "${label}  [${cores} cores ${bind}, membind ${node}] stream_gap $*"
+    return 0
+  fi
+  check_alone
+  LABEL="${label}"
+  local rec="${OUT}/records/${label}" pid tpid wpid prc=0 rc=0
+  if [[ -e "${rec}.json" ]]; then log "refusing to overwrite ${rec}.json"; exit 1; fi
+  OMP_NUM_THREADS="${cores}" OMP_PLACES=cores OMP_PROC_BIND="${bind}" \
+    numactl --physcpubind="${S0_CPUS}" --membind="${node}" "${BUILD}/stream_gap" --label "${label}" "$@" \
+    >"${rec}.json" &
+  pid=$!
+  sample_turbostat "${pid}" "${rec}.turbostat.txt" &
+  tpid=$!
+  watchdog "${pid}" 0 &
+  wpid=$!
+  sudo -n /usr/bin/perf stat -a --per-socket -I 100 -x, -e "${EVENTS}" \
+    -- tail -s 0.1 --pid="${pid}" -f /dev/null >"${rec}.perf.csv" 2>&1 || prc=$?
+  wait "${pid}" || rc=$?
+  wait "${wpid}" || true
+  wait "${tpid}" || log "turbostat session of ${label} failed: $(tail -n 3 "${rec}.turbostat.txt")"
+  gzip -n "${rec}.perf.csv" "${rec}.turbostat.txt"
+  if [[ -e "${OUT}/ABORT_THERMAL" ]]; then log "thermal stop during ${label}: $(cat "${OUT}/ABORT_THERMAL")"; exit 3; fi
+  if ((prc)); then log "perf session of ${label} failed (${prc})"; exit 1; fi
+  check_pcu_thermal "${rec}.perf.csv.gz"
+  "${PY}" "${CHECK}" summary "${rec}.perf.csv.gz" | tee -a "${OUT}/system/nocap_summary.txt" >>"${OUT}/run.log"
+  if ((rc)); then log "${label} exited ${rc}"; exit 1; fi
+}
+
+# run_part PART [VAR=1 ...]: one run_campaign.py part into this campaign directory, turbostat on.
+run_part() {
+  local part="$1" listing estimate isa pid wpid rc=0 f
+  shift
+  # ${@+"$@"}: no extra settings is not an unbound variable under bash 3.2 (dry runs on a laptop)
+  local -a cmd=(env ${@+"$@"} HW_BENCH_FLAT_TURBOSTAT=1 "${PY}" "${STAGE}/scripts/run_campaign.py" flat "${OUT}" --only "${part}")
+  if ((DRY)); then
+    listing="$("${cmd[@]}" --dry-run)"
+    estimate="$("${PY}" "${CHECK}" estimate --turbostat <<<"${listing}")"
+    echo "  run_campaign.py --only ${part}${*:+ $*} (HW_BENCH_FLAT_TURBOSTAT=1): $(head -n 1 <<<"${listing}")"
+    grep -v '^TOTAL_SECONDS=' <<<"${estimate}"
+    TOTAL=$((TOTAL + $(sed -n 's/^TOTAL_SECONDS=//p' <<<"${estimate}")))
+    LAUNCHES=$((LAUNCHES + $(grep -c '^  ~' <<<"${estimate}")))
+    if [[ "${part}" == ustreams ]]; then
+      isa="$(sed -n 's/^ *~ *\([0-9]*\)s  u1_isa.*/\1/p' <<<"${estimate}" | awk '{t += $1} END {print t + 0}')"
+      echo "  (the six ISA peaks u1_isa: ~${isa}s of these; HW_BENCH_SKIP_ISA=1 leaves them out)"
+    fi
+    return 0
+  fi
+  : "${AMX_CONTAINER:?AMX_CONTAINER (private container path) is required by run_campaign.py}"
+  check_alone
+  LABEL="run_campaign.py --only ${part}"
+  log "run_campaign.py --only ${part}${*:+ $*}"
+  "${cmd[@]}" --container "${AMX_CONTAINER}" >>"${OUT}/run.log" 2>&1 &
+  pid=$!
+  watchdog "${pid}" 1 &
+  wpid=$!
+  wait "${pid}" || rc=$?
+  wait "${wpid}" || true
+  # The block, not the part, completes the campaign directory.
+  if [[ -e "${OUT}/COMPLETED" ]]; then mv "${OUT}/COMPLETED" "${OUT}/system/run_campaign_${part}.COMPLETED"; fi
+  if [[ -e "${OUT}/ABORT_THERMAL" ]]; then log "thermal stop during ${part}: $(cat "${OUT}/ABORT_THERMAL")"; exit 3; fi
+  local -a perfs=()
+  for f in "${OUT}"/records/*.perf.csv.gz; do
+    if [[ -e "${f}" ]]; then perfs+=("${f}"); fi
+  done
+  if ((${#perfs[@]})); then
+    check_pcu_thermal "${perfs[@]}"
+    "${PY}" "${CHECK}" summary "${perfs[@]}" | tee -a "${OUT}/system/nocap_summary.txt" >>"${OUT}/run.log"
+  fi
+  if ((rc)); then log "run_campaign.py --only ${part} exited ${rc}"; exit 1; fi
+}
+
+node_state() {
+  if [[ ! -f "${SNAPSHOT_SCRIPT}" ]]; then log "missing ${SNAPSHOT_SCRIPT}"; exit 1; fi
+  bash "${SNAPSHOT_SCRIPT}" "${OUT}/system/node_state_$1"
+}
+
+meta() { "${PY}" "${CHECK}" meta "${OUT}/system/nocap_campaign.json" "$@"; }
+
+# ---------------------------------------------------------------- blocks
+block_smoke() {
+  run_part uidle
+  counted nocap_smoke_read_hbm_const "${S0_HBM}" "${S0_CORES}" close 18 \
+    --kernel read --init const --elements "${READ_E}" --ntimes "${SMOKE_NTIMES}"
+}
+
+# scripts/streamgap_e6.sh: same element count, iteration counts, pattern rotation and labels.
+block_e6() {
+  local inits=(varied const random zero) rep k init hbm_est
+  for rep in $(seq 1 "${REPEATS}"); do
+    log "repeat ${rep}"
+    for k in 0 1 2 3; do
+      init="${inits[$(((k + rep - 1) % 4))]}"
+      # Capped launch times (flat-streamgap_e6-20261019T212743Z: HBM 8.7-9.6 s, DDR 9.8 s) + 3 s.
+      case "${init}" in const | zero) hbm_est=12 ;; *) hbm_est=13 ;; esac
+      counted "e6_read_hbm_${init}_r${rep}" "${S0_HBM}" 56 close "${hbm_est}" \
+        --kernel read --init "${init}" --elements "${READ_E}" --ntimes 600
+      counted "e6_read_ddr_${init}_r${rep}" "${S0_DDR}" 56 close 13 \
+        --kernel read --init "${init}" --elements "${READ_E}" --ntimes 300
+    done
+  done
+}
+
+# scripts/streamgap_e7c.sh: same configurations, iteration counts, rotation and labels.
+block_e7c() {
+  # One configuration per line: tier|name|cores|bind|width|store|unroll|reads|init|pad|estimate,
+  # the estimate being the capped launch time (flat-streamgap_e7c-20261101T103151Z) + 3 s.
+  local -a configs=()
+  add() { configs+=("$1|$2|${3:-56}|${4:-close}|${5:-512}|${6:-nt}|${7:-8}|${8:-2}|${9:-const}|${10:-0}|${11}"); }
+  add hbm ref_u8 "" "" "" "" "" "" "" "" 7
+  add hbm reads_1 56 close 512 nt 8 1 "" "" 6
+  add hbm data_varied_u8 56 close 512 nt 8 2 varied "" 8
+  add hbm cores_28 28 close "" "" "" "" "" "" 9
+  add ddr ref_u8 "" "" "" "" "" "" "" "" 9
+  add ddr reads_1 56 close 512 nt 8 1 "" "" 7
+  add ddr data_varied_u8 56 close 512 nt 8 2 varied "" 9
+  add ddr cores_28 28 close "" "" "" "" "" "" 9
+  add hbm reads_4 56 close 512 nt 8 4 "" "" 10
+  add hbm cores_36 36 close "" "" "" "" "" "" 8
+  add hbm cores_42 42 close "" "" "" "" "" "" 8
+  add hbm cores_48 48 close "" "" "" "" "" "" 7
+  add hbm cores_52 52 close "" "" "" "" "" "" 7
+  add hbm width256_u8 56 close 256 nt 8 "" "" "" 7
+  add hbm store_reg_u8 56 close 512 reg 8 "" "" "" 7
+  add hbm pad_67 56 close 512 nt 8 2 const 67 7
+  local total=${#configs[@]} rep shift_by k i tier name cores bind width store unroll reads init pad est node ntimes
+  for rep in $(seq 1 "${REPEATS}"); do
+    log "repeat ${rep}"
+    shift_by=$(((rep - 1) * total / REPEATS))
+    for k in $(seq 0 $((total - 1))); do
+      i=$(((k + shift_by) % total))
+      IFS='|' read -r tier name cores bind width store unroll reads init pad est <<<"${configs[$i]}"
+      node="${S0_HBM}"
+      ntimes=300
+      if [[ "${tier}" == ddr ]]; then node="${S0_DDR}"; ntimes=150; fi
+      counted "e7c_${tier}_${name}_r${rep}" "${node}" "${cores}" "${bind}" "${est}" --kernel mix --width "${width}" \
+        --store "${store}" --unroll "${unroll}" --reads "${reads}" --pad "${pad:-0}" --init "${init}" \
+        --elements "${ARRAY_E}" --ntimes "${ntimes}"
+    done
+    # the read-only kernel with constants, the E6 reference, once per repeat on each tier
+    counted "e7c_hbm_read_const_r${rep}" "${S0_HBM}" 56 close 7 --kernel read --init const --elements "${READ_E}" --ntimes 300
+    counted "e7c_ddr_read_const_r${rep}" "${S0_DDR}" 56 close 8 --kernel read --init const --elements "${READ_E}" --ntimes 150
+  done
+}
+
+# Two 120 s reads. stream_gap has no time mode: --ntimes is NOCAP_SUSTAINED_NTIMES if set, else
+# the rate of a 100-iteration calibration launch (same pattern, same binding) times 120 s.
+block_sustained() {
+  local init ntimes
+  for init in const random; do
+    if [[ -n "${NOCAP_SUSTAINED_NTIMES:-}" ]]; then
+      ntimes="${NOCAP_SUSTAINED_NTIMES}"
+    else
+      counted "nocap_sustained_cal_hbm_${init}" "${S0_HBM}" "${S0_CORES}" close 6 \
+        --kernel read --init "${init}" --elements "${READ_E}" --ntimes "${CAL_NTIMES}"
+      if ((DRY)); then
+        ntimes="<${SUSTAINED_S}s-at-calibrated-rate>"
+      else
+        ntimes="$("${PY}" "${CHECK}" calibrate "${OUT}/records/nocap_sustained_cal_hbm_${init}.json" --seconds "${SUSTAINED_S}")"
+        log "sustained ${init}: --ntimes ${ntimes} for ${SUSTAINED_S} s"
+      fi
+    fi
+    counted "nocap_sustained_read_hbm_${init}" "${S0_HBM}" "${S0_CORES}" close $((SUSTAINED_S + 5)) \
+      --kernel read --init "${init}" --elements "${READ_E}" --ntimes "${ntimes}"
+  done
+}
+
+run_block() {
+  case "${BLOCK}" in
+    smoke) block_smoke ;;
+    e6) block_e6 ;;
+    ustreams) run_part ustreams ;;
+    e7c) block_e7c ;;
+    uloaded) run_part uloaded ;;
+    sustained) block_sustained ;;
+    dual) run_part udual HW_BENCH_UDUAL_READS_ONLY=1 ;;
+  esac
+}
+
+# ---------------------------------------------------------------- dry run
+if ((DRY)); then
+  # A synthetic Flat-quadrant topology; on the node every id comes from hwbench.topology.
+  S0_CPUS=0-55 S0_CORES=56 S0_HBM=2 S0_DDR=0
+  echo "nocap block ${BLOCK} (dry run; NUMA ids shown for the synthetic topology, rediscovered on the node)"
+  if [[ -f "${SNAPSHOT_SCRIPT}" ]]; then
+    echo "  node-state snapshot: ${SNAPSHOT_SCRIPT} at start and end"
+  else
+    echo "  node-state snapshot: MISSING ${SNAPSHOT_SCRIPT} (the block would fail)"
+  fi
+  run_block
+  case "${BLOCK}" in
+    ustreams | uloaded | dual) setup=150 ;;  # nocap.sbatch build, run_campaign build and system info, snapshots
+    smoke) setup=170 ;;                     # the same and the stream_gap build
+    *) setup=90 ;;                          # nocap.sbatch build, stream_gap build, snapshots
+  esac
+  awk -v b="${BLOCK}" -v n="${LAUNCHES}" -v t="${TOTAL}" -v s="${setup}" 'BEGIN {
+    printf "%s: %d launches, ~%.1f min of launches + ~%.1f min set-up = ~%.1f min (queue wait not included)\n",
+      b, n, t / 60, s / 60, (t + s) / 60 }'
+  exit 0
+fi
+
+# ---------------------------------------------------------------- on the node
+[[ -n "${SLURM_JOB_ID:-}" && "${HW_BENCH_EXCLUSIVE:-}" == 1 ]] || {
+  echo "nocap_campaign.sh runs only inside the exclusive allocation of slurm/nocap.sbatch" >&2
+  exit 2
+}
+HOST="$(hostname -s)"
+FLAT_NODE="$("${PY}" -c "import sys; sys.path.insert(0, '${STAGE}/src'); from hwbench.execution import flat_node; print(flat_node())")"
+[[ "${HOST}" == "${FLAT_NODE}" && "${HOST}" == "${HW_BENCH_NOCAP_NODE:-}" ]] || {
+  echo "on ${HOST}; the campaign runs only on ${FLAT_NODE} (HW_BENCH_NOCAP_NODE=${HW_BENCH_NOCAP_NODE:-})" >&2
+  exit 2
+}
+if [[ -e "${OUT}/system/nocap_campaign.json" ]]; then
+  echo "${OUT} already holds a campaign; use a fresh directory" >&2
+  exit 2
+fi
+mkdir -p "${OUT}/records" "${OUT}/system" "${BUILD}"
+CHECKED="${OUT}/system/nocap_checked.txt"
+STARTED=0
+ENDED=0
+on_exit() {
+  local rc=$? p status=failed
+  trap - EXIT
+  for p in $(jobs -p); do kill_tree "${p}"; done
+  if ((rc)); then
+    if ((STARTED && !ENDED)); then bash "${SNAPSHOT_SCRIPT}" "${OUT}/system/node_state_end" >/dev/null 2>&1 || true; fi
+    if [[ -e "${OUT}/ABORT_THERMAL" ]]; then status=thermal_abort; else echo "exit ${rc} at $(date -u +%FT%TZ)" >"${OUT}/FAILED"; fi
+    meta status "\"${status}\"" exit_code "${rc}" finished_utc "\"$(date -u +%FT%TZ)\"" >/dev/null 2>&1 || true
+  fi
+  exit "${rc}"
+}
+trap on_exit EXIT
+
+log "block ${BLOCK} on ${HOST}, job ${SLURM_JOB_ID}"
+for _ in $(seq 1 120); do
+  awk '{exit !($1 < 0.5)}' /proc/loadavg && break
+  sleep 5
+done
+awk '{exit !($1 < 0.5)}' /proc/loadavg || { log "node not idle: $(cat /proc/loadavg)"; exit 1; }
+check_alone own
+
+# NUMA ids and CPU lists from the node, never assumed; anything but Flat quadrant is refused.
+"${PY}" -m hwbench.topology --expect-mode flat --output "${OUT}/system/topology.json" 2>&1 | tee -a "${OUT}/run.log" ||
+  { log "topology discovery failed"; exit 1; }
+TOPOLOGY="$("${PY}" "${CHECK}" topology "${OUT}/system/topology.json" --status /proc/self/status)" ||
+  { log "topology refused"; exit 1; }
+eval "${TOPOLOGY}"
+log "socket 0: CPUs ${S0_CPUS}, DDR node ${S0_DDR}, HBM node ${S0_HBM}; socket 1: CPUs ${S1_CPUS}, DDR node ${S1_DDR}, HBM node ${S1_HBM}"
+
+node_state start
+STARTED=1
+
+# Thermal stop: TjMax once per block, package temperatures from coretemp (no sudo).
+TEMP_INPUTS=()
+CRITS=()
+for label in /sys/devices/platform/coretemp.*/hwmon/hwmon*/temp*_label; do
+  [[ -r "${label}" ]] || continue
+  if [[ "$(<"${label}")" == "Package id "* ]]; then
+    TEMP_INPUTS+=("${label%_label}_input")
+    CRITS+=("${label%_label}_crit")
+  fi
+done
+if ((${#TEMP_INPUTS[@]} != 2)); then log "expected two coretemp package sensors, found ${#TEMP_INPUTS[@]}"; exit 1; fi
+TJMAX="$("${PY}" "${CHECK}" tjmax --snapshot "${OUT}/system/node_state_start" --crit "${CRITS[@]}")" ||
+  { log "TjMax not found"; exit 1; }
+eval "${TJMAX}"
+LIMIT_MC="$(awk -v t="${TJMAX_C}" -v m="${THERMAL_MARGIN_C}" 'BEGIN {printf "%d", (t - m) * 1000}')"
+log "thermal stop at ${LIMIT_MC} mC: TjMax ${TJMAX_C} C from ${TJMAX_SOURCE} (${TJMAX_FILE}); turbostat TCC ${TURBOSTAT_TCC_C}, coretemp crit ${CORETEMP_CRIT_C}"
+read -ra TURBOSTAT <<<"$("${PY}" "${CHECK}" turbostat-command --cpus "${FIRST_CPUS}")"
+EVENTS="$("${PY}" -c "import sys; sys.path.insert(0, '${STAGE}/src'); from hwbench import uncore; print(','.join(uncore.BASE_EVENTS.values()))")"
+echo "${EVENTS}" >"${OUT}/system/perf_events.txt"
+echo "${TURBOSTAT[*]}" >"${OUT}/system/turbostat_command.txt"
+
+meta schema_version 1 campaign_id "\"$(basename "${OUT}")\"" block "\"${BLOCK}\"" \
+  launch_method '"slurm_exclusive"' slurm_job_id "\"${SLURM_JOB_ID}\"" node "\"${HOST}\"" \
+  started_utc "\"$(date -u +%FT%TZ)\"" status '"running"' \
+  declared '{"power_cap": "none", "core_clock_mhz": 1900, "core_clock": "nominally fixed", "source": "the administrators reconfiguration of the node; declared, not measured here"}' \
+  measured_readback '{"node_state": ["system/node_state_start", "system/node_state_end"], "turbostat_per_launch": "records/<launch>.turbostat.txt.gz (Bzy_MHz, PkgWatt, RAMWatt, UncMHz, PkgTmp per package, 100 ms)", "perf_per_launch": "records/<launch>.perf.csv.gz (CAS bytes, package and DRAM energy, uncore and PCU clocks, PCU power- and thermal-limit cycles, 100 ms)", "summary": "system/nocap_summary.txt"}' \
+  thermal_stop "{\"tjmax_c\": ${TJMAX_C}, \"tjmax_source\": \"${TJMAX_SOURCE}\", \"tjmax_file\": \"${TJMAX_FILE}\", \"turbostat_tcc_c\": \"${TURBOSTAT_TCC_C}\", \"coretemp_crit_c\": \"${CORETEMP_CRIT_C}\", \"margin_c\": ${THERMAL_MARGIN_C}, \"limit_mc\": ${LIMIT_MC}, \"poll_s\": 1, \"pcu_thermal_cycles\": \"steady state: first 2 s and last 0.5 s of each launch excluded\"}" \
+  topology "{\"s0_cpus\": \"${S0_CPUS}\", \"s0_ddr\": ${S0_DDR}, \"s0_hbm\": ${S0_HBM}, \"s1_cpus\": \"${S1_CPUS}\", \"s1_ddr\": ${S1_DDR}, \"s1_hbm\": ${S1_HBM}}" \
+  options "{\"HW_BENCH_SKIP_ISA\": \"${HW_BENCH_SKIP_ISA:-}\", \"NOCAP_SUSTAINED_NTIMES\": \"${NOCAP_SUSTAINED_NTIMES:-}\", \"STREAMGAP_REPEATS\": ${REPEATS}}" \
+  replicates '{"smoke": "run_campaign.py uidle + one counted 56-core HBM read", "e6": "scripts/streamgap_e6.sh (flat-streamgap_e6-20261019T212743Z)", "ustreams": "run_campaign.py ustreams (flat-ustreams-20261019T205225Z)", "e7c": "scripts/streamgap_e7c.sh (flat-streamgap_e7c-20261101T103151Z)", "uloaded": "run_campaign.py uloaded (flat-uloaded-20261019T211812Z)", "sustained": "new: two 120 s counted reads", "dual": "run_campaign.py udual, read cases (flat-udual-20261031T182202Z)"}' \
+  source_sha256 "$(cd "${STAGE}" && "${PY}" -c 'import hashlib, json, sys; print(json.dumps({p: hashlib.sha256(open(p, "rb").read()).hexdigest() for p in sys.argv[1:]}))' \
+    scripts/nocap_campaign.sh scripts/nocap_check.py benchmarks/streamgap/stream_gap.c scripts/run_campaign.py src/hwbench/execution.py)"
+
+case "${BLOCK}" in
+  smoke | e6 | e7c | sustained)
+    gcc -O3 -march=sapphirerapids -fopenmp -std=gnu11 -Wall -Wextra -o "${BUILD}/stream_gap" \
+      "${STAGE}/benchmarks/streamgap/stream_gap.c"
+    ;;
+esac
+
+run_block
+
+node_state end
+ENDED=1
+meta status '"completed"' finished_utc "\"$(date -u +%FT%TZ)\""
+touch "${OUT}/COMPLETED"
+log done

@@ -172,6 +172,11 @@ IDLE_LOAD_REPETITIONS = 5
 IDLE_LOAD_THREADS = 14  # not power-limited: the package stays well under PL1
 DUAL_SECONDS = 10
 UNCORE_CACHE_DUAL_GIB = [8, 96]
+# Opt-in variations of the counted parts, each enabled by "1" (scripts/nocap_campaign.sh):
+#   HW_BENCH_FLAT_TURBOSTAT     Flat: turbostat beside perf in every counted record (as uidle/udual)
+#   HW_BENCH_SKIP_ISA           ustreams: leave out the six compute peaks
+#   HW_BENCH_UDUAL_READS_ONLY   udual: the read cases only (no GEMM, no AMX, no INT8 probe)
+PART_OPTIONS = ("HW_BENCH_FLAT_TURBOSTAT", "HW_BENCH_SKIP_ISA", "HW_BENCH_UDUAL_READS_ONLY")
 
 
 def per_thread_sizes(low, high):
@@ -258,6 +263,10 @@ def main():
             if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".env"
         },
     }
+    # Opt-in variations of the counted parts (all off by default; see PART_OPTIONS).
+    options = {name: os.environ[name] for name in PART_OPTIONS if os.environ.get(name) == "1"}
+    if options:
+        campaign["part_options"] = options
     if not dry:
         (system / "campaign.json").write_text(
             json.dumps(campaign, indent=2, sort_keys=True) + "\n"
@@ -1071,6 +1080,8 @@ def main():
     flat = args.mode == "flat"
     if flat:
         counted_by = dict(uncore="base")
+        if os.environ.get("HW_BENCH_FLAT_TURBOSTAT") == "1":
+            counted_by["turbostat"] = True
     else:
         counted_by = dict(uncore=os.environ.get("HW_BENCH_CACHE_UNCORE", ""), turbostat=True)
     if part in CACHE_ONLY_UNCORE_PARTS and flat:
@@ -1100,7 +1111,7 @@ def main():
                         execute(spec(0, kind, t, target, gib=gib, label=f"u1_{kind}", **counted_by))
                     # The same 56-core point without the session: what counting costs.
                     execute(spec(0, kind, 56, target, gib=gib, label=f"u1_{kind}_control"))
-        for kind in ISA_KINDS + ISA_REFERENCE_KINDS:
+        for kind in [] if os.environ.get("HW_BENCH_SKIP_ISA") == "1" else ISA_KINDS + ISA_REFERENCE_KINDS:
             execute(spec(0, kind, label="u1_isa", **counted_by))
     if part == "uremote":
         cases = [("hbm", "read"), ("ddr", "read"), ("hbm", "triad_nt")] if flat else [("effective_cache", "read")]
@@ -1183,7 +1194,8 @@ def main():
         # participant 0 only (its windows are the pair's; the session counts both sockets), and
         # the same work on socket 0 alone from the same launch for the efficiency ratio.
         both_counters = dict(counted_by, turbostat=True)
-        gemm_dtypes = ["bf16"] + (["int8"] if int8_gemm_verified() else [])
+        reads_only = os.environ.get("HW_BENCH_UDUAL_READS_ONLY") == "1"
+        gemm_dtypes = [] if reads_only else ["bf16"] + (["int8"] if int8_gemm_verified() else [])
         cases = []  # (name, builder(socket, extra) -> spec)
         if flat:
             for target in targets:
@@ -1196,7 +1208,8 @@ def main():
                 tag = f"{target}_{pool // GIB}g" if not flat else target
                 cases.append((f"gemm_{dtype}_{tag}", lambda sock, extra, t=target, p=pool, d=dtype: spec(
                     sock, "gemm", target=t, shape=4096, m=1, gemm_n=14336, dtype=d, pool=p, warm=GEMM_WARM_PASSES, **extra)))
-        cases.append(("amx_bf16", lambda sock, extra: spec(sock, "bf16", **extra)))
+        if not reads_only:
+            cases.append(("amx_bf16", lambda sock, extra: spec(sock, "bf16", **extra)))
         for name, build in cases:
             members = [dict(build(sock, dict(both_counters if sock == 0 else {}, scope="dual_component", label=f"u5_dual_{name}")),
                             seconds=DUAL_SECONDS) for sock in (0, 1)]

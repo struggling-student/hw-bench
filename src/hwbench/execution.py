@@ -6,6 +6,11 @@ inside an exclusive Slurm allocation on any *other* node.  The two rules are
 checked here, before anything is measured, and re-checked around every
 recorded process so that a job that lands on the Flat node mid-run is noticed.
 
+Since the Flat node joined the shared partition, Flat mode may also run inside
+an exclusive allocation of that node (``HW_BENCH_EXCLUSIVE=1``, pinned with
+``--nodelist``; ``slurm/nocap.sbatch``).  There the allocation's own job is the
+one job allowed on the node: it is not foreign, every other job is.
+
 Every input that touches the machine (hostname, environment, ``squeue``,
 load average, topology) is injectable so the rules can be tested without a
 cluster.
@@ -88,6 +93,16 @@ class Context:
         return flat_node(self.environ)
 
     @property
+    def flat_allocation(self) -> bool:
+        """An exclusive Slurm allocation of the Flat node itself."""
+
+        return (
+            bool(self.slurm_job_id)
+            and self.environ.get("HW_BENCH_EXCLUSIVE") == "1"
+            and self.hostname == self.flat_node
+        )
+
+    @property
     def launch_method(self) -> str:
         if not self.slurm_job_id:
             return LAUNCH_SSH
@@ -96,16 +111,37 @@ class Context:
         return LAUNCH_SLURM
 
 
+def _job_id(line: str) -> str:
+    fields = line.split()
+    return fields[0] if fields else ""
+
+
+def foreign(jobs: list[str], own_job: str | None) -> list[str]:
+    """``squeue`` lines other than the allocation's own job (all of them without one)."""
+
+    return [line for line in jobs if not own_job or _job_id(line) != own_job]
+
+
 def snapshot(context: Context, node: str | None = None) -> dict[str, Any]:
-    """Load and foreign Slurm jobs on ``node`` at this instant."""
+    """Load and foreign Slurm jobs on ``node`` at this instant.
+
+    Inside an exclusive allocation of the Flat node the allocation's own job is
+    left out of ``foreign_jobs`` and named in ``own_job``.
+    """
 
     node = node or context.hostname
-    return {
+    jobs = context.jobs_on(node)
+    taken = {
         "timestamp": context.clock(),
         "node": node,
         "loadavg": list(context.loadavg()),
-        "foreign_jobs": context.jobs_on(node),
+        "foreign_jobs": jobs,
     }
+    if context.flat_allocation and node == context.hostname:
+        taken["foreign_jobs"] = foreign(jobs, context.slurm_job_id)
+        taken["own_job"] = context.slurm_job_id
+        taken["own_job_listed"] = len(taken["foreign_jobs"]) < len(jobs)
+    return taken
 
 
 def require_cache(context: Context, topology_mode: str) -> dict[str, Any]:
@@ -128,15 +164,17 @@ def require_cache(context: Context, topology_mode: str) -> dict[str, Any]:
 
 
 def require_flat(context: Context, topology_mode: str) -> dict[str, Any]:
-    """Flat mode: the Flat node, outside Slurm, idle, topology says flat."""
+    """Flat mode: the Flat node, idle, topology says flat; outside Slurm, or inside an
+    exclusive allocation of the Flat node in which the own job is the only job on it."""
 
     if context.hostname != context.flat_node:
         raise ExecutionError(
             f"Flat campaigns run only on {context.flat_node}, not {context.hostname}."
         )
-    if context.slurm_job_id:
+    if context.slurm_job_id and not context.flat_allocation:
         raise ExecutionError(
-            "Flat campaigns run outside Slurm (an SSH session on the Flat node)."
+            "Flat campaigns run outside Slurm (an SSH session on the Flat node) "
+            "or in an exclusive allocation of it (HW_BENCH_EXCLUSIVE=1)."
         )
     if topology_mode != "flat":
         raise ExecutionError(f"Expected flat topology, found {topology_mode}.")
@@ -145,6 +183,10 @@ def require_flat(context: Context, topology_mode: str) -> dict[str, Any]:
         raise ExecutionError(
             f"Slurm jobs are placed on {context.hostname}: {before['foreign_jobs']}"
         )
+    if context.flat_allocation and not before["own_job_listed"]:
+        raise ExecutionError(
+            f"squeue does not list the own job {context.slurm_job_id} on {context.hostname}."
+        )
     if before["loadavg"][0] >= LOAD_LIMIT:
         raise ExecutionError(
             f"1-minute load {before['loadavg'][0]:.2f} on {context.hostname} is not idle."
@@ -152,7 +194,7 @@ def require_flat(context: Context, topology_mode: str) -> dict[str, Any]:
     return {
         "launch_method": context.launch_method,
         "node": context.hostname,
-        "slurm_job_id": None,
+        "slurm_job_id": context.slurm_job_id if context.flat_allocation else None,
         "memory_mode_verified": True,
         "preflight": before,
     }
@@ -169,11 +211,18 @@ def require_context(mode: str, topology_mode: str, context: Context | None = Non
     raise ExecutionError(f"Unknown memory mode: {mode}")
 
 
-def interference(before: Mapping[str, Any], after: Mapping[str, Any]) -> list[str]:
-    """Reasons a measurement bracketed by two snapshots must not be trusted."""
+def interference(
+    before: Mapping[str, Any], after: Mapping[str, Any], own_job: str | None = None
+) -> list[str]:
+    """Reasons a measurement bracketed by two snapshots must not be trusted.
+
+    ``own_job``, the job id of an exclusive allocation of the Flat node, is never foreign.
+    """
 
     reasons = []
-    if before.get("foreign_jobs") or after.get("foreign_jobs"):
+    if foreign(list(before.get("foreign_jobs") or []), own_job) or foreign(
+        list(after.get("foreign_jobs") or []), own_job
+    ):
         reasons.append("foreign_slurm_job")
     return reasons
 
@@ -202,5 +251,11 @@ class Guard:
             "loadavg_after": after["loadavg"],
             "foreign_jobs_before": self.before["foreign_jobs"],
             "foreign_jobs_after": after["foreign_jobs"],
-            "interference_suspected": bool(interference(self.before, after)),
+            "interference_suspected": bool(
+                interference(
+                    self.before,
+                    after,
+                    self.context.slurm_job_id if self.context.flat_allocation else None,
+                )
+            ),
         }

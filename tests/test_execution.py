@@ -12,6 +12,7 @@ from hwbench.execution import (
     require_context,
     require_flat,
     short_host,
+    snapshot,
 )
 
 
@@ -98,3 +99,67 @@ def test_guard_quiet_run_and_disabled_guard():
 def test_interference_reasons():
     assert interference({"foreign_jobs": []}, {"foreign_jobs": []}) == []
     assert interference({"foreign_jobs": ["x"]}, {}) == ["foreign_slurm_job"]
+
+
+# --------------------------------------------------- exclusive allocation of the Flat node
+def allocation(jobs=("41 me RUNNING",), host=FLAT_NODE, exclusive="1", load=0.2):
+    environ = {"SLURM_JOB_ID": "41"}
+    if exclusive is not None:
+        environ["HW_BENCH_EXCLUSIVE"] = exclusive
+    return machine(host, environ, load=load, jobs=jobs)
+
+
+def test_flat_runs_in_an_exclusive_allocation_whose_job_is_alone_on_the_node():
+    info = require_flat(allocation(), "flat")
+    assert info["launch_method"] == "slurm_exclusive"
+    assert info["slurm_job_id"] == "41" and info["node"] == FLAT_NODE
+    assert info["preflight"]["foreign_jobs"] == [] and info["preflight"]["own_job"] == "41"
+    assert require_context("flat", "flat", allocation())["launch_method"] == "slurm_exclusive"
+
+
+def test_flat_allocation_needs_the_exclusive_flag_and_the_flat_node():
+    with pytest.raises(ExecutionError, match="outside Slurm"):
+        require_flat(allocation(exclusive=None), "flat")
+    with pytest.raises(ExecutionError, match="outside Slurm"):
+        require_flat(allocation(exclusive="0"), "flat")
+    with pytest.raises(ExecutionError, match="only on"):
+        require_flat(allocation(host="cresco8-hbm13"), "flat")
+    with pytest.raises(ExecutionError, match="flat topology"):
+        require_flat(allocation(), "cache")
+
+
+def test_flat_allocation_refuses_other_jobs_and_a_missing_own_job():
+    with pytest.raises(ExecutionError, match="Slurm jobs are placed"):
+        require_flat(allocation(jobs=["41 me RUNNING", "9 someone RUNNING"]), "flat")
+    with pytest.raises(ExecutionError, match="Slurm jobs are placed"):
+        require_flat(allocation(jobs=["410 someone RUNNING"]), "flat")
+    with pytest.raises(ExecutionError, match="does not list the own job"):
+        require_flat(allocation(jobs=[]), "flat")
+    with pytest.raises(ExecutionError, match="not idle"):
+        require_flat(allocation(load=3.0), "flat")
+
+
+def test_guard_in_the_allocation_ignores_the_own_job_and_sees_others():
+    quiet = Guard(allocation())
+    quiet.start()
+    fields = quiet.finish()
+    assert fields["interference_suspected"] is False
+    assert fields["foreign_jobs_before"] == [] and fields["launch_method"] == "slurm_exclusive"
+    seen = [["41 me RUNNING"], ["41 me RUNNING", "12 other RUNNING"]]
+    ctx = allocation()
+    ctx.jobs_on = lambda node: seen.pop(0)
+    guard = Guard(ctx)
+    guard.start()
+    fields = guard.finish()
+    assert fields["interference_suspected"] is True
+    assert fields["foreign_jobs_after"] == ["12 other RUNNING"]
+
+
+def test_own_job_is_foreign_outside_the_flat_allocation():
+    # The SSH path and Cache allocations keep every listed job, as before.
+    ssh = snapshot(machine(FLAT_NODE, jobs=["41 me RUNNING"]))
+    assert ssh["foreign_jobs"] == ["41 me RUNNING"] and "own_job" not in ssh
+    cache = machine("cresco8-hbm13", {"SLURM_JOB_ID": "41", "HW_BENCH_EXCLUSIVE": "1"}, jobs=["41 me RUNNING"])
+    assert snapshot(cache)["foreign_jobs"] == ["41 me RUNNING"] and "own_job" not in snapshot(cache)
+    assert interference({"foreign_jobs": ["41 me RUNNING"]}, {}, own_job="41") == []
+    assert interference({"foreign_jobs": ["41 me RUNNING"]}, {}) == ["foreign_slurm_job"]
