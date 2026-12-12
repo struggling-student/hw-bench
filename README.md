@@ -75,5 +75,7 @@ Flat DDR/HBM rates use explicit placement. Cache rates describe the effective me
 - [STREAMGAP: the Triad gap and the power-limited uncore](docs/STREAMGAP.md)
 - [Bandwidth configuration study](docs/BANDWIDTH_CONFIGURATION_STUDY.md)
 - [Node 14 after the December reconfiguration](docs/NODE14_NOCAP.md)
+- [Hardware counters](docs/06_COUNTERS.md)
+- [Documentation index](docs/README.md)
 
 Architectural references are kept separate from measurements: [Intel Max overview](https://www.intel.com/content/www/us/en/developer/articles/technical/xeon-scalable-processor-max-series.html), [9480 specifications](https://www.intel.com/content/www/us/en/products/sku/232592/intel-xeon-cpu-max-9480-processor-112-5m-cache-1-90-ghz/specifications.html), and [configuration guide](https://cdrdv2-public.intel.com/782255/354227-intel-xeon-cpu-max-series-configuration-and-tuning-guide-1.pdf).

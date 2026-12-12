@@ -5,6 +5,8 @@
 The new [bandwidth configuration study](BANDWIDTH_CONFIGURATION_STUDY.md) uses its
 own exclusive Slurm submission and retrieval scripts for Flat mode. The table below
 describes the legacy campaign workflow; the study does not use its direct-SSH path.
+The December node-14 campaigns ([NODE14_NOCAP](NODE14_NOCAP.md)) also run in exclusive
+Slurm allocations pinned to the Flat node (`scripts/submit_nocap.sh`, `slurm/nocap.sbatch`).
 
 The two memory configurations are run differently, on purpose.
 
@@ -32,7 +34,7 @@ difference.
 
 ## Local analysis
 
-Install with `.venv/bin/python -m pip install -r requirements.txt`. Plotly static export needs Kaleido and Chrome/Chromium. `bash scripts/make_analysis.sh` normalizes local raw records, validates, writes thesis tables, builds and executes the six notebooks in independent kernels, and checks the figure exports. Raw data, processed tables and figure exports are versioned; `scripts/fetch_results.sh` runs `scripts/scrub_raw.py` after every retrieval so no account name or password-expiry line is committed, and `make_analysis.sh` refuses to run on unscrubbed data.
+Install with `.venv/bin/python -m pip install -r requirements.txt`. Plotly static export needs Kaleido and Chrome/Chromium. `bash scripts/make_analysis.sh` normalizes local raw records, validates, writes thesis tables, builds and executes the eight notebooks in independent kernels, and checks the figure exports. Raw data, processed tables and figure exports are versioned; `scripts/fetch_results.sh` runs `scripts/scrub_raw.py` after every retrieval so no account name or password-expiry line is committed, and `make_analysis.sh` refuses to run on unscrubbed data.
 
 ## Cluster measurements
 

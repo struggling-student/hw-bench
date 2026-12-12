@@ -845,8 +845,8 @@ def platform_caveats(ext: pd.DataFrame, root: Path = ROOT) -> list[Claim]:
 
     seen = {"cmdline": set(), "driver": set(), "governor": set(), "reclaim": set(), "thp": set()}
     for path in sorted((root / "data/raw").glob("*/*/system/platform.json")):
-        # The December no-cap campaigns are a different node state with their own manifest
-        # (configs/nocap.json); they must not enter the October/November platform claim.
+        # The December no-cap campaigns (data/raw/nocap, outside every campaign manifest) are a
+        # different node state; they must not enter the October/November platform claim.
         if path.relative_to(root / "data/raw").parts[0] == "nocap":
             continue
         plat = json.loads(path.read_text())

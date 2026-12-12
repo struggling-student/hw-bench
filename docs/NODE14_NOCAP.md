@@ -79,7 +79,7 @@ The powercap sysfs files report `enabled: 0` for `package-0` and `package-1`, wi
 
 `cresco8-hbm14` is in partition `cresco8_hbm` and is idle with no features. It booted on 2026-12-04, and `LastBusyTime` was 2026-12-09 10:08, so other users' jobs now land on it. The historical SSH-plus-tmux path outside Slurm cannot exclude them. This campaign therefore uses an **exclusive allocation pinned with `--nodelist=cresco8-hbm14`**, like the November search. Every launch still checks the load (below 0.5) and that the allocation's own job is the only one on the node. `hwbench.execution.require_flat` gains a matching, default-off acceptance for this case. The SSH path is unchanged.
 
-### 1.5 Run plan (awaiting approval)
+### 1.5 Run plan (as proposed; stopped after `smoke` and `e6`, see Status)
 
 Each block is one exclusive Slurm job and one campaign directory, `flat-nocap_<block>-<UTC>`, submitted by `scripts/submit_nocap.sh <block>` (`slurm/nocap.sbatch` → `scripts/nocap_campaign.sh`). Each block is retrieved with `scripts/fetch_nocap.sh` into `data/raw/nocap/`, outside the October/November selection, then scrubbed and checked before the next block is submitted. Every block takes a node-state snapshot at start and end. Every launch runs the base perf session (`uncore.BASE_EVENTS`, 100 ms) and turbostat (100 ms), with an idle and foreign-job check before it. The thermal stop applies throughout: a 1 s package-temperature watchdog kills the launch at 77 °C, and non-zero steady-state PCU thermal-limit cycles also abort the block.
 
