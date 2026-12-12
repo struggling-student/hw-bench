@@ -651,3 +651,10 @@ def test_cross_socket_energy_includes_the_serving_package():
     assert requester_only["pkg_w"] == 300.0 and both["pkg_w"] == 500.0
     assert both["pj_per_useful_byte"] == 500.0 / 50.0 * 1e3
     assert both["pcu_clip"] == 0.5  # clipping stays that of the requesting socket
+
+
+def test_drift_table_flags_a_block_beyond_the_threshold():
+    rows = [dict(mode="snc4", name=f"anchor_{b}_read_hbm_k14_d4_random", question="anchor", gbs=g, low=g, high=g,
+                 launches=3) for b, g in (("q3a", 570.0), ("q3b", 568.0), ("q1", 572.0), ("q6", 530.0))]
+    drift = tm.drift_table(pd.DataFrame(rows))
+    assert drift.set_index("block").drift.to_dict() == {"q1": False, "q3a": False, "q3b": False, "q6": True}

@@ -892,6 +892,25 @@ def q9_table(cases: pd.DataFrame) -> pd.DataFrame:
     return _sorted(pair_modes(q9, ("gbs",)), ["hbm_cores"]) if len(q9) else pd.DataFrame()
 
 
+def drift_table(cases: pd.DataFrame) -> pd.DataFrame:
+    """The drift anchor (56-core HBM read on socket 0, opening every block) per mode and block.
+
+    ``ratio`` is the block's anchor rate over the median anchor of its mode; ``drift`` flags a block
+    more than the 5% day-to-day threshold away. A flagged block is reported, never dropped or rerun.
+    """
+
+    columns = ["mode", "block", "name", "gbs", "low", "high", "launches", "ratio", "drift"]
+    if cases.empty or "question" not in cases:
+        return pd.DataFrame(columns=columns)
+    anchors = cases[cases.question.eq("anchor")].copy()
+    if anchors.empty:
+        return pd.DataFrame(columns=columns)
+    anchors["block"] = anchors.name.str.extract(r"^anchor_([a-z0-9]+)_", expand=False)
+    anchors["ratio"] = anchors.gbs / anchors.groupby("mode").gbs.transform("median")
+    anchors["drift"] = (anchors.ratio - 1).abs() > THRESHOLD
+    return anchors[columns].sort_values(["mode", "block"]).reset_index(drop=True)
+
+
 def build_tables(runs: pd.DataFrame) -> dict[str, pd.DataFrame]:
     """Every table of notebook 08 from the accepted launches."""
 
@@ -901,7 +920,7 @@ def build_tables(runs: pd.DataFrame) -> dict[str, pd.DataFrame]:
                 q1=q1_table(cases), q2=q2_table(cases), q4=q4_table(cases), q4_thp=q4_thp_pairs(cases),
                 q4_modes=_sorted(pair_modes(cases[cases.question.eq("Q4")] if len(cases) else cases, ("gbs",))),
                 q5=q5_table(cases), q6=q6_table(cases), q7=q7_table(cases), q8=q8, q8_shares=q8_shares,
-                q9=q9_table(cases))
+                q9=q9_table(cases), drift=drift_table(cases))
 
 
 # --------------------------------------------------------------------------- predictions

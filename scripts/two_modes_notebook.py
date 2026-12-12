@@ -226,6 +226,13 @@ h of one domain's 14 cores on local HBM and the rest on local DDR."""),
 if ready(q9, 'Q9'):
     table(q9[['name', 'hbm_cores', 'ddr_cores', 'quadrant_gbs', 'snc4_gbs', 'ratio_gbs', 'gbs_verdict']])
 """),
+        md("""## 9b. Block-to-block drift
+
+The same 56-core HBM read on socket 0 opens every block. A block whose anchor sits more than 5% from its mode's median anchor is flagged: its comparisons with other blocks carry that drift, and nothing is dropped or rerun."""),
+        code("""drift = tables['drift']
+if ready(drift, 'drift anchor'):
+    table(drift)
+"""),
         md("""## 10. The frozen predictions
 
 Each prediction of [TWO_MODES.md](../docs/TWO_MODES.md) §3 against the tables above. The verdict answers the statement from medians of launch medians, with the 5% threshold where the statement is about a difference: yes, no, or inconclusive (a case it needs is missing or has fewer than three accepted launches, or a difference lies between zero and the threshold). `in_range` says whether the estimated range held. A "no" is a valid answer."""),
