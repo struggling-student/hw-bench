@@ -157,12 +157,10 @@ def test_stale_statements_are_gone(path, phrase):
     assert phrase not in (ROOT / path).read_text()
 
 
-def test_placement_uses_the_remote_repeat_and_table4_is_current(evidence):
+def test_placement_uses_the_remote_repeat(evidence):
     ext, thesis, _ = evidence
     lr = report.local_remote_table(ext, thesis).set_index("label")
     assert lr.loc["HBM read", "remote"] < 50 and lr.loc["HBM read", "source"] == "remote repeat"
-    t4 = report.unmeasured_table()
-    assert not t4["consequence here"].str.contains("one campaign").any()
 
 
 # ------------------------------------------------------------------ R2

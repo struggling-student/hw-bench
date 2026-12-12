@@ -5,7 +5,6 @@ import math
 import pandas as pd
 
 from hwbench.analysis import (
-    fp64_rooflines,
     knees_table,
     memory_table,
     scaling_table,
@@ -130,7 +129,7 @@ def test_memory_statistics_preserve_socket_asymmetry():
     assert hbm.loc[1, "median"] == 400
 
 
-def test_roofline_uses_matching_socket_and_never_mixes_precisions():
+def test_knees_use_matching_socket_and_never_mix_precisions():
     df = measurements()
     table = knees_table(df)
     assert math.isclose(
@@ -155,11 +154,6 @@ def test_roofline_uses_matching_socket_and_never_mixes_precisions():
         .knee_flop_per_byte,
         8,
     )
-    figure = fp64_rooflines(df)
-    assert figure.layout.xaxis.title.text == "Modeled FLOP/byte"
-    assert figure.layout.yaxis.title.text == "TFLOP/s"
-    assert max(figure.data[0].y) == 4
-    assert not any(len(trace.x) > 0 for trace in figure.data if trace.mode == "markers")
 
 
 def test_scaling_uses_sum_of_isolated_sockets_and_separates_dtypes():

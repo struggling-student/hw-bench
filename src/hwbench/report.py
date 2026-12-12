@@ -984,23 +984,6 @@ def _headline_measured(unc: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def unmeasured_table() -> pd.DataFrame:
-    """T4: what this study does not measure, and what blocks it."""
-
-    return pd.DataFrame(
-        [
-            ("Memory-controller traffic in Cache mode", "the Cache node (hbm13) allows privileged perf since 2026-10-20 but has no perf installed", "Cache-mode intensity uses the cores' DRAM line counts (pmu_ocr); Flat headline, atlas and decode points use controller bytes (notebooks 00, 05, 06)"),
-            ("Cache-mode hit rate", "memory-side-cache tag events (M2M) need perf on the Cache node", "DRAM power (turbostat) shows DDR traffic from 32 GiB; the miss count itself is not measured"),
-            ("Why Cache-mode spilled streams order read-only < GEMM ≤ Triad", "the same", "ordering reported, not explained"),
-            ("Which agent issues the duplicated remote-HBM reads at 56 threads", "the CHA opcode-level events were not part of the session", "the duplication itself is counted (notebook 06); prefetch or retry is not resolved"),
-            ("Address-translation share of far latency", "no TLB-miss counter is readable", "the Flat DDR chase to 128 GiB bounds it (a few ns per doubling), so Cache-mode far latency is mostly the memory-side cache"),
-
-            ("HBM device capability beyond 56 cores", "SNC4 / HBM-only modes are not available on the node", "HBM ceiling is a 56-core figure"),
-        ],
-        columns=["not measured", "what blocks it", "consequence here"],
-    )
-
-
 # --------------------------------------------------------------- uncertainty
 FAMILIES = {
     "compute": ["amx_peak", "avx512_bf16_peak", "avx512_peak", "int8_amx_peak", "vnni_peak"],
