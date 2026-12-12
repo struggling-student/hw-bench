@@ -2,6 +2,7 @@
 // window.
 #include <algorithm>
 #include <asm/prctl.h>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -240,17 +241,98 @@ public:
   }
 };
 
+// Transparent huge pages of the data arrays (--thp). default: the kernel's system
+// setting, except that --hugepages asks for them as it always has; on: MADV_HUGEPAGE;
+// off: MADV_NOHUGEPAGE. The advice is given before the first touch, so it decides the
+// page size of the faults that place the data. Failed advice is counted and reported.
+enum Thp { THP_DEFAULT, THP_ON, THP_OFF, THP_INVALID };
+std::atomic<int> thp_madvise_failures{0};
+
 // Page-aligned allocation with optional transparent huge pages. Without
-// --hugepages this is exactly aligned_alloc(64, bytes).
-void *alloc_bytes(std::size_t bytes, bool huge) {
-  const std::size_t align = (huge && bytes >= (2u << 20)) ? (2u << 20) : 64;
+// --hugepages or --thp this is exactly aligned_alloc(64, bytes).
+void *alloc_bytes(std::size_t bytes, bool huge, Thp thp = THP_DEFAULT) {
+  huge |= thp == THP_ON;
+  std::size_t align = (huge && bytes >= (2u << 20)) ? (2u << 20) : 64;
+  if (thp != THP_DEFAULT)
+    align = std::max<std::size_t>(align, 4096); // madvise needs a page-aligned range
   bytes = (bytes + align - 1) / align * align;
   void *p = std::aligned_alloc(align, bytes);
   if (!p)
     throw std::runtime_error("allocation failed");
-  if (align > 64)
+  if (thp == THP_OFF) {
+    if (madvise(p, bytes, MADV_NOHUGEPAGE))
+      ++thp_madvise_failures;
+  } else if (thp == THP_ON) {
+    if (madvise(p, bytes, MADV_HUGEPAGE))
+      ++thp_madvise_failures;
+  } else if (align > 64)
     madvise(p, bytes, MADV_HUGEPAGE);
   return p;
+}
+
+// Data pattern of the streamed arrays (--init). default: the arithmetic patterns this
+// kernel has always used (b = 1 + (i % 17) 1e-3, c = 2 - (i % 13) 1e-3, the read array
+// as b); random: uniform in [1, 2), a hash of the element index (the `random` pattern of
+// benchmarks/streamgap/stream_gap.c, which model weights resemble); const: b = 2,
+// c = 0.5; zero: all zero. E6 showed that the pattern changes power and hence the
+// uncore clock, so it is a recorded parameter of every bandwidth point.
+enum Init { INIT_DEFAULT, INIT_RANDOM, INIT_CONST, INIT_ZERO, INIT_INVALID };
+inline std::uint64_t splitmix(std::uint64_t x) {
+  x += 0x9e3779b97f4a7c15ULL;
+  x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
+  x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
+  return x ^ (x >> 31);
+}
+// Initial value of element i of array `which` (1 = b, 2 = c, 3 = the read array).
+inline double fill(Init init, int which, std::size_t i) {
+  switch (init) {
+  case INIT_ZERO:
+    return 0.0;
+  case INIT_RANDOM:
+    return 1.0 + double(splitmix(i * 4 + which) >> 11) * (1.0 / 9007199254740992.0);
+  case INIT_CONST:
+    return which == 2 ? 0.5 : 2.0;
+  default:
+    return which == 2 ? 2 - (i % 13) * .001 : 1 + (i % 17) * .001;
+  }
+}
+
+// Resident transparent huge pages of the process (kB), or -1 when unreadable.
+long anon_huge_kb() {
+  std::ifstream in("/proc/self/smaps_rollup");
+  std::string line;
+  while (std::getline(in, line))
+    if (line.rfind("AnonHugePages:", 0) == 0)
+      return std::stol(line.substr(14));
+  return -1;
+}
+
+// One chunk [i0, i1) of the chunked Triad and Copy kernels (--chunk-bytes). The
+// pointers are local and restrict-qualified, so the loop keeps them in registers. The
+// non-temporal forms write 8 doubles per store; i0 and i1 are multiples of 64.
+enum StreamKind { S_TRIAD, S_TRIAD_NT, S_COPY, S_COPY_NT };
+inline void stream_chunk(StreamKind kind, double *__restrict a, const double *__restrict b,
+                         const double *__restrict c, std::size_t i0, std::size_t i1) {
+  switch (kind) {
+  case S_TRIAD:
+    for (std::size_t i = i0; i < i1; ++i)
+      a[i] = b[i] + 3 * c[i];
+    break;
+  case S_TRIAD_NT: {
+    const __m512d three = _mm512_set1_pd(3.0);
+    for (std::size_t i = i0; i < i1; i += 8)
+      _mm512_stream_pd(a + i, _mm512_fmadd_pd(three, _mm512_load_pd(c + i), _mm512_load_pd(b + i)));
+    break;
+  }
+  case S_COPY:
+    for (std::size_t i = i0; i < i1; ++i)
+      a[i] = b[i];
+    break;
+  case S_COPY_NT:
+    for (std::size_t i = i0; i < i1; i += 8)
+      _mm512_stream_pd(a + i, _mm512_load_pd(b + i));
+    break;
+  }
 }
 
 // `reps` passes over the same array with the accumulators kept live, so the clock
@@ -329,10 +411,14 @@ int main(int argc, char **argv) {
   try {
     std::string kind = "triad";
     std::size_t bytes = 8ULL << 30;
-    std::size_t read_chunk_bytes = 0;
+    std::size_t read_chunk_bytes = 0, chunk_bytes = 0;
     double seconds = 1;
     int repetitions = 5, k = 1, chains = 0;
+    // Dependent loads between two clock reads of the chase; a smaller batch ends a
+    // loaded-latency window closer to its shared deadline.
+    long chase_batch = 65536;
     bool per_thread = false, huge = false;
+    std::string init_name = "default", thp_name = "default";
     for (int i = 1; i < argc; ++i) {
       std::string arg = argv[i];
       if (arg == "--per-thread") {
@@ -359,9 +445,28 @@ int main(int argc, char **argv) {
         k = std::stoi(argv[++i]);
       else if (arg == "--chains")
         chains = std::stoi(argv[++i]);
+      else if (arg == "--init")
+        init_name = argv[++i];
+      else if (arg == "--thp")
+        thp_name = argv[++i];
+      else if (arg == "--chunk-bytes")
+        chunk_bytes = std::stoull(argv[++i]);
+      else if (arg == "--chase-batch")
+        chase_batch = std::stol(argv[++i]);
       else
         return 2;
     }
+    const Init init = init_name == "default" ? INIT_DEFAULT
+                      : init_name == "random" ? INIT_RANDOM
+                      : init_name == "const"  ? INIT_CONST
+                      : init_name == "zero"   ? INIT_ZERO
+                                              : INIT_INVALID;
+    const Thp thp = thp_name == "default" ? THP_DEFAULT
+                    : thp_name == "on"    ? THP_ON
+                    : thp_name == "off"   ? THP_OFF
+                                          : THP_INVALID;
+    if (init == INIT_INVALID || thp == THP_INVALID || (huge && thp == THP_OFF))
+      return 2;
     if (seconds <= 0 || repetitions < 1 || k < 1 || k > 1024)
       return 2;
     const bool triad = kind == "triad", triad_nt = kind == "triad_nt",
@@ -384,6 +489,21 @@ int main(int argc, char **argv) {
     const bool copyk = copy || copy_nt;
     if (read_chunk_bytes && (!readk || read_chunk_bytes < 512 || read_chunk_bytes % 512))
       return 2;
+    // Only the kernels that stream initialised arrays have a data pattern.
+    if (init != INIT_DEFAULT && !(stream || copyk || sweep || readk))
+      return 2;
+    // Chunked Triad and Copy: each thread streams its static share of the arrays chunk by
+    // chunk until the window's deadline, as the chunked read kernel does, so a window ends
+    // within one chunk of its deadline and a group of processes keeps matched windows.
+    // A chunk is --chunk-bytes of useful traffic (24 B per element for Triad, 16 for Copy).
+    const std::size_t stream_bytes_per_element = (stream ? 3 : 2) * sizeof(double);
+    const std::size_t stream_chunk_elements =
+        chunk_bytes ? chunk_bytes / stream_bytes_per_element / 64 * 64 : 0;
+    if (chunk_bytes && (!(stream || copyk) || chunk_bytes % 512 || stream_chunk_elements < 64))
+      return 2;
+    if (chase_batch < 1 || chase_batch > (1L << 24) || (!latency && chase_batch != 65536))
+      return 2;
+    const StreamKind stream_kind = triad ? S_TRIAD : triad_nt ? S_TRIAD_NT : copy ? S_COPY : S_COPY_NT;
     // Independent accumulator chains: 12 for the compute peaks and 8 for the sweep
     // unless --chains asks otherwise (only the BF16 dot product and the sweep).
     const int chains_eff = chains ? chains : (sweep ? 8 : 12);
@@ -405,6 +525,7 @@ int main(int argc, char **argv) {
     std::vector<double *> own; // per-thread arrays of the read kernel
     std::vector<double> own_reference;
     std::vector<std::size_t> own_offsets;
+    std::vector<std::vector<double>> own_chunk_sums; // per-chunk sums, non-default --init
     std::size_t per_thread_bytes = 0;
     if (stream || sweep || copyk) {
       // The sweep walks 8 doubles per chain, so n must be a multiple of that too.
@@ -413,17 +534,30 @@ int main(int argc, char **argv) {
       if (n == 0)
         return 2;
       bytes = n * (stream ? 3 : 2) * sizeof(double);
-      a = static_cast<double *>(alloc_bytes(n * 8, huge));
-      b = static_cast<double *>(alloc_bytes(n * 8, huge));
+      a = static_cast<double *>(alloc_bytes(n * 8, huge, thp));
+      b = static_cast<double *>(alloc_bytes(n * 8, huge, thp));
       if (stream)
-        c = static_cast<double *>(alloc_bytes(n * 8, huge));
+        c = static_cast<double *>(alloc_bytes(n * 8, huge, thp));
 #pragma omp parallel for schedule(static)
       for (std::size_t i = 0; i < n; ++i) {
         a[i] = 0;
-        b[i] = 1 + (i % 17) * .001;
+        b[i] = fill(init, 1, i);
         if (c)
-          c[i] = 2 - (i % 13) * .001;
+          c[i] = fill(init, 2, i);
       }
+    }
+    // Static shares of the chunked stream kernels, in whole 64-element blocks, with the
+    // cursor kept across windows so every window streams fresh lines.
+    std::vector<std::size_t> stream_lo, stream_hi, stream_cursor;
+    std::vector<char> stream_wrapped;
+    if (stream_chunk_elements) {
+      const std::size_t blocks = n / 64;
+      for (int t = 0; t < workers; ++t) {
+        stream_lo.push_back(blocks * t / workers * 64);
+        stream_hi.push_back(blocks * (t + 1) / workers * 64);
+      }
+      stream_cursor = stream_lo;
+      stream_wrapped.assign(workers, 0);
     }
     if (readk) {
       // Each thread reads a private array it first-touched itself, so the
@@ -435,15 +569,29 @@ int main(int argc, char **argv) {
       own.assign(workers, nullptr);
       own_reference.assign(workers, 0);
       own_offsets.assign(workers, 0);
+      own_chunk_sums.assign(workers, {});
 #pragma omp parallel
       {
         int t = omp_get_thread_num();
-        auto *p = static_cast<double *>(alloc_bytes(per_thread_bytes, huge));
+        auto *p = static_cast<double *>(alloc_bytes(per_thread_bytes, huge, thp));
         const std::size_t m = per_thread_bytes / sizeof(double);
-        double reference = 0;
+        // The default pattern repeats in every thread's array (its chunked reference is
+        // closed-form); the other patterns follow the global element index, and the
+        // chunked reference is the sum of each chunk, taken here.
+        const std::size_t base = init == INIT_DEFAULT ? 0 : std::size_t(t) * m;
+        const bool sums = read_chunk_bytes && init != INIT_DEFAULT;
+        const std::size_t cn = read_chunk_bytes / sizeof(double);
+        double reference = 0, partial = 0;
         for (std::size_t i = 0; i < m; ++i) {
-          p[i] = 1 + (i % 17) * .001;
+          p[i] = fill(init, 3, base + i);
           reference += p[i];
+          if (sums) {
+            partial += p[i];
+            if ((i + 1) % cn == 0 || i + 1 == m) {
+              own_chunk_sums[t].push_back(partial);
+              partial = 0;
+            }
+          }
         }
         own[t] = p;
         own_reference[t] = reference;
@@ -456,7 +604,7 @@ int main(int argc, char **argv) {
       bytes = n * sizeof(Link);
       if (n < 2)
         return 2;
-      links = static_cast<Link *>(alloc_bytes(bytes, huge));
+      links = static_cast<Link *>(alloc_bytes(bytes, huge, thp));
       {
         std::vector<std::size_t> order(n);
         std::iota(order.begin(), order.end(), 0);
@@ -499,9 +647,38 @@ int main(int argc, char **argv) {
         return 0;
       }
       if (latency) {
-        for (int j = 0; j < 65536; ++j)
+        for (long j = 0; j < chase_batch; ++j)
           cursor = cursor->next;
-        return 65536;
+        return chase_batch;
+      }
+      if (stream_chunk_elements) {
+        // Chunked Triad/Copy: no fork/join or barrier inside the timed region.
+        std::uint64_t total = 0;
+#pragma omp parallel reduction(+ : total)
+        {
+          const int t = omp_get_thread_num();
+          const std::size_t lo = stream_lo[t], hi = stream_hi[t];
+          if (lo < hi) {
+            std::size_t cursor_t = stream_cursor[t];
+            std::uint64_t elements = 0;
+            do {
+              const std::size_t end = std::min(hi, cursor_t + stream_chunk_elements);
+              stream_chunk(stream_kind, a, b, c, cursor_t, end);
+              elements += end - cursor_t;
+              if (end == hi) {
+                cursor_t = lo;
+                stream_wrapped[t] = 1;
+              } else
+                cursor_t = end;
+            } while (clock_ns() < deadline);
+            if (triad_nt || copy_nt)
+              _mm_sfence();
+            stream_cursor[t] = cursor_t;
+            total += elements;
+          }
+        }
+        read_bytes = total * stream_bytes_per_element;
+        return stream ? 2ULL * total : 0;
       }
       if (triad) {
 #pragma omp parallel for schedule(static)
@@ -565,7 +742,9 @@ int main(int argc, char **argv) {
             do {
               const auto chunk = std::min(m - offset, read_chunk_bytes / sizeof(double));
               acc += read_passes(p + offset, chunk, 1);
-              reference += double(chunk) + .001 * (pattern_prefix(offset + chunk) - pattern_prefix(offset));
+              reference += init == INIT_DEFAULT
+                               ? double(chunk) + .001 * (pattern_prefix(offset + chunk) - pattern_prefix(offset))
+                               : own_chunk_sums[t][offset / (read_chunk_bytes / sizeof(double))];
               elements += chunk;
               offset = (offset + chunk) % m;
             } while (clock_ns() < deadline);
@@ -824,7 +1003,7 @@ int main(int argc, char **argv) {
                 << ",\"planned_start_ns\":" << planned
                 << ",\"operations\":" << ((latency || readk) ? 0 : operations)
                 << ",\"modeled_bytes\":"
-                << (readk ? moved : (stream || copyk || sweep) ? bytes * loops : 0)
+                << ((readk || stream_chunk_elements) ? moved : (stream || copyk || sweep) ? bytes * loops : 0)
                 << ",\"loads\":" << (latency ? operations : 0);
       if (before.ok && after.ok)
         std::cout << ",\"cycles\":" << (after.cycles - before.cycles)
@@ -844,11 +1023,26 @@ int main(int argc, char **argv) {
         emit("dram_read_lines", before.dram_read_lines, after.dram_read_lines);
         emit("dram_write_lines", before.dram_write_lines, after.dram_write_lines);
       }
+      // The chase's mean time per dependent load over this window (appended field).
+      if (latency)
+        std::cout << ",\"ns_per_load\":" << (operations ? (end - start) / double(operations) : -1.0);
       std::cout << '}';
     }
     perf.disable();
+    // Chunked kernels check and sum only elements they actually wrote: the share of a
+    // thread that never wrapped is visited up to its cursor.
+    auto visited = [&](std::size_t i) {
+      if (!stream_chunk_elements)
+        return true;
+      for (int t = 0; t < workers; ++t)
+        if (stream_lo[t] <= i && i < stream_hi[t])
+          return stream_wrapped[t] || i < stream_cursor[t];
+      return false;
+    };
     if (stream || sweep || copyk) {
       for (std::size_t i = 0; i < n; i += std::max<std::size_t>(1, n / 1024)) {
+        if (!visited(i))
+          continue;
         double expected = b[i];
         if (stream)
           expected += 3 * c[i];
@@ -868,7 +1062,12 @@ int main(int argc, char **argv) {
       std::cout << ",\"uncore_disable_ns\":[" << perf.disable_sent_ns << ','
                 << perf.disable_ack_ns << ']';
     std::cout << ",\"checksum\":" << checksum
-              << ",\"valid\":" << (valid ? "true" : "false") << "}\n";
+              << ",\"valid\":" << (valid ? "true" : "false")
+              << ",\"init\":\"" << init_name << "\",\"thp\":\"" << thp_name
+              << "\",\"chunk_bytes\":" << (stream_chunk_elements * stream_bytes_per_element)
+              << ",\"chase_batch\":" << (latency ? chase_batch : 0)
+              << ",\"thp_madvise_failures\":" << thp_madvise_failures.load()
+              << ",\"anon_huge_kb\":" << anon_huge_kb() << "}\n";
     std::free(a);
     std::free(b);
     std::free(c);
