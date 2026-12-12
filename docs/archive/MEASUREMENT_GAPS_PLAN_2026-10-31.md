@@ -1,6 +1,6 @@
 # Closing the measurement gaps with perf, RAPL and ipmitool on hbm13 and hbm14
 
-This dated plan records what was known before the October 31 runs. See the [final gap plan](../EXPERIMENTAL_GAP_PLAN.md) for outcomes and current priorities.
+This dated plan records what was known before the October 31 runs. See the final gap plan, now the [open questions of the final research summary](../FINAL_RESEARCH_SUMMARY.md#open-questions), for outcomes and current priorities.
 
 ## Context
 

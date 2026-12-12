@@ -1,6 +1,6 @@
 # HW Bench documentation
 
-Start with the [final hardware characterization](FINAL_RESEARCH_SUMMARY.md), which closes with the readiness assessment. The [claims matrix](SCIENTIFIC_CLAIMS.md), [final figure and table selection](THESIS_FIGURES_AND_TABLES.md) and [gap plan](EXPERIMENTAL_GAP_PLAN.md) complete the final research artifacts. The [status](#status) below gives the state of each campaign family.
+Start with the [final hardware characterization](FINAL_RESEARCH_SUMMARY.md), which closes with the open questions (the former gap plan) and the readiness assessment. The [claims matrix](SCIENTIFIC_CLAIMS.md) and [final figure and table selection](THESIS_FIGURES_AND_TABLES.md) complete the final research artifacts. The [status](#status) below gives the state of each campaign family.
 
 
 | Guide | Purpose |
@@ -30,6 +30,6 @@ The archived campaigns are sufficient for the scoped hardware chapter.
 | STREAMGAP E0–E7c | Complete. Raw controls and scripts support the throughput, data pattern, timing, traffic and power comparisons in [STREAMGAP](STREAMGAP.md). |
 | November Flat read search | Complete. `flat-bandwidth-search-20261101T112108Z` contains 342 accepted launches across 114 configurations in one exclusive allocation. [Study notes](BANDWIDTH_CONFIGURATION_STUDY.md) and [notebook 07](../notebooks/07_bandwidth_configuration.ipynb) describe the observed ranges. |
 | December node-14 re-check | Stopped after the `smoke` and `e6` blocks (2026-12-09): PL1 is still 350 W, enabled and locked, and the HBM read stays at the capped operating point. The campaigns under `data/raw/nocap/` are outside the October/November selection and change no thesis-facing result. See [Node 14 after the December reconfiguration](NODE14_NOCAP.md). |
-| Additional cluster measurements | None blocking under the final thesis scope. Optional follow-ups are in the gap plan. |
+| Additional cluster measurements | None blocking under the final thesis scope. Optional follow-ups are in the [open questions](FINAL_RESEARCH_SUMMARY.md#open-questions). |
 
 The [October 31 plan](archive/MEASUREMENT_GAPS_PLAN_2026-10-31.md), [earlier reviews](archive/) and [validation history](VALIDATION.md) document the development sequence and earlier failed or superseded attempts.
