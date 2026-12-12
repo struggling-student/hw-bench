@@ -189,13 +189,19 @@ def _per_socket(summary: Mapping[str, Any], sockets: Sequence[int], *keys: str) 
     return None
 
 
-def launch_telemetry(summary: Mapping[str, Any], sockets: Sequence[int]) -> dict[str, float]:
-    """Package W, clipping, clocks, controller rate and pJ per useful byte of the active sockets."""
+def launch_telemetry(summary: Mapping[str, Any], sockets: Sequence[int],
+                     energy_sockets: Sequence[int] | None = None) -> dict[str, float]:
+    """Package W, clipping, clocks, controller rate and pJ per useful byte of the active sockets.
+
+    Clipping and clocks describe the requesting sockets (``sockets``). Package W and pJ per byte sum
+    ``energy_sockets``: the requesting sockets and every socket whose memory the launch reads, so a
+    cross-socket read is charged for the serving package too.
+    """
 
     out: dict[str, float] = {}
     if not sockets:
         return out
-    power = _per_socket(summary, sockets, "pkg_power_w", "ts_pkg_power_w")
+    power = _per_socket(summary, list(energy_sockets or sockets), "pkg_power_w", "ts_pkg_power_w")
     clip = _per_socket(summary, sockets, "pcu_power_limit_frac")
     uncore = _per_socket(summary, sockets, "uncore_ghz", "ts_uncore_ghz")
     busy = _per_socket(summary, sockets, "ts_bzy_mhz")
@@ -409,7 +415,10 @@ def load_campaigns(root: str | Path, manifest: Mapping[str, Any] | str | Path | 
                 row["domain_gbs"] = dict(summary.get("domain_gbs") or {})
                 row["socket_gbs"] = dict(summary.get("socket_gbs") or {})
                 row["member_gbs"] = {m["name"]: m.get("gbs", m.get("ns_per_load")) for m in summary["members"]}
-                row.update(launch_telemetry(summary, sockets))
+                node_socket = {n["node"]: n.get("socket") for n in topology.get("numa_nodes", [])}
+                memory_sockets = {node_socket.get(node) for m in case["members"] for node in m.get("nodes", [])}
+                energy_sockets = sorted(set(sockets) | {s for s in memory_sockets if s is not None})
+                row.update(launch_telemetry(summary, sockets, energy_sockets))
                 if attrs["question"] == "Q8" and attrs["tier"] in BOX_GROUP and len(sockets) == 1:
                     row["boxes"] = box_shares(record, attrs["tier"], sockets[0])
                 rows.append(row)
@@ -1015,9 +1024,11 @@ def _p1a(c, t, b):
 
 def _p1b(c, t, b):
     s = _need(c, "snc4", ("Q1",), kind="read", **DOMAIN_HBM)
-    lo, hi = (b["factor"] * x for x in b["derived"])
-    verdict = YES if s.gbs >= hi else NO if s.gbs < lo else INCONCLUSIVE
-    return f"SNC4 raw read {_fmt(s)} = {s.gbs / 175:.2f} × 175 (derived 172–178)", verdict, s.gbs >= hi
+    # Statement: the derived 172-178 is below the raw rate (verdict); range: raw >= 1.15 x derived (in_range).
+    d_lo, d_hi = b["derived"]
+    verdict = YES if s.gbs >= (1 + THRESHOLD) * d_hi else NO if s.gbs <= d_lo else INCONCLUSIVE
+    return (f"SNC4 raw read {_fmt(s)} = {s.gbs / 175:.2f} × 175 (derived 172–178)", verdict,
+            s.gbs >= b["factor"] * d_hi)
 
 
 def _p1c(c, t, b):
@@ -1200,9 +1211,12 @@ def _interleave56(c, mode):
 def _p4e(c, t, b):
     first = _need(c, "snc4", (), question="Q4", total_cores=56, policy="firsttouch_own")
     ratios = {r.thp: first.gbs / r.gbs for r in _interleave56(c, "snc4").itertuples()}
+    # Statement: first touch >= interleave, a shortfall within the 5% threshold counting as equal (verdict);
+    # range: 1.05-1.25 x (in_range).
+    holds = all(v >= 1 - THRESHOLD for v in ratios.values())
     ok = all(_within(v, b["ratio"]) for v in ratios.values())
     shown = ", ".join(f"THP {k}: {v:.3f}" for k, v in sorted(ratios.items()))
-    return f"first touch {_fmt(first)} over interleave: {shown}", YES if ok else NO, ok
+    return f"first touch {_fmt(first)} over interleave: {shown}", YES if holds else NO, ok
 
 
 def _p4f(c, t, b):
@@ -1212,8 +1226,13 @@ def _p4f(c, t, b):
         if q is None or not q.rankable:
             q = _need(c, "quadrant", ("Q4", "Q1"), kind="read", **SOCKET_HBM)
         ratios[r.name if q["name"] == r.name else f"{r.name} vs {q['name']}"] = r.gbs / q.gbs
-    ok = all(_within(v, b["ratio"]) for v in ratios.values())
-    return "; ".join(f"{k}: {v:.3f}" for k, v in ratios.items()), YES if ok else NO, ok
+    # Statement: SNC4 interleave below Quadrant (verdict: yes beyond the 5% threshold, no at or above parity,
+    # inconclusive in between); range: 0.80-0.97 x (in_range).
+    values = list(ratios.values())
+    verdict = (YES if all(v <= 1 - THRESHOLD for v in values) else NO if any(v >= 1 for v in values)
+               else INCONCLUSIVE)
+    ok = all(_within(v, b["ratio"]) for v in values)
+    return "; ".join(f"{k}: {v:.3f}" for k, v in ratios.items()), verdict, ok
 
 
 def _p5(c, t, b):

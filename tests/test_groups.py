@@ -446,3 +446,15 @@ def test_json_keeps_every_old_field_in_order_and_appends_the_new_ones():
     # Now the chase's ns_per_load follows the old sample fields and the new header fields follow "valid".
     assert emitted_fields(SOURCE) == (OLD_TOP_FIELDS[:14] + OLD_SAMPLE_FIELDS + ["ns_per_load"]
                                       + OLD_TOP_FIELDS[14:] + NEW_TOP_FIELDS)
+
+
+def test_interleave_residency_must_be_spread_over_its_nodes():
+    from hwbench.groups import residency_violation
+
+    even = {"8": 250, "9": 250, "10": 250, "11": 250}
+    assert residency_violation(even, [8, 9, 10, 11], "interleave") is None
+    # Every page on an allowed node, but nearly all on one: not an interleave.
+    lopsided = {"8": 970, "9": 10, "10": 10, "11": 10}
+    assert "not spread" in residency_violation(lopsided, [8, 9, 10, 11], "interleave")
+    # The same pages under membind to the set are accepted: only interleave asks for the spread.
+    assert residency_violation(lopsided, [8, 9, 10, 11], "membind") is None

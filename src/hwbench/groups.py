@@ -149,8 +149,16 @@ def read_numa_maps(pid: int) -> str:
     return Path(f"/proc/{pid}/numa_maps").read_text()
 
 
-def residency_violation(pages: Mapping[str, int], nodes: Sequence[int]) -> str | None:
-    """Why the observed pages break the binding, or None. Threshold: every page."""
+#: Under ``interleave`` every node must hold at least this fraction of an even share of the pages.
+INTERLEAVE_MIN_SHARE = 0.5
+
+
+def residency_violation(pages: Mapping[str, int], nodes: Sequence[int], policy: str = "membind") -> str | None:
+    """Why the observed pages break the binding, or None. Threshold: every page.
+
+    Under ``interleave`` the pages must also be spread: each node needs at least half of an even share, so a
+    launch whose pages landed on one node of the set is not reported as interleaved.
+    """
 
     total = sum(pages.values())
     if not total:
@@ -159,6 +167,12 @@ def residency_violation(pages: Mapping[str, int], nodes: Sequence[int]) -> str |
     if outside:
         shown = ", ".join(f"N{n}={c}" for n, c in sorted(outside.items(), key=lambda kv: int(kv[0])))
         return f"{sum(outside.values())} of {total} anonymous pages outside nodes {list(nodes)} ({shown})"
+    if policy == "interleave" and len(nodes) > 1:
+        floor = INTERLEAVE_MIN_SHARE * total / len(nodes)
+        thin = {node: pages.get(str(node), 0) for node in nodes if pages.get(str(node), 0) < floor}
+        if thin:
+            shown = ", ".join(f"N{n}={c}" for n, c in sorted(thin.items()))
+            return f"interleave not spread: {shown} of {total} pages, below half an even share over {list(nodes)}"
     return None
 
 
@@ -323,7 +337,7 @@ def summarize_group(record: Mapping[str, Any], minimum_overlap: float = MINIMUM_
     if len(resident_pages) != len(results):
         raise ValueError("Missing resident-page observation for a participant")
     for pages, member in zip(resident_pages, members):
-        reason = residency_violation(pages, member["nodes"])
+        reason = residency_violation(pages, member["nodes"], member.get("policy", "membind"))
         if reason:
             raise ValueError(f"member {member.get('name')}: {reason}")
     counts = {len(r["samples"]) for r in results}

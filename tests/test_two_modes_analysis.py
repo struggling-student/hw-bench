@@ -10,6 +10,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
 pd = pytest.importorskip("pandas")
@@ -599,3 +600,54 @@ def test_end_to_end_on_the_campaign_generators_synthetic_records(tmp_path):
     done = _run_notebook(synthetic, out)
     assert done.returncode == 0, done.stderr[-3000:]
     assert math.isfinite(core.ratio_pj_per_useful_byte.dropna().iloc[0])
+
+
+def _verdict_row(mode, name, **kw):
+    base = {c: None for c in ["mode", "name", *tm.DESCRIPTORS, "same_as", "campaigns", "launches", "rankable",
+                              "synthetic", "gbs", "low", "high", "latency_ns", "latency_low", "latency_high",
+                              "gbs_per_core", "per_domain_gbs", "domain_gbs", "socket_gbs", "member_gbs",
+                              *tm.TELEMETRY, "labels"]}
+    base.update(mode=mode, name=name, launches=3, rankable=True, result="gbs", low=0, high=0)
+    base.update(kw)
+    return base
+
+
+def test_verdicts_answer_the_statement_and_in_range_the_range():
+    """P1b, P4e and P4f: a statement that holds outside the predicted range is 'yes', out of range."""
+
+    bounds = {p.id: p.bounds for p in tm.PREDICTIONS}
+    dom = dict(question="Q1", kind="read", **tm.DOMAIN_HBM)
+    cases = pd.DataFrame([_verdict_row("snc4", "q1_read_hbm_k14_d1_random", gbs=190.0, **dom)])
+    _, verdict, in_range = tm._p1b(cases, {}, bounds["P1b"])
+    assert (verdict, bool(in_range)) == ("yes", False)
+    cases = pd.DataFrame([_verdict_row("snc4", "q1_read_hbm_k14_d1_random", gbs=170.0, **dom)])
+    assert tm._p1b(cases, {}, bounds["P1b"])[1] == "no"
+
+    ft = dict(question="Q4", kind="read", total_cores=56, policy="firsttouch_own", mem_role="local_hbm",
+              thp="default", pattern="random", domains_active=4, sockets="0", domain_set="s0.0,s0.1,s0.2,s0.3")
+    il = dict(question="Q4", kind="read", total_cores=56, policy="interleave", mem_role="socket_hbm",
+              pattern="random", domains_active=4, sockets="0", domain_set="s0")
+    cases = pd.DataFrame([_verdict_row("snc4", "q4_read_hbm_firsttouch_k56_s0_random", gbs=560.0, **ft),
+                          _verdict_row("snc4", "q4_read_hbm_interleave_k56_s0_thpon_random", gbs=400.0, thp="on", **il)])
+    _, verdict, in_range = tm._p4e(cases, {}, bounds["P4e"])
+    assert (verdict, in_range) == ("yes", False)
+
+    def p4f(snc4, quadrant):
+        cases = pd.DataFrame([
+            _verdict_row("snc4", "q4_read_hbm_interleave_k56_s0_thpon_random", gbs=snc4, thp="on", **il),
+            _verdict_row("quadrant", "q4_read_hbm_interleave_k56_s0_thpon_random", gbs=quadrant, thp="on", **il)])
+        return tm._p4f(cases, {}, bounds["P4f"])
+
+    assert p4f(400.0, 571.0)[1:] == ("yes", False)
+    assert p4f(571.0, 571.0)[1] == "no"
+    assert p4f(560.0, 571.0)[1] == "inconclusive"
+
+
+def test_cross_socket_energy_includes_the_serving_package():
+    summary = {"gbs": 50.0, "pkg_power_w_s0": 300.0, "pkg_power_w_s1": 200.0,
+               "pcu_power_limit_frac_s0": 0.5, "pcu_power_limit_frac_s1": 0.0}
+    requester_only = tm.launch_telemetry(summary, [0])
+    both = tm.launch_telemetry(summary, [0], [0, 1])
+    assert requester_only["pkg_w"] == 300.0 and both["pkg_w"] == 500.0
+    assert both["pj_per_useful_byte"] == 500.0 / 50.0 * 1e3
+    assert both["pcu_clip"] == 0.5  # clipping stays that of the requesting socket
