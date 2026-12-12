@@ -53,6 +53,14 @@ def test_every_sbatch_template_pins_partition_exclusion_and_whole_node():
             assert '"$(hostname -s)" == "${HW_BENCH_NOCAP_NODE}"' in text
             assert 'HW_BENCH_NOCAP_NODE:?' in text
             assert f'"${{HW_BENCH_NOCAP_NODE}}" == {FLAT_NODE}' in text
+        elif template.name == "two_modes.sbatch":
+            # The two-mode campaign runs on both nodes: the node comes only from the private env, the
+            # template checks it and names none (the mode check inside the block refuses a wrong node).
+            text = template.read_text()
+            assert '"$(hostname -s)" == "${HW_BENCH_TWO_MODES_NODE}"' in text
+            assert 'HW_BENCH_TWO_MODES_NODE:?' in text and "HW_BENCH_EXCLUSIVE=1" in text
+            assert not re.search(r"hbm\d\d", text) and "--nodelist" not in text
+            assert {"--nodes=1", "--ntasks=1", "--cpus-per-task=112"} <= directives, template
         else:
             assert f"--exclude={FLAT_NODE}" in directives, template
         assert "--partition=cresco8_hbm" in directives, template
@@ -69,6 +77,11 @@ def test_every_slurm_invocation_in_scripts_excludes_the_flat_node():
                     assert '--nodelist="${HW_BENCH_SEARCH_NODE}"' in line
                     assert "--exclusive --mem=0" in line
                     assert "slurm/bandwidth_search.sbatch" in line
+                    continue
+                if script.name == "submit_two_modes.sh":
+                    assert '--nodelist="${NODE}"' in line
+                    assert "--exclusive --mem=0" in line and "--cpus-per-task=112" in line
+                    assert "slurm/two_modes.sbatch" in line
                     continue
                 if script.name == "submit_nocap.sh":
                     assert '--nodelist="${HW_BENCH_NOCAP_NODE}"' in line

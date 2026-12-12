@@ -1,0 +1,503 @@
+"""The two-mode campaign's case list, written in roles, resolved per node (Flat Quadrant and Flat SNC4).
+
+One list runs on both nodes: a case names domains by socket and index, cores by count, and memory by
+role ("the local HBM of the domain"), never by node number, so ``--membind=2`` can never mean HBM on
+one node and DDR on the other.  Under SNC4 a domain is a NUMA domain (``s0d2``); under Quadrant it is
+the 14-CPU block with the same CPUs (``s0v2``, :func:`hwbench.roles.virtual_domains`) and its local
+memory is the socket's node, so "4 domains x k cores, each on its local HBM" is on Quadrant the
+spread 4k-core socket case with the same CPU ids and the same process structure.  Case names are
+identical on both nodes; the analysis joins the two modes by name.
+
+A case that does not exist in a mode (a cross-tile role under Quadrant) is kept with ``skip`` set to
+the reason and is not launched; ``counterpart`` names the case to compare it with on the other node.
+A case that would repeat another case of the campaign exactly is kept with ``same_as`` and is not
+launched either.  Every function here is pure over the discovered topology (Python 3.9: it runs on
+the node).
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from typing import Any, Iterable
+
+from hwbench import roles
+
+GIB = 2**30
+MIB = 2**20
+#: Working set of one active domain: 8 GiB per socket, the November study's and E7c's socket size.
+DOMAIN_BYTES = 2 * GIB
+#: A dependent-load chase's ring: far beyond the 112.5 MB LLC of a socket.
+CHASE_BYTES = GIB
+#: Chunk of the shared-window kernels (read: --read-chunk-bytes, Triad/Copy: --chunk-bytes).
+CHUNK_BYTES = 4 * MIB
+SECONDS = 2.0
+#: One discarded window and five steady ones (groups.REPETITIONS).
+REPETITIONS = 6
+LAUNCHES = 3
+#: Largest sum of working sets placed on one HBM node: a 16 GiB SNC4 HBM node with margin.
+HBM_NODE_BUDGET = 12 * GIB
+
+BLOCK_ORDER = ("smoke", "q3a", "q3b", "q1", "q2q5", "q4", "q6", "q7q8", "q9")
+OPTIONAL_BLOCKS = ("q9",)
+#: Launches per case: the smoke block checks the machinery once per case.
+BLOCK_LAUNCHES = {"smoke": 1}
+EVENT_SETS = ("base", "boxes")
+
+#: The only reasons a case is not launched in a mode (the campaign design).
+SKIP_TILE = "n/a in quadrant: tile_* roles need SNC4 domains (Quadrant has one memory domain per socket)"
+SKIP_REASONS = (SKIP_TILE,)
+
+STREAM_KINDS = ("read", "triad", "copy")
+
+
+# --------------------------------------------------------------------------- specification
+def _group(index: int | None, k: int, mem_role: str, kind: str = "read", *, socket: int = 0, offset: int = 0,
+           policy: str = "membind", thp: str = "default", cpu_role: str = "domain",
+           nbytes: int = DOMAIN_BYTES) -> dict[str, Any]:
+    """One member in roles: ``k`` cores of domain ``index`` of ``socket`` (None: the whole socket's first k)."""
+
+    return dict(socket=socket, index=index, k=k, offset=offset, mem_role=mem_role, kind=kind, policy=policy,
+                thp=thp, cpu_role=cpu_role, bytes=nbytes)
+
+
+def _domains(d: int, k: int, mem_role: str, kind: str = "read", socket: int = 0, **extra) -> list[dict[str, Any]]:
+    return [_group(i, k, mem_role, kind, socket=socket, **extra) for i in range(d)]
+
+
+def _spec(name: str, question: str, block: str, groups: list[dict[str, Any]], *, pattern: str = "random",
+          layout: str | None = None, counterpart: str | None = None, snc4_only: str | None = None,
+          same_as: str | None = None, event_set: str = "base", note: str | None = None,
+          note_quadrant: str | None = None, note_snc4: str | None = None) -> dict[str, Any]:
+    return dict(name=name, question=question, block=block, groups=groups, pattern=pattern, layout=layout,
+                counterpart=counterpart or name, snc4_only=snc4_only, same_as=same_as, event_set=event_set,
+                note=note, note_quadrant=note_quadrant, note_snc4=note_snc4)
+
+
+def _q1() -> list[dict[str, Any]]:
+    out = []
+    for kind in STREAM_KINDS:
+        for tier in ("hbm", "ddr"):
+            role = f"local_{tier}"
+            for k in (1, 2, 4, 7, 10, 14):
+                out.append(_spec(f"q1_{kind}_{tier}_k{k:02d}_d1_random", "Q1", "q1", _domains(1, k, role, kind),
+                                 layout="packed" if k < 14 else None,
+                                 note_quadrant=f"Quadrant: {k} cores of the first 14-CPU block (s0v0) on the socket's {tier.upper()} node"))
+            out.append(_spec(f"q1_{kind}_{tier}_k14_d4_random", "Q1", "q1", _domains(4, 14, role, kind),
+                             note_quadrant=f"Quadrant: 56 cores as 4 blocks of 14, one process each, on the socket's {tier.upper()} node"))
+    return out
+
+
+def _q2() -> list[dict[str, Any]]:
+    out = []
+    for kind in ("read", "triad"):
+        for d in (1, 2, 3, 4):
+            same = f"q1_{kind}_hbm_k14_d{d}_random" if d in (1, 4) else None
+            out.append(_spec(f"q2_{kind}_hbm_k14_d{d}_random", "Q2", "q2q5", _domains(d, 14, "local_hbm", kind),
+                             same_as=same,
+                             note_quadrant=f"Quadrant: {d} block(s) of 14 cores on the socket's HBM node, against its 56-core socket"))
+    return out
+
+
+def _packed(total: int, kind: str, mem_role: str = "local_hbm") -> list[dict[str, Any]]:
+    """Cores 0..total-1 of socket 0: one process per domain (block), each on its local memory."""
+
+    groups, index = [], 0
+    while total > 0:
+        groups.append(_group(index, min(14, total), mem_role, kind))
+        total -= 14
+        index += 1
+    return groups
+
+
+def _q3(kind: str, block: str) -> list[dict[str, Any]]:
+    out = []
+    for k in (4, 6, 8, 10, 12, 14):
+        for d in (1, 2, 3, 4):
+            out.append(_spec(f"q3_{kind}_hbm_k{k:02d}_d{d}_spread_random", "Q3", block,
+                             _domains(d, k, "local_hbm", kind), layout="spread",
+                             note_quadrant=f"Quadrant: {k} cores in each of {d} 14-CPU block(s), one process per block, on the socket's HBM node"))
+    for total in (16, 24, 32, 40, 48, 56):
+        same = f"q3_{kind}_hbm_k14_d4_spread_random" if total == 56 else None
+        out.append(_spec(f"q3_{kind}_hbm_t{total:02d}_packed_random", "Q3", block, _packed(total, kind),
+                         layout="packed", same_as=same,
+                         note=f"cores 0-{total - 1} of socket 0; one process per domain (block) holding them, each on its local HBM"))
+    return out
+
+
+def _q3_ddr() -> list[dict[str, Any]]:
+    return [_spec(f"q3_read_ddr_k{k:02d}_d4_spread_random", "Q3", "q3b", _domains(4, k, "local_ddr"), layout="spread",
+                  note="DDR power-point control") for k in (4, 8, 14)]
+
+
+def _q4() -> list[dict[str, Any]]:
+    local = "q4_read_hbm_local_k14_d1_random"
+    one_node = ("Quadrant: socket_hbm is the socket's one HBM node, so this interleave is the binding of "
+                f"{local} (the hardware interleave)")
+    out = [
+        _spec(local, "Q4", "q4", _domains(1, 14, "local_hbm")),
+        _spec("q4_read_hbm_tile_k14_d1_random", "Q4", "q4", _domains(1, 14, "tile_hbm"), snc4_only=SKIP_TILE,
+              counterpart=local,
+              note=f"cross-tile read; closest Quadrant equivalent: {local} on the socket node, whose hardware "
+                   "interleave already sends most of a block's traffic to the other quadrants"),
+        _spec("q4_read_hbm_remote_k14_d1_random", "Q4", "q4", _domains(1, 14, "remote_hbm")),
+    ]
+    for thp in ("on", "off"):
+        out.append(_spec(f"q4_read_hbm_interleave_k14_d1_thp{thp}_random", "Q4", "q4",
+                         _domains(1, 14, "socket_hbm", policy="interleave", thp=thp),
+                         note_snc4=f"page interleave over the socket's 4 HBM nodes, THP {thp}", note_quadrant=one_node + f", THP {thp}"))
+    out.append(_spec("q4_read_hbm_firsttouch_k56_s0_random", "Q4", "q4",
+                     _domains(4, 14, "local_hbm", policy="firsttouch_own"),
+                     note_snc4="each domain's process first-touches its own HBM node",
+                     note_quadrant="Quadrant: first touch and interleave both place every page on the socket's HBM node; "
+                                   "run as named"))
+    for thp in ("on", "off"):
+        out.append(_spec(f"q4_read_hbm_interleave_k56_s0_thp{thp}_random", "Q4", "q4",
+                         [_group(None, 56, "socket_hbm", policy="interleave", thp=thp, cpu_role="socket",
+                                 nbytes=4 * DOMAIN_BYTES)],
+                         note_snc4=f"one 56-core process, OS page interleave over the socket's 4 HBM nodes, THP {thp}",
+                         note_quadrant=f"Quadrant: one 56-core process on the socket's HBM node (hardware interleave), THP {thp}"))
+    return out
+
+
+def _q5() -> list[dict[str, Any]]:
+    out = []
+    for kind in ("read", "triad"):
+        out.append(_spec(f"q5_{kind}_hbm_k14_d8_random", "Q5", "q2q5",
+                         _domains(4, 14, "local_hbm", kind, socket=0) + _domains(4, 14, "local_hbm", kind, socket=1)))
+        out.append(_spec(f"q5_{kind}_hbm_k14_s1_random", "Q5", "q2q5", _domains(4, 14, "local_hbm", kind, socket=1)))
+        out.append(_spec(f"q5_{kind}_hbm_k14_s0_random", "Q5", "q2q5", _domains(4, 14, "local_hbm", kind),
+                         same_as=f"q1_{kind}_hbm_k14_d4_random"))
+    return out
+
+
+def _q6() -> list[dict[str, Any]]:
+    out = []
+    for place in ("local", "tile", "remote"):
+        for tier in ("hbm", "ddr"):
+            role = f"{place}_{tier}"
+            for n in (0, 4, 13):
+                groups = [_group(0, 1, role, "latency", cpu_role="chase", nbytes=CHASE_BYTES)]
+                if n:
+                    groups.append(_group(0, n, role, "read", offset=1, cpu_role="neighbour"))
+                name = f"q6_latency_{place}_{tier}_n{n:02d}"
+                if place == "tile":
+                    out.append(_spec(name, "Q6", "q6", groups, snc4_only=SKIP_TILE,
+                                     counterpart=f"q6_latency_local_{tier}_n{n:02d}",
+                                     note="cross-tile latency; closest Quadrant equivalent: the local case on the socket node"))
+                else:
+                    out.append(_spec(name, "Q6", "q6", groups,
+                                     note=f"chase on the domain's first core, {n} streaming neighbours on the next cores"))
+    return out
+
+
+def _q7() -> list[dict[str, Any]]:
+    out = []
+    for init in ("const", "zero"):
+        for name, base, groups in (
+            (f"q7_read_hbm_k14_d4_{init}", "q1_read_hbm_k14_d4_random", _domains(4, 14, "local_hbm")),
+            (f"q7_read_hbm_k08_d4_spread_{init}", "q3_read_hbm_k08_d4_spread_random", _domains(4, 8, "local_hbm")),
+            (f"q7_read_hbm_k14_d1_{init}", "q1_read_hbm_k14_d1_random", _domains(1, 14, "local_hbm")),
+        ):
+            out.append(_spec(name, "Q7", "q7q8", groups, pattern=init, layout="spread" if "spread" in name else None,
+                             note=f"data-pattern control of {base}"))
+    return out
+
+
+def _q8() -> list[dict[str, Any]]:
+    out = []
+    for tier in ("hbm", "ddr"):
+        for i in range(4):
+            out.append(_spec(f"q8_read_{tier}_k14_dom{i}_boxes_random", "Q8", "q7q8",
+                             [_group(i, 14, f"local_{tier}")], event_set="boxes",
+                             note_snc4=f"one domain at a time: which {tier.upper()} boxes carry domain {i}'s traffic",
+                             note_quadrant="control: under Quadrant every block's traffic should spread over all boxes"))
+    return out
+
+
+def _q9() -> list[dict[str, Any]]:
+    out = []
+    for h in (4, 7, 10):
+        share = DOMAIN_BYTES // 14 // 4096 * 4096  # per core, as the 14-core domain case
+        groups = [_group(0, h, "local_hbm", nbytes=h * share),
+                  _group(0, 14 - h, "local_ddr", offset=h, nbytes=(14 - h) * share)]
+        out.append(_spec(f"q9_read_hybrid_h{h:02d}_k14_d1_random", "Q9", "q9", groups,
+                         note=f"one domain: {h} cores on local HBM, {14 - h} on local DDR (optional)"))
+    return out
+
+
+def _smoke() -> list[dict[str, Any]]:
+    return [
+        _spec("smoke_read_hbm_k14_d4_random", "Q1", "smoke", _domains(4, 14, "local_hbm")),
+        _spec("smoke_read_hbm_k14_d1_random", "Q1", "smoke", _domains(1, 14, "local_hbm")),
+        _spec("smoke_latency_local_hbm_n00", "Q6", "smoke",
+              [_group(0, 1, "local_hbm", "latency", cpu_role="chase", nbytes=CHASE_BYTES)]),
+        _spec("smoke_read_hbm_tile_k14_d1_random", "Q4", "smoke", _domains(1, 14, "tile_hbm"), snc4_only=SKIP_TILE,
+              counterpart="smoke_read_hbm_k14_d1_random"),
+        _spec("smoke_read_hbm_interleave_k14_d1_random", "Q4", "smoke",
+              _domains(1, 14, "socket_hbm", policy="interleave"),
+              note="residency check of a page interleave over the socket's HBM node(s)"),
+        _spec("smoke_read_hbm_k14_d1_boxes_random", "Q8", "smoke", _domains(1, 14, "local_hbm"), event_set="boxes",
+              note="per-box counter session open check"),
+    ]
+
+
+def specs() -> list[dict[str, Any]]:
+    """Every case of the campaign in roles, in block order (the design's order inside a block)."""
+
+    by_block = {
+        "smoke": _smoke(), "q3a": _q3("read", "q3a"), "q3b": _q3("triad", "q3b") + _q3_ddr(), "q1": _q1(),
+        "q2q5": _q2() + _q5(), "q4": _q4(), "q6": _q6(), "q7q8": _q7() + _q8(), "q9": _q9(),
+    }
+    return [spec for block in BLOCK_ORDER for spec in by_block[block]]
+
+
+def blocks() -> dict[str, list[str]]:
+    """Case names per block, blocks in run order (skipped and same-as cases included)."""
+
+    out: dict[str, list[str]] = {block: [] for block in BLOCK_ORDER}
+    for spec in specs():
+        out[spec["block"]].append(spec["name"])
+    return out
+
+
+# --------------------------------------------------------------------------- resolution
+def domain_id(topo: dict[str, Any], socket: int, index: int) -> str:
+    """The id of domain ``index`` of ``socket``: an SNC4 domain, or a Quadrant 14-CPU block."""
+
+    mode = topo.get("numa_mode")
+    if mode == "snc4":
+        return f"s{socket}d{index}"
+    if mode == "quadrant":
+        return f"s{socket}v{index}"
+    raise ValueError(f"the two-mode campaign needs Flat Quadrant or SNC4; numa_mode is {mode}")
+
+
+def _member(topo: dict[str, Any], group: dict[str, Any], pattern: str) -> dict[str, Any]:
+    socket = group["socket"]
+    if group["index"] is None:
+        domain = f"s{socket}"
+        cpus = roles.cores(topo, domain, group["k"], "packed")
+        nodes = roles.memory_nodes(topo, domain_id(topo, socket, 0), group["mem_role"])
+    else:
+        domain = domain_id(topo, socket, group["index"])
+        cpus = roles.cores(topo, domain, group["offset"] + group["k"], "packed")[group["offset"]:]
+        nodes = roles.memory_nodes(topo, domain, group["mem_role"])
+    kind = group["kind"]
+    return dict(name=f"{domain}_{kind}_{group['mem_role']}", domain=domain, cpu_role=group["cpu_role"],
+                mem_role=group["mem_role"], kind=kind, cpus=cpus, nodes=nodes, policy=group["policy"],
+                init=pattern, thp=group["thp"], bytes=group["bytes"],
+                chunk_bytes=0 if kind == "latency" else CHUNK_BYTES)
+
+
+def _resolve(topo: dict[str, Any], spec: dict[str, Any]) -> dict[str, Any]:
+    mode = topo.get("numa_mode")
+    groups = spec["groups"]
+    domain_groups = [g for g in groups if g["index"] is not None]
+    sockets = {g["socket"] for g in groups}
+    if spec["snc4_only"] and mode != "snc4":
+        members: list[dict[str, Any]] = []
+    else:
+        members = [_member(topo, g, spec["pattern"]) for g in groups]
+    if any(g["index"] is None for g in groups):
+        domains_active = 4 * len(sockets)
+    else:
+        domains_active = len({(g["socket"], g["index"]) for g in domain_groups})
+    per_domain: dict[tuple, int] = {}
+    for g in groups:
+        key = (g["socket"], g["index"])
+        per_domain[key] = per_domain.get(key, 0) + g["k"]
+    counts = set(per_domain.values())
+    if any(g["index"] is None for g in groups):
+        cores_per_domain = groups[0]["k"] // 4 if len(groups) == 1 else None
+    else:
+        cores_per_domain = counts.pop() if len(counts) == 1 else None
+    scope = "two_sockets" if len(sockets) > 1 else ("domain" if domains_active == 1 else "socket")
+    note = spec["note"]
+    if mode == "quadrant" and spec["note_quadrant"]:
+        note = spec["note_quadrant"] if not note else f"{note}; {spec['note_quadrant']}"
+    if mode == "snc4" and spec["note_snc4"]:
+        note = spec["note_snc4"] if not note else f"{note}; {spec['note_snc4']}"
+    case: dict[str, Any] = dict(
+        name=spec["name"], question=spec["question"], block=spec["block"], members=members,
+        pattern=spec["pattern"], scope=scope, domains_active=domains_active, cores_per_domain=cores_per_domain,
+        total_cores=sum(g["k"] for g in groups), layout=spec["layout"], counterpart=spec["counterpart"],
+        note=note, event_set=spec["event_set"],
+    )
+    if spec["snc4_only"] and mode != "snc4":
+        case["skip"] = spec["snc4_only"]
+    if spec["same_as"]:
+        case["same_as"] = spec["same_as"]
+    return case
+
+
+def cases(topo: dict[str, Any]) -> list[dict[str, Any]]:
+    """Every case resolved for this node's topology (members' CPUs and nodes from :mod:`hwbench.roles`)."""
+
+    return [_resolve(topo, spec) for spec in specs()]
+
+
+def launchable(case: dict[str, Any]) -> bool:
+    return "skip" not in case and "same_as" not in case
+
+
+def block_cases(topo: dict[str, Any], block: str) -> list[dict[str, Any]]:
+    if block not in BLOCK_ORDER:
+        raise ValueError(f"unknown block {block!r}; blocks are {', '.join(BLOCK_ORDER)}")
+    return [case for case in cases(topo) if case["block"] == block]
+
+
+def launches(block: str) -> int:
+    return BLOCK_LAUNCHES.get(block, LAUNCHES)
+
+
+def launch_order(names: list[str], count: int = LAUNCHES) -> list[tuple[int, str]]:
+    """(launch, case) in run order: launch L rotates the list by (L-1)/count and reverses even launches.
+
+    As ``scripts/run_bandwidth_search.py``: drift over a block is spread over the cases instead of
+    landing on the last ones.
+    """
+
+    out: list[tuple[int, str]] = []
+    for launch in range(1, count + 1):
+        shift = (launch - 1) * len(names) // count
+        order = names[shift:] + names[:shift]
+        if launch % 2 == 0:
+            order = list(reversed(order))
+        out.extend((launch, name) for name in order)
+    return out
+
+
+def block_launch_order(topo: dict[str, Any], block: str) -> list[tuple[int, str]]:
+    return launch_order([c["name"] for c in block_cases(topo, block) if launchable(c)], launches(block))
+
+
+# --------------------------------------------------------------------------- estimates
+#: Wall-time model of one launch (seconds, estimated): six 2 s windows, each started 250 ms after the
+#: last participant is ready; process start, shared-window sync, residency read and result collection
+#: plus the perf session's start (it waits for "Events disabled") and stop; the turbostat sampler's
+#: stop, which waits for the end of its 5 s chunk (2.5 s on average; flat-usmoke-20261020T201307Z);
+#: the gap between launches (flat-ustreams-20261019T205225Z: 0.9 s); first touch at 2 GB/s per thread
+#: (8 GiB by one thread in about 4 s, same campaign); a chase's ring set-up (flat-uloaded: +3 s).
+WINDOW_LEAD_S = 0.3
+LAUNCH_OVERHEAD_S = 4.0
+TURBOSTAT_STOP_S = 2.5
+GAP_S = 0.9
+INIT_BYTES_PER_S_PER_THREAD = 2e9
+CHASE_SETUP_S = 3.0
+BOX_SESSION_S = 1.0
+#: Per block: build and disassembly check, topology, tools probe, node state at start and end.
+SETUP_S = 180.0
+
+
+def estimate_seconds(case: dict[str, Any]) -> float:
+    """Estimated wall time of one launch of ``case`` (0 for a case that is not launched)."""
+
+    if not launchable(case):
+        return 0.0
+    init = 0.0
+    for m in case["members"]:
+        if m["kind"] == "latency":
+            init = max(init, CHASE_SETUP_S)
+        else:
+            init = max(init, m["bytes"] / (len(m["cpus"]) * INIT_BYTES_PER_S_PER_THREAD))
+    est = REPETITIONS * (SECONDS + WINDOW_LEAD_S) + LAUNCH_OVERHEAD_S + TURBOSTAT_STOP_S + GAP_S + init
+    if case.get("event_set") == "boxes":
+        est += BOX_SESSION_S
+    return est
+
+
+def block_estimate_seconds(topo: dict[str, Any], block: str) -> float:
+    """Launches of the block plus its set-up (queue wait and the idle wait not included)."""
+
+    by_name = {c["name"]: c for c in block_cases(topo, block)}
+    return SETUP_S + sum(estimate_seconds(by_name[name]) for _, name in block_launch_order(topo, block))
+
+
+#: Slurm time limit of a block: three times its estimate plus the idle wait (up to 10 min) and margin.
+TIME_LIMIT_FACTOR = 3
+TIME_LIMIT_EXTRA_MIN = 15
+MAX_TIME_LIMIT_MIN = 24 * 60 - 1
+
+
+def time_limit(estimate_s: float) -> str:
+    """``HH:MM:00`` for sbatch --time; ValueError at 24 h or more."""
+
+    minutes = math.ceil(TIME_LIMIT_FACTOR * estimate_s / 60) + TIME_LIMIT_EXTRA_MIN
+    if minutes > MAX_TIME_LIMIT_MIN:
+        raise ValueError(f"time limit {minutes} min is not under 24 h")
+    return f"{minutes // 60:02d}:{minutes % 60:02d}:00"
+
+
+# --------------------------------------------------------------------------- per-box counters
+HBM_PMU = re.compile(r"uncore_type_14_(\d+)")
+IMC_PMU = re.compile(r"uncore_imc_(\d+)")
+BOX_TOTALS = {"hbm_cas_rd": "hbm_rd_b", "hbm_cas_wr": "hbm_wr_b", "ddr_cas_rd": "ddr_rd_i", "ddr_cas_wr": "ddr_wr_i"}
+
+
+def box_events(pmus: Iterable[str], base: dict[str, str]) -> dict[str, str]:
+    """The per-box event set: ``base`` without its merged CAS events, plus read and write CAS per box.
+
+    ``pmus`` are the PMU device names of the node (``/sys/bus/event_source/devices``).  HBM boxes are
+    ``uncore_type_14_<N>`` and DDR controllers ``uncore_imc_<N>`` (the free-running IMC PMUs are not
+    boxes).  perf still aggregates per socket; each box keeps its own column, so the box group that
+    carries a domain's traffic is visible.  The merged totals are rebuilt by :func:`add_box_totals`.
+    """
+
+    hbm = sorted((int(m.group(1)), p) for p in pmus for m in [HBM_PMU.fullmatch(p)] if m)
+    imc = sorted((int(m.group(1)), p) for p in pmus for m in [IMC_PMU.fullmatch(p)] if m)
+    if not hbm or not imc:
+        raise ValueError(f"per-box counters need uncore_type_14_* and uncore_imc_* PMUs; found {len(hbm)} and {len(imc)}")
+    events = {name: event for name, event in base.items() if name not in BOX_TOTALS}
+    for prefix, boxes in (("hbm", hbm), ("ddr", imc)):
+        for number, pmu in boxes:
+            for op, umask in (("rd", "0xcf"), ("wr", "0xf0")):
+                tag = "b" if prefix == "hbm" else "i"
+                name = f"{prefix}_{op}_{tag}{number:02d}"
+                events[name] = f"{pmu}/event=0x05,umask={umask},name={name}/"
+    return events
+
+
+def add_box_totals(parsed: dict[str, Any]) -> dict[str, Any]:
+    """Add the merged CAS columns (sum over boxes, per socket and interval) to a parsed per-box session."""
+
+    for store in ("counts", "run_ns"):
+        for columns in (parsed.get(store) or {}).values():
+            for total, prefix in BOX_TOTALS.items():
+                boxes = [column for name, column in columns.items() if name.startswith(prefix)]
+                if not boxes or total in columns:
+                    continue
+                if store == "run_ns":
+                    columns[total] = [None if None in values else min(values) for values in zip(*boxes)]
+                else:
+                    columns[total] = [None if None in values else float(sum(values)) for values in zip(*boxes)]
+    return parsed
+
+
+# --------------------------------------------------------------------------- checks
+def hbm_bytes_per_node(case: dict[str, Any], topo: dict[str, Any]) -> dict[int, float]:
+    """Bytes the case places on each HBM node (an interleaved member counts evenly on each of its nodes)."""
+
+    hbm = {n["node"] for n in topo["numa_nodes"] if n.get("memory_tier") == "hbm"}
+    out: dict[int, float] = {}
+    for m in case["members"]:
+        for node in m["nodes"]:
+            if node in hbm:
+                out[node] = out.get(node, 0.0) + m["bytes"] / len(m["nodes"])
+    return out
+
+
+def cpu_ranges(cpus: Iterable[int]) -> str:
+    """``0-13,28-41`` for a CPU list."""
+
+    out: list[str] = []
+    cpus = sorted(cpus)
+    start = prev = None
+    for cpu in cpus + [None]:  # type: ignore[operator]
+        if start is not None and (cpu is None or cpu != prev + 1):
+            out.append(f"{start}-{prev}" if prev != start else str(start))
+            start = None
+        if cpu is not None and start is None:
+            start = cpu
+        prev = cpu
+    return ",".join(out)

@@ -1,0 +1,532 @@
+"""The two-mode campaign: one case list in roles, resolved per node, its driver, block scripts and submission."""
+import ast
+import importlib.util
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from collections import Counter
+from pathlib import Path
+
+import pytest
+
+from hwbench import groups, roles, two_modes
+from hwbench.topology import discover
+
+ROOT = Path(__file__).resolve().parents[1]
+FIXTURES = ROOT / "tests" / "fixtures" / "topology"
+DRIVER = ROOT / "scripts" / "run_two_modes.py"
+CAMPAIGN = ROOT / "scripts" / "two_modes_campaign.sh"
+SUBMIT = ROOT / "scripts" / "submit_two_modes.sh"
+SBATCH = ROOT / "slurm" / "two_modes.sbatch"
+MODES = ("snc4", "quadrant")
+GIB = 2**30
+#: bash 3.2 on a Mac is /bin/bash; elsewhere any bash.
+BASH = "/bin/bash" if Path("/bin/bash").exists() else shutil.which("bash")
+
+
+@pytest.fixture(scope="module", params=MODES)
+def topo(request):
+    return discover(FIXTURES / request.param / "node", FIXTURES / request.param / "cpu")
+
+
+@pytest.fixture(scope="module")
+def both():
+    return {m: discover(FIXTURES / m / "node", FIXTURES / m / "cpu") for m in MODES}
+
+
+def load_driver():
+    spec = importlib.util.spec_from_file_location("run_two_modes", DRIVER)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+# --------------------------------------------------------------------------- the case list
+def test_same_case_names_and_blocks_on_both_nodes(both):
+    names = {m: [c["name"] for c in two_modes.cases(t)] for m, t in both.items()}
+    assert names["snc4"] == names["quadrant"]
+    assert len(set(names["snc4"])) == len(names["snc4"]), "case names are unique"
+    assert list(two_modes.blocks()) == list(two_modes.BLOCK_ORDER)
+    assert [n for b in two_modes.blocks().values() for n in b] == names["snc4"]
+    for mode, t in both.items():
+        for c in two_modes.cases(t):
+            assert c["block"] in two_modes.BLOCK_ORDER and re.fullmatch(r"[a-z0-9_]+", c["name"])
+            assert c["name"].startswith(c["question"].lower() + "_") or c["block"] == "smoke"
+
+
+def test_specification_has_no_node_numbers():
+    for spec in two_modes.specs():
+        for group in spec["groups"]:
+            assert "nodes" not in group and group["mem_role"] in roles.ROLES
+    source = (ROOT / "src/hwbench/two_modes.py").read_text()
+    code = source.split('"""', 2)[2]  # after the module docstring, which explains why literals are wrong
+    assert not re.search(r"(membind|interleave|preferred)=\d", code)
+
+
+def _home(topo, member):
+    """The domain id whose roles the member's nodes must equal."""
+    domain = member["domain"]
+    if re.fullmatch(r"s\d+", domain):
+        return two_modes.domain_id(topo, int(domain[1:]), 0)
+    return domain
+
+
+def test_every_member_resolves_through_roles(topo):
+    for c in two_modes.cases(topo):
+        for m in c["members"]:
+            assert m["nodes"] == roles.memory_nodes(topo, _home(topo, m), m["mem_role"]), (c["name"], m["name"])
+            assert m["policy"] in groups.POLICIES and m["kind"] in groups.KINDS
+            assert m["init"] == c["pattern"] and m["thp"] in groups.THP_MODES
+            groups.build_command(m, "hardware", two_modes.SECONDS)  # every member is a valid command
+
+
+def test_snc4_roles_resolve_to_the_right_nodes(both):
+    snc4, quadrant = both["snc4"], both["quadrant"]
+    assert roles.memory_nodes(snc4, "s0d2", "local_hbm") == [10]
+    cases = {c["name"]: c for c in two_modes.cases(snc4)}
+    q1 = cases["q1_read_hbm_k14_d4_random"]["members"]
+    assert [(m["domain"], m["nodes"]) for m in q1] == [("s0d0", [8]), ("s0d1", [9]), ("s0d2", [10]), ("s0d3", [11])]
+    assert cases["q4_read_hbm_tile_k14_d1_random"]["members"][0]["nodes"] == [9]
+    assert cases["q4_read_hbm_remote_k14_d1_random"]["members"][0]["nodes"] == [12]
+    assert cases["q4_read_hbm_interleave_k56_s0_thpon_random"]["members"][0]["nodes"] == [8, 9, 10, 11]
+    assert cases["q6_latency_local_ddr_n13"]["members"][1]["cpus"] == list(range(1, 14))
+    qcases = {c["name"]: c for c in two_modes.cases(quadrant)}
+    assert [(m["domain"], m["nodes"]) for m in qcases["q1_read_hbm_k14_d4_random"]["members"]] == [
+        ("s0v0", [2]), ("s0v1", [2]), ("s0v2", [2]), ("s0v3", [2])]
+    # Same CPU ids and process structure on both nodes.
+    for name, c in cases.items():
+        if c["members"] and qcases[name]["members"]:
+            assert [m["cpus"] for m in c["members"]] == [m["cpus"] for m in qcases[name]["members"]], name
+
+
+def _domain_cpus(topo):
+    if topo["numa_mode"] == "snc4":
+        return [d["cpus"] for d in topo["domains"]]
+    return [v["cpus"] for s in (0, 1) for v in roles.virtual_domains(topo, s)]
+
+
+def test_member_cpus_are_disjoint_and_inside_the_scope(topo):
+    sockets = [set(s["logical_cpus"]) for s in topo["sockets"]]
+    domains = [set(d) for d in _domain_cpus(topo)]
+    for c in two_modes.cases(topo):
+        cpus = [cpu for m in c["members"] for cpu in m["cpus"]]
+        assert len(cpus) == len(set(cpus)), c["name"]
+        if not c["members"]:
+            continue
+        assert len(cpus) == c["total_cores"], c["name"]
+        used = set(cpus)
+        if c["scope"] == "domain":
+            assert any(used <= d for d in domains), c["name"]
+        elif c["scope"] == "socket":
+            assert any(used <= s for s in sockets) and not any(used <= d for d in domains), c["name"]
+        else:
+            assert c["scope"] == "two_sockets" and all(used & s for s in sockets), c["name"]
+        assert c["domains_active"] == sum(bool(used & d) for d in domains), c["name"]
+
+
+def test_cases_are_skipped_only_for_the_design_reasons(both):
+    assert not [c for c in two_modes.cases(both["snc4"]) if "skip" in c]
+    skipped = [c for c in two_modes.cases(both["quadrant"]) if "skip" in c]
+    assert skipped and all(c["skip"] in two_modes.SKIP_REASONS for c in skipped)
+    tile = {s["name"] for s in two_modes.specs() if any(g["mem_role"].startswith("tile_") for g in s["groups"])}
+    assert {c["name"] for c in skipped} == tile
+    names = {c["name"] for c in two_modes.cases(both["quadrant"])}
+    for c in skipped:
+        assert c["counterpart"] in names and c["counterpart"] != c["name"] and c["note"] or c["block"] == "smoke"
+    # Q8 runs on Quadrant as a control.
+    q8 = [c for c in two_modes.cases(both["quadrant"]) if c["question"] == "Q8" and c["block"] == "q7q8"]
+    assert len(q8) == 8 and all(two_modes.launchable(c) and "control" in c["note"] for c in q8)
+
+
+def test_same_as_cases_repeat_a_launched_case_exactly(topo):
+    cases = {c["name"]: c for c in two_modes.cases(topo)}
+    same = [c for c in cases.values() if "same_as" in c]
+    assert {c["name"] for c in same} == {
+        "q2_read_hbm_k14_d1_random", "q2_read_hbm_k14_d4_random", "q2_triad_hbm_k14_d1_random",
+        "q2_triad_hbm_k14_d4_random", "q5_read_hbm_k14_s0_random", "q5_triad_hbm_k14_s0_random",
+        "q3_read_hbm_t56_packed_random", "q3_triad_hbm_t56_packed_random"}
+    for c in same:
+        target = cases[c["same_as"]]
+        assert two_modes.launchable(target)
+        strip = lambda ms: [{k: v for k, v in m.items()} for m in ms]  # noqa: E731
+        assert strip(c["members"]) == strip(target["members"]), c["name"]
+
+
+def test_working_sets_fit_the_hbm_nodes(topo):
+    hbm = {n["node"]: n["memory_bytes"] for n in topo["numa_nodes"] if n["memory_tier"] == "hbm"}
+    for c in two_modes.cases(topo):
+        for node, nbytes in two_modes.hbm_bytes_per_node(c, topo).items():
+            assert nbytes <= two_modes.HBM_NODE_BUDGET <= 0.8 * hbm[node], (c["name"], node, nbytes)
+
+
+def test_design_shape(both):
+    snc4 = {c["name"]: c for c in two_modes.cases(both["snc4"])}
+    blocks = two_modes.blocks()
+    assert len([n for n in blocks["q1"] if n.startswith("q1_")]) == 3 * 2 * 7
+    assert len(blocks["q3a"]) == 24 + 6 and len(blocks["q3b"]) == 24 + 6 + 3
+    assert len(blocks["q6"]) == 18 and len(blocks["q7q8"]) == 6 + 8 and len(blocks["q4"]) == 8
+    packed = snc4["q3_read_hbm_t16_packed_random"]
+    assert [m["cpus"] for m in packed["members"]] == [list(range(14)), [14, 15]]
+    assert snc4["q4_read_hbm_interleave_k14_d1_thpoff_random"]["members"][0]["thp"] == "off"
+    assert all(snc4[n]["pattern"] == "random" for n in snc4 if not n.startswith("q7_"))
+    assert {snc4[n]["pattern"] for n in blocks["q7q8"] if n.startswith("q7_")} == {"const", "zero"}
+    assert all(snc4[n]["event_set"] == "boxes" for n in blocks["q7q8"] if n.startswith("q8_"))
+    for c in snc4.values():
+        for m in c["members"]:
+            if m["kind"] in ("read", "triad", "copy") and c["question"] not in ("Q4", "Q6", "Q9"):
+                assert m["bytes"] == two_modes.DOMAIN_BYTES, c["name"]
+
+
+# --------------------------------------------------------------------------- launch order and estimates
+def test_every_launch_appears_once_in_the_rotated_order(topo):
+    for block in two_modes.BLOCK_ORDER:
+        names = [c["name"] for c in two_modes.block_cases(topo, block) if two_modes.launchable(c)]
+        order = two_modes.block_launch_order(topo, block)
+        count = two_modes.launches(block)
+        assert Counter(order) == Counter((launch, n) for launch in range(1, count + 1) for n in names)
+        launch_seq = [launch for launch, _ in order]
+        assert launch_seq == sorted(launch_seq)
+    order = two_modes.launch_order(list("abcdef"), 3)
+    assert [n for _, n in order] == list("abcdef") + list("bafedc") + list("efabcd")
+
+
+def test_block_estimates_under_an_hour_and_time_limits_under_a_day(topo):
+    for block in two_modes.BLOCK_ORDER:
+        est = two_modes.block_estimate_seconds(topo, block)
+        assert two_modes.SETUP_S < est < 60 * 60, block
+        hours = int(two_modes.time_limit(est).split(":")[0])
+        assert hours < 24
+    assert two_modes.time_limit(600) == "00:45:00"
+    with pytest.raises(ValueError):
+        two_modes.time_limit(10 * 3600)
+
+
+# --------------------------------------------------------------------------- per-box counters
+def test_box_events_replace_the_merged_cas_events():
+    pmus = [f"uncore_type_14_{i}" for i in range(32)] + [f"uncore_imc_{i}" for i in range(8)] + [
+        "uncore_imc_free_running_0", "uncore_cha_0", "power", "cpu"]
+    events = two_modes.box_events(pmus, two_modes_base())
+    assert not set(two_modes.BOX_TOTALS) & set(events)
+    assert sum(name.startswith("hbm_") for name in events) == 64 and sum(name.startswith("ddr_") for name in events) == 16
+    assert events["hbm_rd_b31"] == "uncore_type_14_31/event=0x05,umask=0xcf,name=hbm_rd_b31/"
+    assert events["ddr_wr_i07"] == "uncore_imc_7/event=0x05,umask=0xf0,name=ddr_wr_i07/"
+    assert {"energy_pkg_j", "cha_clockticks", "pcu_thermal_limit_cycles"} <= set(events)
+    with pytest.raises(ValueError):
+        two_modes.box_events(["uncore_imc_0"], two_modes_base())
+
+
+def two_modes_base():
+    from hwbench import uncore
+
+    return uncore.BASE_EVENTS
+
+
+def test_box_totals_are_rebuilt_per_socket():
+    parsed = dict(counts={"0": {"hbm_rd_b00": [1.0, 2.0], "hbm_rd_b01": [3.0, None], "ddr_rd_i00": [5.0, 6.0]}},
+                  run_ns={"0": {"hbm_rd_b00": [10.0, 10.0], "hbm_rd_b01": [9.0, 10.0]}})
+    two_modes.add_box_totals(parsed)
+    assert parsed["counts"]["0"]["hbm_cas_rd"] == [4.0, None]
+    assert parsed["counts"]["0"]["ddr_cas_rd"] == [5.0, 6.0]
+    assert parsed["run_ns"]["0"]["hbm_cas_rd"] == [9.0, 10.0]
+
+
+# --------------------------------------------------------------------------- driver
+def run_driver(*args, env=None):
+    return subprocess.run([sys.executable, str(DRIVER), *args], capture_output=True, text=True, env=env, cwd=ROOT)
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_dry_run_of_every_block(mode):
+    for block in two_modes.BLOCK_ORDER:
+        done = run_driver("--dry-run", "--fixture", mode, "--block", block)
+        assert done.returncode == 0, done.stderr
+        last = done.stdout.strip().splitlines()[-1]
+        minutes = float(re.search(r"= ~([\d.]+) min", last).group(1))
+        assert minutes < 60, last
+        assert f"{block} ({mode}):" in last and "sbatch --time" in last
+        assert "cpus " in done.stdout and "nodes " in done.stdout
+
+
+def test_dry_run_from_a_topology_file(tmp_path, both):
+    path = tmp_path / "topology.json"
+    path.write_text(json.dumps(both["snc4"]))
+    done = run_driver("--dry-run", "--topology", str(path), "--block", "q4")
+    assert done.returncode == 0 and "q4_read_hbm_tile_k14_d1_random" in done.stdout
+    done = run_driver("--dry-run", "--topology", str(path), "--block", "q4", "--expect-mode", "quadrant")
+    assert done.returncode == 2
+
+
+@pytest.mark.parametrize("env", [{}, {"SLURM_JOB_ID": "1"}, {"HW_BENCH_EXCLUSIVE": "1"},
+                                 {"SLURM_JOB_ID": "1", "HW_BENCH_EXCLUSIVE": "0"}])
+def test_driver_refuses_outside_the_exclusive_allocation(tmp_path, env):
+    base = {k: v for k, v in os.environ.items() if k not in ("SLURM_JOB_ID", "HW_BENCH_EXCLUSIVE")}
+    done = run_driver("--block", "smoke", "--output", str(tmp_path / "c"), "--binary", "hardware",
+                      "--expect-mode", "snc4", env=dict(base, **env))
+    assert done.returncode == 2 and "exclusive allocation" in done.stderr
+    assert not (tmp_path / "c").exists()
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_synthetic_records_pass_the_group_summary(tmp_path, mode):
+    done = run_driver("--synthetic", str(tmp_path), "--fixture", mode, "--block", "all")
+    assert done.returncode == 0, done.stderr
+    topo = discover(FIXTURES / mode / "node", FIXTURES / mode / "cpu")
+    for block in two_modes.BLOCK_ORDER:
+        out = tmp_path / f"{mode}-twomodes_{block}-synthetic"
+        meta = json.loads((out / "campaign.json").read_text())
+        assert meta["synthetic"] is True and meta["mode"]["numa_mode"] == mode
+        records = sorted((out / "records").glob("*.json"))
+        assert sorted(p.stem for p in records) == sorted(meta["expected_records"])
+        assert len(records) == len(two_modes.block_launch_order(topo, block))
+        for path in records:
+            record = json.loads(path.read_text())
+            assert record["synthetic"] is True and record["block"] == block
+            for key in ("schema_version", "campaign_id", "launch", "order_index", "mode", "node", "role_map", "case",
+                        "resident_pages", "results", "uncore", "turbostat", "tools_missing", "summary"):
+                assert key in record, key
+            summary = groups.summarize_group(record)
+            assert summary["windows"] == groups.STEADY_WINDOWS
+            assert set(record["summary"]["labels"].values()) == {"modelled"}
+            if summary["result"] == "gbs":
+                assert summary["gbs"] > 0 and "pkg_power_w_s0" in summary and "ts_bzy_mhz_s0" in summary
+                assert "pcu_power_limit_frac_s0" in summary and "uncore_ghz_s0" in summary
+            else:
+                assert summary["latency_ns"] > 0
+
+
+def test_synthetic_model_has_the_operating_point_shape(both):
+    driver = load_driver()
+    cases = {c["name"]: c for c in two_modes.cases(both["snc4"])}
+    full = driver.model_launch(both["snc4"], cases["q3_read_hbm_k14_d4_spread_random"])
+    partial = driver.model_launch(both["snc4"], cases["q3_read_hbm_k10_d4_spread_random"])
+    assert full["clip"][0] == 1.0 and partial["clip"][0] == 0.0
+    assert sum(partial["rate"]) > sum(full["rate"])  # the modelled optimum lies below 56 cores
+    record = driver.synthetic_record(both["snc4"], cases["q3_read_hbm_k14_d4_spread_random"], 1, 0, {})
+    assert driver.steady_thermal_cycles(record) == 0.0
+
+
+def test_tools_probe_runs_only_sudo_list():
+    driver = load_driver()
+    calls = []
+
+    def fake(command, **kwargs):
+        calls.append(command)
+        return subprocess.CompletedProcess(command, 1, "", "not allowed")
+
+    probe = driver.probe_tools(run=fake)
+    assert set(probe) == {"perf", "turbostat", "ipmitool"}
+    assert all(c[:3] == ["sudo", "-n", "-l"] for c in calls)
+    assert not any(p["usable"] for p in probe.values())
+
+
+def test_foreign_job_check():
+    driver = load_driver()
+    listing = subprocess.CompletedProcess([], 0, "77 me RUNNING\n78 other PENDING\n", "")
+    assert driver.foreign_jobs("n", "77", run=lambda *a, **k: listing) == ["78 other PENDING"]
+    failing = subprocess.CompletedProcess([], 1, "", "boom")
+    with pytest.raises(RuntimeError):
+        driver.foreign_jobs("n", "77", run=lambda *a, **k: failing, tries=1)
+
+
+def test_node_code_parses_as_python_3_9():
+    for rel in ("src/hwbench/two_modes.py", "scripts/run_two_modes.py", "src/hwbench/roles.py",
+                "src/hwbench/topology.py", "src/hwbench/groups.py", "src/hwbench/uncore.py", "src/hwbench/turbostat.py"):
+        source = (ROOT / rel).read_text()
+        tree = ast.parse(source, feature_version=(3, 9))
+        assert "from __future__ import annotations" in source, rel
+        assert not any(isinstance(node, ast.Match) for node in ast.walk(tree) if hasattr(ast, "Match")), rel
+
+
+# --------------------------------------------------------------------------- shell
+@pytest.mark.parametrize("mode", MODES)
+def test_block_wrapper_dry_run_in_plain_bash(mode):
+    done = subprocess.run([BASH, str(CAMPAIGN), "--dry-run", str(ROOT), "-", mode, "q4"], capture_output=True,
+                          text=True, env=dict(os.environ, TWO_MODES_PYTHON=sys.executable))
+    assert done.returncode == 0, done.stderr
+    assert "q4_read_hbm_local_k14_d1_random" in done.stdout and "thermal stop at min(77" in done.stdout
+
+
+def test_block_wrapper_refuses_bad_arguments_and_outside_slurm(tmp_path):
+    env = {k: v for k, v in os.environ.items() if k not in ("SLURM_JOB_ID", "HW_BENCH_EXCLUSIVE")}
+    for args in (["cache", "q4"], ["snc4", "q10"]):
+        done = subprocess.run([BASH, str(CAMPAIGN), str(ROOT), str(tmp_path), *args], capture_output=True, text=True,
+                              env=env)
+        assert done.returncode == 2
+    done = subprocess.run([BASH, str(CAMPAIGN), str(ROOT), str(tmp_path / "c"), "snc4", "smoke"],
+                          capture_output=True, text=True, env=env)
+    assert done.returncode == 2 and "exclusive allocation" in done.stderr and not (tmp_path / "c").exists()
+
+
+def test_block_wrapper_has_the_stop_rules():
+    text = CAMPAIGN.read_text()
+    for needle in ("THERMAL_STOP_C=77", "THERMAL_MARGIN_C=5", "EXPECTED_TJMAX_C=82", "check_alone own",
+                   "--expect-numa-mode", "build_benchmarks.sh", "node_state start", "node_state end",
+                   "TjMax unreadable", "$1 < 0.5", "ABORT_THERMAL"):
+        assert needle in text, needle
+    assert "sudo" not in text.replace("sudo is used only", "")
+
+
+def test_sbatch_directives_and_no_node_name():
+    text = SBATCH.read_text()
+    directives = {line.split(None, 1)[1].strip() for line in text.splitlines() if line.startswith("#SBATCH ")}
+    assert {"--exclusive", "--mem=0", "--cpus-per-task=112", "--nodes=1", "--ntasks=1"} <= directives
+    assert not any(d.startswith(("--nodelist", "-w", "--exclude")) for d in directives)
+    assert "hbm1" not in text and '"$(hostname -s)" == "${HW_BENCH_TWO_MODES_NODE}"' in text
+    assert "export HW_BENCH_EXCLUSIVE=1" in text
+
+
+def submit(*args, **env):
+    base = {k: v for k, v in os.environ.items() if not k.startswith("HW_BENCH_")}
+    base.update(HW_BENCH_LOGIN_ALIAS="alias", HW_BENCH_REMOTE_ROOT="/stage", HW_BENCH_RESULTS_ROOT="/results",
+                HW_BENCH_SLURM_ACCOUNT="acct", HW_BENCH_QUADRANT_NODE="nodeq", HW_BENCH_SNC4_NODE="nodes",
+                HW_BENCH_PYTHON=sys.executable)
+    base.update(env)
+    return subprocess.run([BASH, str(SUBMIT), *args], capture_output=True, text=True, env=base)
+
+
+def test_submit_prints_the_commands_with_the_gate_dependency():
+    done = submit("--print", "snc4", "smoke", HW_BENCH_SNC4_AFTER_JOB="4242")
+    assert done.returncode == 0, done.stderr
+    lines = done.stdout.splitlines()
+    assert lines[0] == "ssh -O check alias"
+    job = next(line for line in lines if "sbatch --parsable" in line)
+    assert "--dependency=afterany:4242" in job and "--nodelist=nodes" in job and "--exclusive --mem=0" in job
+    assert "HW_BENCH_EXPECT_MODE=snc4" in job and "slurm/two_modes.sbatch" in job
+    assert re.search(r"/stage/snc4-twomodes_smoke-\d{8}T\d{6}Z", job)
+    assert any("squeue" in line and "--me" in line for line in lines)
+    q = submit("--print", "quadrant", "q3a", HW_BENCH_SNC4_AFTER_JOB="4242")
+    job = next(line for line in q.stdout.splitlines() if "sbatch --parsable" in line)
+    assert q.returncode == 0 and "--dependency" not in job and "--nodelist=nodeq" in job
+    cleared = submit("--print", "snc4", "q1", HW_BENCH_SNC4_GATE_CLEARED="1")
+    assert cleared.returncode == 0 and "--dependency" not in cleared.stdout
+
+
+@pytest.mark.parametrize("args,env,message", [
+    (("--print", "cache", "smoke"), {}, "usage"),
+    (("--print", "snc4", "q10"), {"HW_BENCH_SNC4_AFTER_JOB": "1"}, "unknown block"),
+    (("--print", "snc4", "smoke"), {}, "refusing the SNC4 node"),
+    (("--print", "snc4", "smoke"), {"HW_BENCH_SNC4_AFTER_JOB": "abc"}, "not a job id"),
+    (("--print", "quadrant", "smoke"), {"HW_BENCH_SNC4_NODE": "nodeq"}, "same node"),
+])
+def test_submit_refuses(args, env, message):
+    done = submit(*args, **env)
+    assert done.returncode == 2 and message in done.stderr
+    assert "ssh" not in done.stdout
+
+
+def test_submit_script_rules():
+    text = SUBMIT.read_text()
+    assert 'run ssh -O check "${HW_BENCH_LOGIN_ALIAS}"' in text
+    code = [line for line in text.splitlines() if not line.lstrip().startswith("#")]
+    assert not any(line.lstrip().startswith(("source ", ". ")) for line in code)
+    assert "--dependency=afterany:${GATE}" in text and "HW_BENCH_SNC4_GATE_CLEARED" in text
+    for exclude in (".git", ".venv", "data", "figures", "notebooks", "build", "__pycache__"):
+        assert f"--exclude={exclude} " in text
+    assert not re.search(r"hbm\d\d|\b\d{6,}\b", text)  # no node name, no job id
+
+
+def test_env_example_names_the_two_mode_variables_without_values():
+    text = (ROOT / "configs" / "cresco8.env.example").read_text()
+    for name in ("HW_BENCH_QUADRANT_NODE", "HW_BENCH_SNC4_NODE", "HW_BENCH_SNC4_AFTER_JOB"):
+        assert f'export {name}=""' in text
+
+
+def test_fetch_scrubs_and_checks():
+    text = (ROOT / "scripts" / "fetch_two_modes.sh").read_text()
+    assert "data/raw/two_modes/${CAMPAIGN}" in text and "ssh -O check" in text
+    assert 'scrub_raw.py" "${DEST}"' in text and 'scrub_raw.py" --check "${DEST}"' in text
+
+
+def test_committed_dry_run_is_current():
+    done = subprocess.run([BASH, str(ROOT / "scripts" / "two_modes_dry_run.sh")], capture_output=True, text=True,
+                          env=dict(os.environ, TWO_MODES_PYTHON=sys.executable))
+    assert done.returncode == 0, done.stderr
+    assert done.stdout == (ROOT / "docs" / "two_modes_dry_run.txt").read_text(), (
+        "regenerate with scripts/two_modes_dry_run.sh > docs/two_modes_dry_run.txt")
+
+
+# --------------------------------------------------------------------------- the block loop, without a node
+@pytest.fixture()
+def block_env(monkeypatch, tmp_path, both):
+    """run_block with the SNC4 fixture as the node, no privileged tools, and a fake group runner."""
+
+    driver = load_driver()
+    topo = both["snc4"]
+    calls = []
+    behaviour = {"reject": lambda name: False, "after": lambda out, name: None}
+
+    def fake_run_group(case, launch, out_dir, binary, seconds, counters_session=None, *, turbostat_session=None,
+                       repetitions=6, record_fields=None):
+        assert counters_session is None and turbostat_session is None  # perf and turbostat missing here
+        record = driver.synthetic_record(topo, case, launch, record_fields["order_index"], record_fields)
+        record["synthetic"] = False
+        if behaviour["reject"](case["name"]):
+            record.pop("summary")
+            record["rejected"] = "member s0d0: 1 of 10 anonymous pages outside nodes [8]"
+        driver.write(out_dir / "records" / f"{case['name']}_r{launch}.json", record)
+        calls.append(f"{case['name']}_r{launch}")
+        behaviour["after"](out_dir, case["name"])
+        return record
+
+    monkeypatch.setattr(driver, "discover", lambda: topo)
+    monkeypatch.setattr(os, "sched_getaffinity", lambda pid: set(range(112)), raising=False)
+    monkeypatch.setattr(driver, "probe_tools", lambda: {t: dict(usable=False) for t in driver.TOOLS})
+    monkeypatch.setattr(driver, "foreign_jobs", lambda host, own: [])
+    monkeypatch.setattr(driver.groups, "run_group", fake_run_group)
+    monkeypatch.setattr(driver.signal, "signal", lambda *a: None)
+    monkeypatch.setenv("SLURM_JOB_ID", "77")
+
+    def run(block, mode="snc4"):
+        out = tmp_path / f"{mode}-twomodes_{block}-20261214T000000Z"
+        binary = tmp_path / "hardware"
+        binary.touch()
+        args = driver.argparse.Namespace(output=out, binary=binary, block=block, expect_mode=mode)
+        return driver.run_block(args), out
+
+    return driver, run, calls, behaviour
+
+
+def test_block_runs_every_launch_and_records_the_gaps(block_env):
+    driver, run, calls, _ = block_env
+    code, out = run("q4")
+    meta = json.loads((out / "campaign.json").read_text())
+    assert code == 0 and calls == meta["expected_records"] and len(calls) == 24
+    assert {"perf", "turbostat", "ipmitool", "uncore_freq_sysfs"} <= set(meta["tools_missing"])
+    record = json.loads((out / "records" / f"{calls[0]}.json").read_text())
+    assert record["block"] == "q4" and record["order_index"] == 0 and record["mode"]["numa_mode"] == "snc4"
+    assert record["tools_missing"] == meta["tools_missing"] and record["role_map"]["s0d2"]["local_hbm"] == [10]
+    assert set(meta["source_sha256"]) >= {"benchmarks/hardware.cpp", "src/hwbench/two_modes.py"}
+    assert run("q4")[0] == 2  # a campaign directory is never reused
+
+
+def test_block_refuses_the_wrong_mode(block_env):
+    _, run, calls, _ = block_env
+    code, out = run("q4", mode="quadrant")
+    assert code == 2 and not calls and not (out / "campaign.json").exists()
+
+
+def test_third_rejection_stops_a_block_and_the_first_stops_smoke(block_env):
+    _, run, calls, behaviour = block_env
+    behaviour["reject"] = lambda name: True
+    code, out = run("q4")
+    assert code == 1 and len(calls) == 3 and "3 failed or rejected" in (out / "STOPPED").read_text()
+    calls.clear()
+    code, out = run("smoke")
+    assert code == 1 and len(calls) == 1 and (out / "STOPPED").exists()
+
+
+def test_thermal_abort_file_stops_the_block(block_env):
+    _, run, calls, behaviour = block_env
+    behaviour["after"] = lambda out, name: (out / "ABORT_THERMAL").write_text("package at 77 C\n")
+    code, out = run("q6")
+    assert code == 3 and len(calls) == 1 and not (out / "STOPPED").exists()
+
+
+def test_foreign_job_stops_the_block(block_env, monkeypatch):
+    driver, run, calls, _ = block_env
+    monkeypatch.setattr(driver, "foreign_jobs", lambda host, own: ["78 someone RUNNING"])
+    code, out = run("q4")
+    assert code == 1 and not calls and "foreign Slurm job" in (out / "STOPPED").read_text()
