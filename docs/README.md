@@ -1,6 +1,6 @@
 # HW Bench documentation
 
-Start with the [final hardware characterization](FINAL_RESEARCH_SUMMARY.md). The [status page](STATUS.md) links the claims matrix, final figure selection, gap plan and readiness assessment.
+Start with the [final hardware characterization](FINAL_RESEARCH_SUMMARY.md), which closes with the readiness assessment. The [claims matrix](SCIENTIFIC_CLAIMS.md), [final figure and table selection](THESIS_FIGURES_AND_TABLES.md) and [gap plan](EXPERIMENTAL_GAP_PLAN.md) complete the final research artifacts. The [status](#status) below gives the state of each campaign family.
 
 
 | Guide | Purpose |
@@ -15,6 +15,21 @@ Start with the [final hardware characterization](FINAL_RESEARCH_SUMMARY.md). The
 | [Triad gap](STREAMGAP.md) | Why the Flat HBM Triad is below the published STREAM Triad: unmodified STREAM on this node, array size, kernel variants, data pattern. |
 | [06 — Hardware counters](06_COUNTERS.md) | Which counters work without privileges (instructions, reference cycles, DRAM read and write lines), how they were validated, and what needs an administrator. |
 | [Archive](archive/) | Process documents kept for the record: the two scientific reviews (2026-10-12 and 2026-10-16, source of the item IDs C1–C10, M1–M3, R1–R3, U1–U4), the status report of the first review, the run plan with the recipe of every follow-up campaign part (`05_FOLLOW_UP_RUNS.md`), and the executed October 31 measurement plan (`MEASUREMENT_GAPS_PLAN_2026-10-31.md`, Phase A and B; results in [06 — Hardware counters](06_COUNTERS.md)). |
-| [Current status](STATUS.md) | Current campaign state and links to the final research artifacts. |
+| [Current status](#status) | Current campaign state (below) and links to the final research artifacts. |
 
 The local raw archives, processed datasets and generated notebooks can be rebuilt with `scripts/make_analysis.sh`. See the [repository guide](../README.md) for dependencies and the [validation appendix](VALIDATION.md) for accepted and excluded records.
+
+## Status
+
+The archived campaigns are sufficient for the scoped hardware chapter.
+
+| Evidence | State |
+| --- | --- |
+| October baseline and follow-ups | Primary, extended and counted runs selected by [analysis policy](../configs/analysis.json). The validation report and selection audit retain warnings, superseded sources and exclusions. |
+| October 31 Cache and energy campaigns | Complete. Base controller events give effective lookup bytes and DDR fills. Kept comparison launches document the intrusive tag-event session. Idle and dual-socket energy controls are present. |
+| STREAMGAP E0–E7c | Complete. Raw controls and scripts support the throughput, data pattern, timing, traffic and power comparisons in [STREAMGAP](STREAMGAP.md). |
+| November Flat read search | Complete. `flat-bandwidth-search-20261101T112108Z` contains 342 accepted launches across 114 configurations in one exclusive allocation. [Study notes](BANDWIDTH_CONFIGURATION_STUDY.md) and [notebook 07](../notebooks/07_bandwidth_configuration.ipynb) describe the observed ranges. |
+| December node-14 re-check | Stopped after the `smoke` and `e6` blocks (2026-12-09): PL1 is still 350 W, enabled and locked, and the HBM read stays at the capped operating point. The campaigns under `data/raw/nocap/` are outside the October/November selection and change no thesis-facing result. See [Node 14 after the December reconfiguration](NODE14_NOCAP.md). |
+| Additional cluster measurements | None blocking under the final thesis scope. Optional follow-ups are in the gap plan. |
+
+The [October 31 plan](archive/MEASUREMENT_GAPS_PLAN_2026-10-31.md), [earlier reviews](archive/) and [validation history](VALIDATION.md) document the development sequence and earlier failed or superseded attempts.
