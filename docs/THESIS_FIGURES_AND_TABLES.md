@@ -25,3 +25,5 @@ Regenerate from archived raw data with `bash scripts/make_analysis.sh`. With a v
 .venv/bin/python scripts/build_notebooks.py 00_master_analysis
 .venv/bin/python scripts/execute_notebooks.py notebooks/00_master_analysis.ipynb
 ```
+
+Notebook source lives in `scripts/build_notebooks.py` and `scripts/bandwidth_search_notebook.py`. Shared transformations live in `hwbench.report`, `hwbench.analysis` and `hwbench.roofline`. The generated claim checks test numerical relations in the selected data. Scientific interpretation also depends on how each experiment was controlled and what its counters observe. Exports and explicitly retired figures are declared in `configs/artifacts.json`.

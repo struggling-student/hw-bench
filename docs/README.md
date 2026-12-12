@@ -10,7 +10,7 @@ Start with the [final hardware characterization](FINAL_RESEARCH_SUMMARY.md), whi
 | [Cleanup plan](CLEANUP_PLAN.md) | Inventory of every area with the proposed removals and merges, and the decision on each. |
 | [02 — Run and retrieve](02_RUN_AND_RETRIEVE.md) | Dependencies, site configuration, compute-node execution, and local retrieval. |
 | [03 — Methods and data](03_METHODS_AND_DATA.md) | Kernel definitions, working sets, affinity, normalization, statistics, and Roofline equations. |
-| [04 — Analysis and results](04_ANALYSIS_AND_RESULTS.md) | Measured ceilings, plot-by-plot reading guide, knees, theory, and limitations. |
+| [Notebook guide](../notebooks/README.md) | Reading order of the notebooks and the evidence each one holds (formerly `04_ANALYSIS_AND_RESULTS.md`). |
 | [Validation appendix](VALIDATION.md) | Preserved failed/superseded runs and the explicit acceptance rules. |
 | [Triad gap](STREAMGAP.md) | Why the Flat HBM Triad is below the published STREAM Triad: unmodified STREAM on this node, array size, kernel variants, data pattern. |
 | [06 — Hardware counters](06_COUNTERS.md) | Which counters work without privileges (instructions, reference cycles, DRAM read and write lines), how they were validated, and what needs an administrator. |

@@ -141,7 +141,7 @@ def test_call_floor_claim_says_how_much_of_the_gap_it_explains(evidence):
 
 # ------------------------------------------------------------------ C6
 STALE = [
-    ("docs/04_ANALYSIS_AND_RESULTS.md", "to be repeated"),
+    ("notebooks/README.md", "to be repeated"),
     ("docs/VALIDATION.md", "comparable to\n  the clock read that ends each pass"),
     ("docs/VALIDATION.md", "are flagged, not removed"),
     ("docs/06_COUNTERS.md", "Nothing in the committed measurement data has counters"),

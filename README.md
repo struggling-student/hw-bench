@@ -68,7 +68,7 @@ Flat DDR/HBM rates use explicit placement. Cache rates describe the effective me
 - [Scope and topology](docs/01_SCOPE_AND_TOPOLOGY.md)
 - [Run and retrieve](docs/02_RUN_AND_RETRIEVE.md)
 - [Methods and data](docs/03_METHODS_AND_DATA.md)
-- [Analysis guide](docs/04_ANALYSIS_AND_RESULTS.md)
+- [Analysis guide](notebooks/README.md)
 - [Validation and preserved attempts](docs/VALIDATION.md)
 - [Two memory modes: Quadrant and SNC4](docs/TWO_MODES.md) and its [launch list](docs/two_modes_dry_run.txt)
 - [Repository cleanup plan](docs/CLEANUP_PLAN.md)
