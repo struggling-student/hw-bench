@@ -396,18 +396,31 @@ def run_block(args: argparse.Namespace) -> int:
 
 
 # --------------------------------------------------------------------------- synthetic records
-#: SYNTHETIC model (modelled, not measured): per-core demand capped by a per-node ceiling, a path factor
-#: from the SLIT distance between the core's node and the memory node, and a 350 W package limit that
-#: scales a socket's bandwidth down and its uncore clock with it.  Latency = SLIT x ns_per_slit,
-#: loaded by the streaming neighbours on the same node.  Ceilings are per SNC4 domain; a Quadrant
-#: node carries the ceilings of the 4 domains it spans.
+#: SYNTHETIC model: every number it gives is modelled, never measured, and exists only so that the analysis
+#: (tables, mode ratios, verdicts) gets non-trivial input.  The constants are round, plausible values, not a
+#: fit and not tuned to any prediction.
+#: - A member's demand is cores x per-core concurrency limit x path factor: the SLIT distance between the
+#:   core's node and the memory node (own 1.0, other tile 0.7, other socket 0.25), 0.85 for an OS page
+#:   interleave over several nodes, and +4 % for SNC4-local traffic (shorter path than Quadrant's hardware
+#:   interleave, so a few % more per core at low core counts).
+#: - A memory node's ceiling: HBM = useful GB/s per uncore GHz of its socket (read 350) / the socket's HBM
+#:   nodes (4 under SNC4, 1 under Quadrant); DDR = a fixed per-socket ceiling split the same way.
+#: - Package W = idle + W per streaming core + W per GHz of uncore clock above the floor + W per useful
+#:   GB/s served by the socket's controllers.  Above PL1 the PCU lowers the uncore clock (2.5 -> 1.6 GHz) until
+#:   the package fits; at the floor the traffic is scaled down.  Clip fraction = (unconstrained W - PL1) /
+#:   clip_span_w, in [0, 1].  Latency = SLIT x ns_per_slit, loaded by the streaming neighbours on its node.
+#: - Per-box traffic: a memory node's CAS spread evenly over its share of the socket's boxes, in node order
+#:   (SNC4 node k of a socket -> HBM boxes 8k..8k+7, IMCs 2k, 2k+1; Quadrant: all 32 / all 8).
 MODEL: dict[str, Any] = dict(
     label="modelled (synthetic; not a measurement)",
-    per_core_gbs=dict(hbm=dict(read=16.0, triad=13.0, copy=13.0), ddr=dict(read=10.0, triad=8.0, copy=8.0)),
-    domain_ceiling_gbs=dict(hbm=dict(read=175.0, triad=190.0, copy=195.0), ddr=dict(read=66.0, triad=60.0, copy=60.0)),
-    path_factor_by_slit={"10": 1.0, "13": 1.0, "12": 0.7, "14": 0.7, "21": 0.22, "23": 0.22},
-    idle_w=110.0, w_per_core=2.0, w_per_gbs=0.23, pl1_w=350.0, ram_w=20.0,
-    uncore_ghz=(1.4, 2.5), bzy_mhz=2000.0, ns_per_slit=11.0, load_per_neighbour=0.04, jitter=0.01,
+    per_core_gbs=dict(hbm=dict(read=16.0, triad=14.0, copy=14.0), ddr=dict(read=10.0, triad=9.0, copy=9.0)),
+    hbm_gbs_per_uncore_ghz=dict(read=350.0, triad=390.0, copy=400.0),
+    ddr_socket_gbs=dict(read=265.0, triad=240.0, copy=240.0),
+    path_factor_by_slit={"10": 1.0, "13": 1.0, "12": 0.7, "14": 0.7, "21": 0.25, "23": 0.25},
+    interleave_factor=0.85, snc4_local_factor=1.04,
+    idle_w=170.0, w_per_core=1.5, w_per_uncore_ghz=40.0, w_per_gbs=0.165, pl1_w=350.0, clip_span_w=30.0, ram_w=20.0,
+    uncore_ghz=(1.6, 2.5), uncore_step_ghz=0.01, bzy_mhz=2000.0, ns_per_slit=11.0, load_per_neighbour=0.04,
+    hbm_boxes=32, ddr_imcs=8, jitter=0.01,
 )
 CTRL_PER_USEFUL = dict(read=(1.0, 0.0), triad=(1.0, 1 / 3), copy=(1.0, 0.5))
 
@@ -424,50 +437,86 @@ def _node_info(topo: dict[str, Any]) -> tuple[dict[int, dict[str, Any]], dict[in
 
 
 def model_launch(topo: dict[str, Any], case: dict[str, Any]) -> dict[str, Any]:
-    """Modelled per-member GB/s (or ns), per-socket power, clipping and clocks of one launch."""
+    """Modelled per-member GB/s (or ns), per-socket power, clipping and clocks of one launch (see MODEL)."""
 
     nodes, cpu_node = _node_info(topo)
     position = {n: i for i, n in enumerate(sorted(nodes))}
-    domains_per_node = 4 if topo["numa_mode"] == "quadrant" else 1
     slit = lambda a, b: nodes[a]["distances"][position[b]]  # noqa: E731
-    members = case["members"]
-    rate: list[float] = []
-    for m in members:
-        if m["kind"] == "latency":
-            rate.append(0.0)
-            continue
-        tier = nodes[m["nodes"][0]]["memory_tier"]
-        demand = len(m["cpus"]) * MODEL["per_core_gbs"][tier][m["kind"]]
-        factors = [MODEL["path_factor_by_slit"].get(str(slit(cpu_node[c], n)), 0.22) for c in m["cpus"] for n in m["nodes"]]
-        ceiling = MODEL["domain_ceiling_gbs"][tier][m["kind"]] * domains_per_node * len(m["nodes"])
-        rate.append(min(demand, sum(factors) / len(factors) * ceiling))
-    load: dict[int, float] = {}
-    for m, r in zip(members, rate):
-        for n in m["nodes"]:
-            load[n] = load.get(n, 0.0) + r / len(m["nodes"])
-    for i, m in enumerate(members):
-        if rate[i]:
-            tier = nodes[m["nodes"][0]]["memory_tier"]
-            cap = MODEL["domain_ceiling_gbs"][tier][m["kind"]] * domains_per_node
-            rate[i] *= min(1.0, min(cap / load[n] for n in m["nodes"]))
+    snc4 = topo["numa_mode"] == "snc4"
     sockets = sorted(s["socket"] for s in topo["sockets"])
     socket_of = {cpu: s["socket"] for s in topo["sockets"] for cpu in s["logical_cpus"]}
-    power, clip = {}, {}
-    for s in sockets:
-        idx = [i for i, m in enumerate(members) if socket_of[m["cpus"][0]] == s]
-        cores = sum(len(members[i]["cpus"]) for i in idx)
-        gbs = sum(rate[i] for i in idx)
-        base = MODEL["idle_w"] + MODEL["w_per_core"] * cores
-        want = base + MODEL["w_per_gbs"] * gbs
-        if want > MODEL["pl1_w"] and gbs:
-            scale = max(0.1, (MODEL["pl1_w"] - base) / (MODEL["w_per_gbs"] * gbs))
-            for i in idx:
-                rate[i] *= scale
-        power[s] = min(want, MODEL["pl1_w"])
-        clip[s] = min(1.0, max(0.0, (want - MODEL["pl1_w"] + 10.0) / 20.0))
+    tier_nodes = {(s["socket"], "hbm"): len(s["hbm_nodes"]) for s in topo["sockets"]}
+    tier_nodes.update({(s["socket"], "ddr"): len(s["ddr_nodes"]) for s in topo["sockets"]})
+    members = case["members"]
+    streams = [i for i, m in enumerate(members) if m["kind"] != "latency"]
+
+    demand = [0.0] * len(members)
+    for i in streams:
+        m = members[i]
+        tier = nodes[m["nodes"][0]]["memory_tier"]
+        if m["policy"] == "interleave" and len(m["nodes"]) > 1:
+            factor = MODEL["interleave_factor"]
+        else:
+            distances = [slit(cpu_node[c], n) for c in m["cpus"] for n in m["nodes"]]
+            factor = sum(MODEL["path_factor_by_slit"].get(str(d), 0.25) for d in distances) / len(distances)
+            if snc4 and all(d in (10, 13) for d in distances):
+                factor *= MODEL["snc4_local_factor"]
+        demand[i] = len(m["cpus"]) * MODEL["per_core_gbs"][tier][m["kind"]] * factor
+
+    def rates(ghz: dict[int, float]) -> list[float]:
+        load: dict[int, float] = {}
+        for i in streams:
+            for n in members[i]["nodes"]:
+                load[n] = load.get(n, 0.0) + demand[i] / len(members[i]["nodes"])
+        out = list(demand)
+        for i in streams:
+            m = members[i]
+            scale = 1.0
+            for n in m["nodes"]:
+                sock, tier = nodes[n]["socket"], nodes[n]["memory_tier"]
+                if tier == "hbm":
+                    ceiling = MODEL["hbm_gbs_per_uncore_ghz"][m["kind"]] * ghz[sock]
+                else:
+                    ceiling = MODEL["ddr_socket_gbs"][m["kind"]]
+                scale = min(scale, ceiling / tier_nodes[(sock, tier)] / load[n])
+            out[i] = demand[i] * scale
+        return out
+
+    def watts(rate: list[float], ghz: dict[int, float]) -> dict[int, float]:
+        out = {}
+        low = MODEL["uncore_ghz"][0]
+        for s in sockets:
+            cores = sum(len(members[i]["cpus"]) for i in streams if socket_of[members[i]["cpus"][0]] == s)
+            served = sum(rate[i] / len(members[i]["nodes"]) for i in streams for n in members[i]["nodes"]
+                         if nodes[n]["socket"] == s)
+            busy = cores or served
+            out[s] = (MODEL["idle_w"] + MODEL["w_per_core"] * cores + MODEL["w_per_gbs"] * served
+                      + (MODEL["w_per_uncore_ghz"] * (ghz[s] - low) if busy else 0.0))
+        return out
+
     low, high = MODEL["uncore_ghz"]
-    uncore_ghz = {s: high - (high - low) * clip[s] for s in sockets}
-    bzy = {s: MODEL["bzy_mhz"] * (1 - 0.15 * clip[s]) for s in sockets}
+    ghz = {s: high for s in sockets}
+    unconstrained = watts(rates(ghz), ghz)
+    rate = rates(ghz)
+    power = watts(rate, ghz)
+    while any(power[s] > MODEL["pl1_w"] and ghz[s] > low + 1e-9 for s in sockets):
+        for s in sockets:
+            if power[s] > MODEL["pl1_w"]:
+                ghz[s] = max(low, round(ghz[s] - MODEL["uncore_step_ghz"], 4))
+        rate = rates(ghz)
+        power = watts(rate, ghz)
+    for s in sockets:  # at the uncore floor and still above PL1: the socket's traffic is cut to fit
+        if power[s] > MODEL["pl1_w"]:
+            excess = power[s] - MODEL["pl1_w"]
+            mine = [i for i in streams if socket_of[members[i]["cpus"][0]] == s]
+            served = sum(rate[i] for i in mine)
+            if served:
+                cut = max(0.1, 1 - excess / (MODEL["w_per_gbs"] * served))
+                for i in mine:
+                    rate[i] *= cut
+            power = watts(rate, ghz)
+    clip = {s: min(1.0, max(0.0, (unconstrained[s] - MODEL["pl1_w"]) / MODEL["clip_span_w"])) for s in sockets}
+    bzy = {s: MODEL["bzy_mhz"] * (1 - 0.1 * clip[s]) for s in sockets}
     latency = []
     for m in members:
         if m["kind"] != "latency":
@@ -477,7 +526,19 @@ def model_launch(topo: dict[str, Any], case: dict[str, Any]) -> dict[str, Any]:
         neighbours = sum(len(o["cpus"]) for o in members if o is not m and target in o["nodes"])
         latency.append(MODEL["ns_per_slit"] * slit(cpu_node[m["cpus"][0]], target)
                        * (1 + MODEL["load_per_neighbour"] * neighbours))
-    return dict(rate=rate, latency=latency, power=power, clip=clip, uncore_ghz=uncore_ghz, bzy=bzy)
+    return dict(rate=rate, latency=latency, power={s: min(power[s], MODEL["pl1_w"]) for s in sockets}, clip=clip,
+                uncore_ghz=ghz, bzy=bzy)
+
+
+def _box_share(topo: dict[str, Any], node: int, tier: str) -> list[int]:
+    """The boxes (HBM) or IMCs (DDR) of its socket a memory node's traffic is modelled to use."""
+
+    sock = next(s for s in topo["sockets"] if node in s[f"{tier}_nodes"])
+    members = sorted(sock[f"{tier}_nodes"])
+    total = MODEL["hbm_boxes"] if tier == "hbm" else MODEL["ddr_imcs"]
+    size = total // len(members)
+    first = members.index(node) * size
+    return list(range(first, first + size))
 
 
 def synthetic_record(topo: dict[str, Any], case: dict[str, Any], launch: int, index: int,
@@ -516,7 +577,9 @@ def synthetic_record(topo: dict[str, Any], case: dict[str, Any], launch: int, in
     if times_ns[-1] <= disable:
         times_ns.append(times_ns[-1] + step)
     sockets = sorted(model["power"])
+    boxes = case.get("event_set") == "boxes"
     traffic = {s: dict(hbm_rd=0.0, hbm_wr=0.0, ddr_rd=0.0, ddr_wr=0.0) for s in sockets}
+    box_gbs: dict[int, dict[str, float]] = {s: {} for s in sockets}
     for m, rate, ns in zip(case["members"], model["rate"], model["latency"]):
         rd, wr = CTRL_PER_USEFUL.get(m["kind"], (1.0, 0.0))
         gbs = rate if ns is None else 64 / ns
@@ -524,9 +587,22 @@ def synthetic_record(topo: dict[str, Any], case: dict[str, Any], launch: int, in
             tier, sock = nodes[n]["memory_tier"], nodes[n]["socket"]
             traffic[sock][f"{tier}_rd"] += gbs * rd / len(m["nodes"])
             traffic[sock][f"{tier}_wr"] += gbs * wr / len(m["nodes"])
+            share = _box_share(topo, n, tier)
+            tag = "b" if tier == "hbm" else "i"
+            for op, part in (("rd", rd), ("wr", wr)):
+                for box in share:
+                    name = f"{tier}_{op}_{tag}{box:02d}"
+                    box_gbs[sock][name] = box_gbs[sock].get(name, 0.0) + gbs * part / len(m["nodes"]) / len(share)
     counts: dict[str, dict[str, list]] = {}
     run_ns: dict[str, dict[str, list]] = {}
     dt = 0.1
+    tail = disable - times_ns[-2]
+    if boxes:
+        pmus = [f"uncore_type_14_{i}" for i in range(MODEL["hbm_boxes"])]
+        pmus += [f"uncore_imc_{i}" for i in range(MODEL["ddr_imcs"])]
+        events = two_modes.box_events(pmus, uncore.BASE_EVENTS)
+    else:
+        events = uncore.BASE_EVENTS
     for s in sockets:
         per = dict(
             ddr_cas_rd=traffic[s]["ddr_rd"] * 1e9 * dt / uncore.DDR_CAS_BYTES,
@@ -538,12 +614,22 @@ def synthetic_record(topo: dict[str, Any], case: dict[str, Any], launch: int, in
             m2m_directory_updates=0.0, pcu_clockticks=1e9 * dt, pcu_power_limit_cycles=model["clip"][s] * 1e9 * dt,
             pcu_thermal_limit_cycles=0.0,
         )
+        if boxes:
+            # As the real per-box session: no merged CAS events, one column per box (0 where idle); the merged
+            # totals are rebuilt below by two_modes.add_box_totals, as BoxSession.result does.
+            for name in two_modes.BOX_TOTALS:
+                per.pop(name)
+            for name in events:
+                if two_modes.BOX_COLUMN.match(name):
+                    cas = uncore.HBM_CAS_BYTES if name.startswith("hbm") else uncore.DDR_CAS_BYTES
+                    per[name] = box_gbs[s].get(name, 0.0) * 1e9 * dt / cas
         counts[str(s)] = {k: [v] * len(times_ns) for k, v in per.items()}
-        tail = disable - times_ns[-2]
         run_ns[str(s)] = {k: [float(step)] * (len(times_ns) - 1) + [float(tail)] for k in per}
-    perf = dict(event_set=case["event_set"], events=uncore.BASE_EVENTS, interval_ms=100, command=[], returncode=0,
+    perf = dict(event_set=case["event_set"], events=events, interval_ms=100, command=[], returncode=0,
                 times=[t / 1e9 for t in times_ns], counts=counts, run_ns=run_ns, uncounted=[], complete=True,
                 synthetic=True)
+    if boxes:
+        two_modes.add_box_totals(perf)
     rows = []
     for t in times_ns:
         for s in sockets:

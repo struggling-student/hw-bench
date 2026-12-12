@@ -432,6 +432,8 @@ def time_limit(estimate_s: float) -> str:
 # --------------------------------------------------------------------------- per-box counters
 HBM_PMU = re.compile(r"uncore_type_14_(\d+)")
 IMC_PMU = re.compile(r"uncore_imc_(\d+)")
+#: A per-box column of the per-box session: ``hbm_rd_b07`` (HBM box 7 read CAS), ``ddr_wr_i03`` (IMC 3 write CAS).
+BOX_COLUMN = re.compile(r"(hbm|ddr)_(rd|wr)_[bi](\d+)$")
 BOX_TOTALS = {"hbm_cas_rd": "hbm_rd_b", "hbm_cas_wr": "hbm_wr_b", "ddr_cas_rd": "ddr_rd_i", "ddr_cas_wr": "ddr_wr_i"}
 
 

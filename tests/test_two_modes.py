@@ -297,15 +297,57 @@ def test_synthetic_records_pass_the_group_summary(tmp_path, mode):
                 assert summary["latency_ns"] > 0
 
 
-def test_synthetic_model_has_the_operating_point_shape(both):
+def test_synthetic_model_depends_on_mode_and_power(both):
     driver = load_driver()
+    model = {}
+    for mode, topo in both.items():
+        cases = {c["name"]: c for c in two_modes.cases(topo)}
+        model[mode] = {n: driver.model_launch(topo, cases[n]) for n in cases if cases[n]["members"]}
+    for mode in both:
+        full, low = model[mode]["q3_read_hbm_k14_d4_spread_random"], model[mode]["q3_read_hbm_k04_d4_spread_random"]
+        assert full["clip"][0] == 1.0 and low["clip"][0] == 0.0
+        assert full["uncore_ghz"][0] < low["uncore_ghz"][0] == driver.MODEL["uncore_ghz"][1]
+        assert max(full["power"].values()) <= driver.MODEL["pl1_w"]
+    gbs = lambda mode, name: sum(model[mode][name]["rate"])  # noqa: E731
+    assert 500 < gbs("quadrant", "q3_read_hbm_k14_d4_spread_random") < 650
+    assert 200 < gbs("quadrant", "q1_read_hbm_k14_d1_random") < 250
+    assert gbs("snc4", "q3_read_hbm_k04_d4_spread_random") > gbs("quadrant", "q3_read_hbm_k04_d4_spread_random")
+    assert gbs("snc4", "q1_read_ddr_k14_d1_random") < gbs("quadrant", "q1_read_ddr_k14_d1_random")
+    local = gbs("snc4", "q4_read_hbm_local_k14_d1_random")
+    assert gbs("snc4", "q4_read_hbm_tile_k14_d1_random") < local and gbs("snc4", "q4_read_hbm_remote_k14_d1_random") < local / 2
     cases = {c["name"]: c for c in two_modes.cases(both["snc4"])}
-    full = driver.model_launch(both["snc4"], cases["q3_read_hbm_k14_d4_spread_random"])
-    partial = driver.model_launch(both["snc4"], cases["q3_read_hbm_k10_d4_spread_random"])
-    assert full["clip"][0] == 1.0 and partial["clip"][0] == 0.0
-    assert sum(partial["rate"]) > sum(full["rate"])  # the modelled optimum lies below 56 cores
     record = driver.synthetic_record(both["snc4"], cases["q3_read_hbm_k14_d4_spread_random"], 1, 0, {})
     assert driver.steady_thermal_cycles(record) == 0.0
+
+
+def test_synthetic_box_records_have_the_real_per_box_shape(both):
+    """The real path: BoxSession events named hbm_rd_bNN ... parsed by uncore.parse into counts[socket], totals rebuilt."""
+    from hwbench import uncore
+
+    driver = load_driver()
+    pmus = [f"uncore_type_14_{i}" for i in range(32)] + [f"uncore_imc_{i}" for i in range(8)]
+    events = two_modes.box_events(pmus, uncore.BASE_EVENTS)
+    # One interval of the CSV perf writes with --per-socket -x, for the box events: parse keys it as the real session.
+    printed = {v: k for k, v in uncore.PRINTED.items()}
+    names = [printed.get(n, uncore._printed_name(e)) for n, e in events.items()]  # what perf prints per event
+    lines = ["Events disabled", "Events enabled"]
+    for t in ("0.1", "0.2", "0.3"):
+        lines += [f"{t},S{s},56,{i + 1},,{name},100000000,100.00" for s in (0, 1) for i, name in enumerate(names)]
+    lines.insert(-2 * len(names), "Events disabled")
+    real = two_modes.add_box_totals(uncore.parse("\n".join(lines), events))
+    assert set(real["counts"]) == {"0", "1"} and "hbm_rd_b31" in real["counts"]["0"] and "hbm_cas_rd" in real["counts"]["0"]
+    for mode, topo in both.items():
+        cases = {c["name"]: c for c in two_modes.cases(topo)}
+        for d in range(4):
+            record = driver.synthetic_record(topo, cases[f"q8_read_hbm_k14_dom{d}_boxes_random"], 1, 0, {})
+            counts = record["uncore"]["counts"]
+            assert set(counts) == set(real["counts"]) and set(counts["0"]) == set(real["counts"]["0"])
+            boxes = [counts["0"][f"hbm_rd_b{b:02d}"][0] for b in range(32)]
+            assert sum(boxes) == pytest.approx(counts["0"]["hbm_cas_rd"][0])
+            busy = [b for b, v in enumerate(boxes) if v > 0]
+            assert busy == (list(range(8 * d, 8 * d + 8)) if mode == "snc4" else list(range(32)))
+        base = driver.synthetic_record(topo, cases["q1_read_hbm_k14_d1_random"], 1, 0, {})
+        assert not any(two_modes.BOX_COLUMN.match(k) for k in base["uncore"]["counts"]["0"])
 
 
 def test_tools_probe_runs_only_sudo_list():

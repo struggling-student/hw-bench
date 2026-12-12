@@ -1100,10 +1100,12 @@ def _p3d(c, t, b):
         low, high = points[points.total_cores.eq(16)], points[points.total_cores.ge(32)]
         if low.empty or high.empty:
             raise _Missing(f"{MODE_NAMES[mode]}: Q3 telemetry at 16 and ≥ 32 cores needed")
-        watts = all(abs(w / b["watts"] - 1) < THRESHOLD for w in points.pkg_w)
+        # "every tested core count" of P3d means the per-socket totals 16-56, not one domain's 4-14 cores.
+        socket_points = points[points.total_cores.ge(16)]
+        watts = all(abs(w / b["watts"] - 1) < THRESHOLD for w in socket_points.pkg_w)
         ok = (low.pcu_clip.le(b["clip16"]).all() and low.uncore_ghz.ge(b["uncore16"]).all()
               and high.pcu_clip.ge(b["clip32"]).all())
-        texts.append(f"{MODE_NAMES[mode]}: package {points.pkg_w.min():.0f}–{points.pkg_w.max():.0f} W; 16 cores clip "
+        texts.append(f"{MODE_NAMES[mode]}: package {socket_points.pkg_w.min():.0f}–{socket_points.pkg_w.max():.0f} W at 16–56 cores; 16 cores clip "
                      f"{low.pcu_clip.max():.0%}, uncore {low.uncore_ghz.min():.2f} GHz; ≥ 32 cores clip ≥ {high.pcu_clip.min():.0%}")
         holds.append(watts and ok)
         ranges.append(ok)
