@@ -131,6 +131,23 @@ state at the end), and the next block is not submitted until Lucian has read the
 A missing tool (for example perf on the SNC4 node) does not stop a block: the launch runs, `tools_missing` records it,
 and the quantities that need that tool are reported as unavailable for that mode.
 
+### 4.1 First submissions (after Lucian approves `smoke`)
+
+From the repository, with the private environment file sourced (it sets `HW_BENCH_LOGIN_ALIAS`,
+`HW_BENCH_REMOTE_ROOT`, `HW_BENCH_RESULTS_ROOT`, `HW_BENCH_SLURM_ACCOUNT`, `HW_BENCH_QUADRANT_NODE` and
+`HW_BENCH_SNC4_NODE`) and the SSH master up. `ssh -O check` is the first thing the script runs.
+
+```bash
+bash scripts/submit_two_modes.sh --print quadrant smoke   # shows the exact commands, runs nothing
+bash scripts/submit_two_modes.sh quadrant smoke
+HW_BENCH_SNC4_AFTER_JOB=<gate job id> bash scripts/submit_two_modes.sh --print snc4 smoke
+HW_BENCH_SNC4_AFTER_JOB=<gate job id> bash scripts/submit_two_modes.sh snc4 smoke
+```
+
+Once the gate job has left the queue, `HW_BENCH_SNC4_GATE_CLEARED=1` replaces `HW_BENCH_SNC4_AFTER_JOB`. When a block
+has ended, `bash scripts/fetch_two_modes.sh <campaign id>` copies it into `data/raw/two_modes/`, replaces the cluster
+path prefixes, scrubs it and checks the result. The campaign id then goes into `configs/two_modes.json` under its mode.
+
 ## 5. Evaluation
 
 After the data.
