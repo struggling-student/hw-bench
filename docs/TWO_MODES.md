@@ -93,7 +93,40 @@ per domain): the cores above that can do other work without costing bandwidth.
 
 ## 4. Blocks, in order, with stop conditions
 
-Filled in with the campaign (see the dry run in section 4.1 when present). Lucian approves blocks one at a time.
+Each block is one exclusive Slurm job per node (`scripts/submit_two_modes.sh MODE BLOCK`), and Lucian approves blocks one
+at a time. The same block runs on both nodes before the next block starts, so each question has same-week data in
+both modes. Every launch is listed with its CPUs, nodes, policy, pattern and estimate in
+[`two_modes_dry_run.txt`](two_modes_dry_run.txt), which `scripts/two_modes_dry_run.sh` regenerates. The estimates are
+**estimated**: the smoke block gives the first measured timings. Each job's limit is about 3 × its estimate plus 15 min.
+
+| # | Block | Questions | Launches SNC4 / Quadrant | Estimate, min (SNC4 / Quadrant) | Gate to the next block |
+| --- | --- | --- | --- | --- | --- |
+| 0 | `smoke` | mode check, tools, one launch per mechanism (4- and 1-domain read, idle chase, cross-tile, interleave residency, per-box counters) | 6 / 5 | 5.2 / 4.8 | every launch accepted on both nodes; the measured launch times are within 25% of the estimate, otherwise `q1` is split |
+| 1 | `q3a` | Q3 read: the power operating point | 87 / 87 | 34.0 / 34.0 | no stop |
+| 2 | `q3b` | Q3 Triad, packed layouts, DDR controls | 96 / 96 | 37.2 / 37.2 | no stop |
+| 3 | `q1` | Q1 ceilings: read, Triad and Copy on HBM and DDR | 126 / 126 | 48.2 / 48.2 | no stop |
+| 4 | `q2q5` | Q2 domains in a socket, Q5 two sockets | 24 / 24 | 11.5 / 11.5 | no stop |
+| 5 | `q4` | Q4 locality, interleave and THP | 24 / 21 | 11.5 / 10.4 | no stop |
+| 6 | `q6` | Q6 latency, idle and loaded | 54 / 36 | 24.8 / 17.5 | no stop |
+| 7 | `q7q8` | Q7 data-pattern controls, Q8 uncore box mapping | 42 / 42 | 18.3 / 18.3 | no stop |
+| 8 | `q9` | *(optional)* hybrid HBM+DDR splits | 9 / 9 | 6.2 / 6.2 | — |
+
+Blocks 0–7 total about 191 min on SNC4 and 182 min on Quadrant, excluding queue time and the idle wait of up to 10 min
+per job. SNC4 jobs wait for the TinyLlama.c gate job (`--dependency=afterany`), or start after it has left the queue.
+
+**Stop conditions, in every block.** The block stops, records why (`STOPPED`, `ABORT_THERMAL` or `FAILED`, with the node
+state at the end), and the next block is not submitted until Lucian has read the reason:
+- package temperature at or above min(77 °C, TjMax − 5 °C), from the per-second watchdog, or PCU thermal-limit cycles in a
+  steady window;
+- the mode check fails (the node is not Flat with the expected NUMA mode, 56 cores per socket, SMT off);
+- a Slurm job other than this one appears on the node;
+- the node is not idle (load ≥ 0.5) after 10 minutes;
+- in `smoke`, one rejected or failed launch (a residency or window failure there is a design error);
+- in any other block, the third rejected or failed launch. Rejected launches are kept with their reason and are never
+  rerun to improve a result.
+
+A missing tool (for example perf on the SNC4 node) does not stop a block: the launch runs, `tools_missing` records it,
+and the quantities that need that tool are reported as unavailable for that mode.
 
 ## 5. Evaluation
 
