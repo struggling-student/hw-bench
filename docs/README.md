@@ -6,6 +6,8 @@ Start with the [final hardware characterization](FINAL_RESEARCH_SUMMARY.md). The
 | Guide | Purpose |
 | --- | --- |
 | [01 — Scope and topology](01_SCOPE_AND_TOPOLOGY.md) | What this repository measures, Flat versus Cache Mode, and the discovered socket/NUMA mapping. |
+| [Two memory modes](TWO_MODES.md) | Quadrant against SNC4 under one protocol: questions, frozen predictions, blocks and stop conditions; every launch in [the dry run](two_modes_dry_run.txt). Prepared, not yet submitted. |
+| [Cleanup plan](CLEANUP_PLAN.md) | Inventory of every area with the proposed removals and merges, and the decision on each. |
 | [02 — Run and retrieve](02_RUN_AND_RETRIEVE.md) | Dependencies, site configuration, compute-node execution, and local retrieval. |
 | [03 — Methods and data](03_METHODS_AND_DATA.md) | Kernel definitions, working sets, affinity, normalization, statistics, and Roofline equations. |
 | [04 — Analysis and results](04_ANALYSIS_AND_RESULTS.md) | Measured ceilings, plot-by-plot reading guide, knees, theory, and limitations. |
