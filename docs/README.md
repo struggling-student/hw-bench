@@ -14,7 +14,7 @@ Start with the [final hardware characterization](FINAL_RESEARCH_SUMMARY.md). The
 | [Validation appendix](VALIDATION.md) | Preserved failed/superseded runs and the explicit acceptance rules. |
 | [Triad gap](STREAMGAP.md) | Why the Flat HBM Triad is below the published STREAM Triad: unmodified STREAM on this node, array size, kernel variants, data pattern. |
 | [06 — Hardware counters](06_COUNTERS.md) | Which counters work without privileges (instructions, reference cycles, DRAM read and write lines), how they were validated, and what needs an administrator. |
-| [Archive](archive/) | Process documents kept for the record: the two scientific reviews (2026-10-12 and 2026-10-16, source of the item IDs C1–C10, M1–M3, R1–R3, U1–U4), the status report of the first review, and the run plan with the recipe of every follow-up campaign part (`05_FOLLOW_UP_RUNS.md`). |
+| [Archive](archive/) | Process documents kept for the record: the two scientific reviews (2026-10-12 and 2026-10-16, source of the item IDs C1–C10, M1–M3, R1–R3, U1–U4), the status report of the first review, the run plan with the recipe of every follow-up campaign part (`05_FOLLOW_UP_RUNS.md`), and the executed October 31 measurement plan (`MEASUREMENT_GAPS_PLAN_2026-10-31.md`, Phase A and B; results in [06 — Hardware counters](06_COUNTERS.md)). |
 | [Current status](STATUS.md) | Current campaign state and links to the final research artifacts. |
 
 The local raw archives, processed datasets and generated notebooks can be rebuilt with `scripts/make_analysis.sh`. See the [repository guide](../README.md) for dependencies and the [validation appendix](VALIDATION.md) for accepted and excluded records.

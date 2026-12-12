@@ -10,4 +10,4 @@ The archived campaigns are sufficient for the scoped hardware chapter. Start wit
 | November Flat read search | Complete. `flat-bandwidth-search-20261101T112108Z` contains 342 accepted launches across 114 configurations in one exclusive allocation. [Study notes](BANDWIDTH_CONFIGURATION_STUDY.md) and [notebook 07](../notebooks/07_bandwidth_configuration.ipynb) describe the observed ranges. |
 | Additional cluster measurements | None blocking under the final thesis scope. Optional follow-ups are in the gap plan. |
 
-The [October 31 plan](MEASUREMENT_GAPS_PLAN_2026-10-31.md), [earlier reviews](archive/) and [validation history](VALIDATION.md) document the development sequence and earlier failed or superseded attempts.
+The [October 31 plan](archive/MEASUREMENT_GAPS_PLAN_2026-10-31.md), [earlier reviews](archive/) and [validation history](VALIDATION.md) document the development sequence and earlier failed or superseded attempts.
