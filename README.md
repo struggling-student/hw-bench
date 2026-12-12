@@ -6,7 +6,9 @@
 [![Plotly](https://img.shields.io/badge/Charts-Plotly-3F4F75?logo=plotly&logoColor=white)](https://plotly.com/python/)
 [![pytest](https://img.shields.io/badge/Tests-pytest-0A9EDC?logo=pytest&logoColor=white)](https://pytest.org/)
 
-Hardware characterization of Intel Xeon CPU Max 9480 on CRESCO8. The [final research summary](docs/FINAL_RESEARCH_SUMMARY.md) gives the thesis findings, and the [evidence matrix](docs/SCIENTIFIC_CLAIMS.md) links each claim to its campaigns. The [figure and table selection](docs/THESIS_FIGURES_AND_TABLES.md) is reproduced by the master notebook.
+Hardware characterization of Intel Xeon CPU Max 9480 on CRESCO8, in two Flat memory modes: **Quadrant** (one NUMA domain per socket, the thesis record) and **SNC4** (four domains per socket, each with its own HBM and DDR node). The two-mode campaign measures both with one protocol and one launch list written in memory roles, never in NUMA node numbers: see [Two memory modes](docs/TWO_MODES.md) for its questions, frozen predictions and blocks.
+
+The [final research summary](docs/FINAL_RESEARCH_SUMMARY.md) gives the thesis findings, and the [evidence matrix](docs/SCIENTIFIC_CLAIMS.md) links each claim to its campaigns. The [figure and table selection](docs/THESIS_FIGURES_AND_TABLES.md) is reproduced by the master notebook.
 
 The supporting notebooks cover the full experimental record.
 
@@ -18,6 +20,7 @@ The supporting notebooks cover the full experimental record.
 5. [Roofline atlas](notebooks/05_roofline_atlas.ipynb)
 6. [Memory controllers, power and clocks](notebooks/06_uncore_power_and_clocks.ipynb)
 7. [Bandwidth configuration for inference](notebooks/07_bandwidth_configuration.ipynb): completed November core-split, placement and capacity search
+8. [Two memory modes](notebooks/08_two_modes.ipynb): Quadrant against SNC4 (empty until the campaigns listed in `configs/two_modes.json` exist)
 
 Every figure cell displays an interactive Plotly figure and saves **SVG and PNG** copies under `figures/<notebook-stem>/`. Principal numerical exports and the historical October tables are under `data/processed/thesis/`.
 
@@ -31,14 +34,17 @@ Every figure cell displays an interactive Plotly figure and saves **SVG and PNG*
 | Achieved GEMM | oneDNN BF16 and INT8 (verified on AMX) at Llama-3.1-8B projection shapes, batch 1–4096, weights streamed from memory |
 | Sockets | two timed processes over a shared window; one 112-thread process with interleaved or first-touch placement |
 | Intensity sweep | FP64, K = 1…256 |
+| Memory modes | one process per domain (SNC4 cluster or Quadrant 14-CPU block) in shared timed windows: read, Triad, Copy and dependent-load latency by memory role, with page residency checked per launch, per-launch perf (CAS, RAPL, PCU clipping, per-box controller counts), turbostat and uncore-frequency sessions |
 
 ## Execution rules
 
-The new [bandwidth configuration study](docs/BANDWIDTH_CONFIGURATION_STUDY.md) uses
-exclusive Slurm allocations for its Flat-mode search. The following describes the
-legacy campaigns and their recorded execution methods.
+Current campaigns run only in **exclusive Slurm allocations** (`--exclusive --mem=0`, the whole node pinned with `--nodelist` from a private environment file), one job at a time per node, with the node state recorded at the start and end of every job:
 
-Flat-mode campaigns run on **one dedicated node, over SSH, outside Slurm**, with an idle check before and a job/load watch around every record. Cache-mode campaigns run only in **exclusive Slurm allocations on other nodes**; the versioned submission template excludes the Flat node and a test fails if that exclusion is ever removed. See [Run and retrieve](docs/02_RUN_AND_RETRIEVE.md). Site values live in a private environment file outside the repository.
+- the two-mode campaign: `scripts/submit_two_modes.sh quadrant|snc4 BLOCK` (`slurm/two_modes.sbatch`). Every job discovers the topology, aborts if the node is not in the expected mode, and resolves every launch from memory roles (`src/hwbench/roles.py`). `--print` shows the exact commands without running them, and `scripts/two_modes_dry_run.sh` lists every launch;
+- the node-14 campaign of December 2026: `scripts/submit_nocap.sh` ([Node 14 after the reconfiguration](docs/NODE14_NOCAP.md));
+- the November [bandwidth configuration study](docs/BANDWIDTH_CONFIGURATION_STUDY.md).
+
+The October thesis campaigns ran Flat mode over SSH outside Slurm on one dedicated node, and Cache mode in exclusive allocations on other nodes. That path is kept only as the provenance of the thesis data and is not used for new runs. See [Run and retrieve](docs/02_RUN_AND_RETRIEVE.md). Site values (login alias, account, node names, paths) live in a private environment file outside the repository (`configs/cresco8.env.example` lists them).
 
 ## Reproduce locally
 
@@ -64,5 +70,10 @@ Flat DDR/HBM rates use explicit placement. Cache rates describe the effective me
 - [Methods and data](docs/03_METHODS_AND_DATA.md)
 - [Analysis guide](docs/04_ANALYSIS_AND_RESULTS.md)
 - [Validation and preserved attempts](docs/VALIDATION.md)
+- [Two memory modes: Quadrant and SNC4](docs/TWO_MODES.md) and its [launch list](docs/two_modes_dry_run.txt)
+- [Repository cleanup plan](docs/CLEANUP_PLAN.md)
+- [STREAMGAP: the Triad gap and the power-limited uncore](docs/STREAMGAP.md)
+- [Bandwidth configuration study](docs/BANDWIDTH_CONFIGURATION_STUDY.md)
+- [Node 14 after the December reconfiguration](docs/NODE14_NOCAP.md)
 
 Architectural references are kept separate from measurements: [Intel Max overview](https://www.intel.com/content/www/us/en/developer/articles/technical/xeon-scalable-processor-max-series.html), [9480 specifications](https://www.intel.com/content/www/us/en/products/sku/232592/intel-xeon-cpu-max-9480-processor-112-5m-cache-1-90-ghz/specifications.html), and [configuration guide](https://cdrdv2-public.intel.com/782255/354227-intel-xeon-cpu-max-series-configuration-and-tuning-guide-1.pdf).
