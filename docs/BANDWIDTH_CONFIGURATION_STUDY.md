@@ -71,13 +71,6 @@ The manifest `configs/bandwidth_search.json` explicitly selects the campaign; th
 loader rejects incomplete campaigns and verifies the declared record set. The new
 schema is isolated from the October thesis selection and validation hashes.
 
-A one-shot local follow-up can perform the wait, retrieval and regeneration with
-`.venv/bin/python scripts/finish_bandwidth_search.py` after the private environment
-is sourced. It waits for at most eight hours and stops if the SSH master is unavailable;
-it never requests or supplies a password. Its current state is written to
-`data/processed/bandwidth_search/followup.json`. It requires the local process to remain
-running. It does not submit, cancel or alter cluster jobs.
-
 Regenerate only this notebook with:
 
 ```bash
