@@ -183,10 +183,6 @@ def audit_points(
     return pd.DataFrame(rows)
 
 
-def _scope(row) -> str:
-    return "2S" if row.socket_scope == "dual" else "1S"
-
-
 def compute_ceilings(
     df: pd.DataFrame, theory: Theory, threads: int | None = None
 ) -> pd.DataFrame:

@@ -326,19 +326,6 @@ def bytes_axis(fig, low: int = 2**14, high: int = 2**32, step: int = 4) -> None:
     fig.update_xaxes(type="log", tickmode="array", tickvals=values, ticktext=labels)
 
 
-def mark_y(fig, y: float, text: str, log: bool = True) -> None:
-    """Solid reference line with a label that works on a log y axis."""
-
-    fig.add_shape(
-        type="line", x0=0, x1=1, y0=y, y1=y, xref="paper", yref="y",
-        line=dict(color=MUTED, width=1.5),
-    )
-    fig.add_annotation(
-        x=1.0, y=np.log10(y) if log else y, xref="paper", yref="y", text=text, showarrow=False,
-        xanchor="right", yanchor="bottom", font=dict(size=12, color=INK_2),
-    )
-
-
 # ----------------------------------------------------------- master figures
 def compute_efficiency_figure(peaks: pd.DataFrame, notes: dict[str, str] | None = None):
     """Measured against vendor operations per cycle per core, one dot per path.

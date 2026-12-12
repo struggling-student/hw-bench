@@ -753,29 +753,6 @@ def fp64_sweep_points(thesis: pd.DataFrame, mode: str, tier: str, ws_gib: float 
 
 
 # ----------------------------------------------------------- master tables
-def library_ceiling(gm: pd.DataFrame, path: str, mode: str = "flat", tier: str = "hbm"):
-    """What a library GEMM achieved at its best shape and batch: a ``measured_achievable`` ceiling."""
-
-    from hwbench.roofline import Ceiling
-
-    dtype = {"amx_bf16": "bf16", "amx_int8": "int8"}[path]
-    sel = gm[gm.memory_mode.eq(mode) & gm.memory_target.eq(tier) & gm.dtype.eq(dtype)]
-    best = sel.loc[sel.gops.idxmax()]
-    return Ceiling(
-        kind="measured_achievable",
-        precision=dtype,
-        path=path,
-        gops=float(best.gops),
-        unit="GOP/s",
-        scope="1S",
-        mode=mode,
-        cores=56,
-        source_campaign=best.campaign_id,
-        note=f"oneDNN {best['shape']} at M={int(best.m)}",
-        cv_percent=float(best.cv_percent) if best.cv_percent == best.cv_percent else None,
-    )
-
-
 LITERATURE_PATH = ROOT / "configs/literature.toml"
 
 
@@ -1005,48 +982,6 @@ def _headline_measured(unc: pd.DataFrame) -> pd.DataFrame:
                          measured_over_modeled=(g.measured_gbs / g.bandwidth_gbs).median(),
                          bytes_source=g.bytes_source.dropna().iloc[0], measured_campaign=_ids(g.campaign_id)))
     return pd.DataFrame(rows)
-
-
-def ridge_table(ext: pd.DataFrame, thesis: pd.DataFrame, unc: pd.DataFrame | None = None) -> pd.DataFrame:
-    """T2: ridge point (operations per byte) of each compute path on each tier, one socket.
-
-    Every column uses the read-only ceiling, the one the headline roofline and the decode bound
-    use; Cache mode is read at 16 GiB (the weights of an 8B BF16 model), not at the best working set.
-    """
-
-    from hwbench.roofline import ridge as _ridge
-
-    # With ``unc`` the ceilings are in measured bytes where a counted run measured them.
-    tiers = {
-        "HBM read": ceiling_or_modeled(unc, ext, thesis, "flat", "hbm"),
-        "DDR read": ceiling_or_modeled(unc, ext, thesis, "flat", "ddr"),
-        "Cache read at 16 GiB": ceiling_or_modeled(unc, ext, thesis, "cache", "effective_cache", at_gib=16),
-    }
-    rows = []
-    for key, label in [("fp64", "AVX-512 FP64"), ("fp32", "AVX-512 FP32"), ("avx512_bf16", "AVX-512 BF16"), ("vnni_int8", "VNNI INT8"), ("amx_bf16", "AMX BF16"), ("amx_int8", "AMX INT8")]:
-        c = compute_ceiling(ext, key, "flat", 56)
-        rows.append({"path": label, "peak (TOP/s)": c.gops / 1000,
-                     **{f"{n} ({m.gbs:.0f} GB/s)": _ridge(compute_ceiling(ext, key, m.mode, 56).gops, m.gbs)
-                        for n, m in tiers.items()}})
-    return pd.DataFrame(rows)
-
-
-def measured_theory_table(ext: pd.DataFrame, thesis: pd.DataFrame, theory: Theory, hmat: dict[str, float]) -> pd.DataFrame:
-    """T3: memory bandwidth against the vendor or derived peak and the firmware-advertised figure.
-
-    Compute peaks are compared with their per-cycle figures in the master notebook's efficiency figure
-    (and their TOP/s are in Table 1), so they are not repeated here.
-    """
-
-    rows = []
-    hbm_read = memory_ceiling(ext, thesis, "flat", "hbm", access="read").gbs
-    ddr_read = memory_ceiling(ext, thesis, "flat", "ddr", access="read").gbs
-    rows.append(dict(quantity="DDR read (GB/s)", measured=ddr_read, theoretical=theory.memory_gbs("ddr"), theory_status="derived", firmware=hmat["ddr"]))
-    rows.append(dict(quantity="HBM read (GB/s)", measured=hbm_read, theoretical=theory.memory_gbs("hbm"), theory_status="vendor, rounded", firmware=hmat["hbm"]))
-    out = pd.DataFrame(rows)
-    out["measured_over_theoretical"] = out.measured / out.theoretical
-    out["measured_over_firmware"] = out.measured / out.firmware
-    return out
 
 
 def unmeasured_table() -> pd.DataFrame:
@@ -1524,36 +1459,6 @@ def loaded_latency(ext: pd.DataFrame) -> pd.DataFrame:
     if len(out):
         out["latency_ratio"] = out.loaded_ns / out.idle_ns
         out["stream_over_control"] = out.stream_gbs / out.control_gbs
-    return out
-
-
-def counted_gemm_points(ext: pd.DataFrame, theory: Theory, tier: str = "hbm", shape: str = "14336x4096"):
-    """The counted GEMM points as paired roofline markers: modeled and counted intensity.
-
-    Both use the same operations and time; only the bytes differ (kernel convention against
-    the cores' DRAM line counts).
-    """
-
-    from hwbench.roofline import WorkloadPoint
-
-    g = _gemm_frame(ext, ["counted_gemm"])
-    g = g[g.memory_mode.eq("flat") & g.memory_target.eq(tier) & g["shape"].eq(shape)]
-    path = {"bf16": "amx_bf16", "int8": "amx_int8"}
-    rows = g.groupby(["dtype", "m"]).agg(
-        gops=("performance_gops", "median"), modeled=("modeled_bytes", "median"), counted=("counted_bytes", "median"),
-        ops=("operations", "median"), campaign=("campaign_id", _ids),
-    )
-    out = []
-    for (dtype, m), r in rows.iterrows():
-        for source, nbytes in (("modeled", r.modeled), ("pmu_ocr", r.counted)):
-            out.append(
-                WorkloadPoint(
-                    name=f"{dtype} gemm {shape} M={int(m)} · {source} bytes", precision=dtype, isa_path=path[dtype],
-                    gops=float(r.gops), intensity=float(r.ops / nbytes), bytes_source=source, mode="flat", scope="1S",
-                    cores=56, threads=56, memory_target=tier,
-                    provenance={"campaign": r.campaign, "series": f"{dtype.upper()} · {'counted' if source == 'pmu_ocr' else 'modeled'} bytes", "label": f"M={int(m)}" if source == "pmu_ocr" else ""},
-                )
-            )
     return out
 
 

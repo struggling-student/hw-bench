@@ -1613,39 +1613,6 @@ def measured_intensity(unc: pd.DataFrame, shape: str = "14336x4096") -> list[Cla
     )]
 
 
-def decode_energy(ext: pd.DataFrame, thesis: pd.DataFrame, theory: Theory, unc: pd.DataFrame) -> list[Claim]:
-    """Energy per Llama-3.1-8B token at the measured decode streaming rate (Table 5)."""
-
-    dt = report.decode_table_measured(ext, thesis, theory, unc)
-    if "j_per_token" not in dt or dt.j_per_token.isna().all():
-        return []
-    g = dt[dt.j_per_token.notna()].set_index(["tier", "precision", "layout"]).j_per_token
-    hbm_b, hbm_i = g[("Flat HBM", "bf16", "plain")], g[("Flat HBM", "int8", "prepacked")]
-    ddr_b = g[("Flat DDR", "bf16", "plain")]
-    w = dt.set_index(["tier", "precision", "layout"]).power_w
-    pw_hbm, pw_ddr = w[("Flat HBM", "bf16", "plain")], w[("Flat DDR", "bf16", "plain")]
-    gn = dt[dt.j_per_token_node.notna()].set_index(["tier", "precision", "layout"]).j_per_token_node
-    parts = [f"Flat HBM {hbm_b:.1f} J in BF16 and {hbm_i:.1f} J in INT8, Flat DDR {ddr_b:.1f} J in BF16"]
-    cache = {t: g[(t, "bf16", "plain")] for t in ("Cache, 16 GiB", "Cache, 96 GiB") if (t, "bf16", "plain") in g.index}
-    if cache:
-        parts.append("Cache " + " and ".join(f"{v:.1f} J ({t.split(', ')[1]})" for t, v in cache.items()) + " in BF16")
-    node = [f"Flat HBM {gn[('Flat HBM', 'bf16', 'plain')]:.1f} J in BF16 and {gn[('Flat HBM', 'int8', 'prepacked')]:.1f} J in INT8, "
-            f"Flat DDR {gn[('Flat DDR', 'bf16', 'plain')]:.1f} J in BF16"]
-    cache_node = {t: gn[(t, "bf16", "plain")] for t in cache if (t, "bf16", "plain") in gn.index}
-    if cache_node:
-        node.append("Cache " + " and ".join(f"{v:.1f} J ({t.split(', ')[1]})" for t, v in cache_node.items()) + " in BF16")
-    holds = hbm_b < ddr_b and hbm_i < 0.6 * hbm_b and all(v > hbm_b for v in cache.values())
-    return [Claim(
-        "decode_energy",
-        bool(holds),
-        "In the full-parameter streaming scenario at the projection's measured rate, equivalent energy per token at the computing socket (package and DRAM, RAPL) is "
-        + "; ".join(parts) + ", and the whole node (both sockets, RAPL) " + "; ".join(node) + f". The package sits at its limit in every case, and the projected energy per token follows the streaming rate and the DRAM domain's "
-        f"power: DDR costs {ddr_b / hbm_b:.1f}× HBM per BF16 token (it streams slower and its DIMMs draw {pw_ddr - pw_hbm:.0f} W more), INT8 needs "
-        f"{hbm_i / hbm_b:.2f}× the BF16 energy on HBM, and a model spilled out of the HBM cache costs the most. "
-        "The conversion assumes a uniform 14336×4096 rate and omits the rest of inference.",
-    )]
-
-
 def _ids_text(frame: pd.DataFrame) -> str:
     return ";".join(sorted(frame.campaign_id.unique())) if len(frame) else ""
 

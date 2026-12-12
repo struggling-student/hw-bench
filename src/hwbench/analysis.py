@@ -8,7 +8,6 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
 from hwbench.theory import Theory
@@ -407,104 +406,6 @@ def _trace(fig, part, col, label, color, scale=1, dash="solid"):
     )
 
 
-def bandwidth_scaling(df):
-    a = df[
-        df.benchmark.eq("stream_triad")
-        & df.socket_scope.eq("single")
-        & df.notes.eq("core_scaling")
-    ]
-    fig = make_subplots(rows=1, cols=2, subplot_titles=["Socket 0", "Socket 1"])
-    for col, socket in enumerate([0, 1], 1):
-        for mode, target in [
-            ("flat", "ddr"),
-            ("flat", "hbm"),
-            ("cache", "effective_cache"),
-        ]:
-            part = stats(
-                a[
-                    a.socket.eq(socket)
-                    & a.memory_mode.eq(mode)
-                    & a.memory_target.eq(target)
-                ],
-                ["threads"],
-                "bandwidth_gbs",
-            )
-            _trace(fig, part, col, LABELS[target], COLORS[target])
-    style(fig, "Sustainable bandwidth · 8 GiB per socket", "Physical cores", "GB/s")
-    fig.update_xaxes(type="log", tickmode="array", tickvals=[1, 2, 4, 8, 14, 28, 56])
-    fig.update_yaxes(rangemode="tozero")
-    return fig
-
-
-def cache_working_set(df):
-    a = memory_table(df)
-    a = a[a.memory_mode.eq("cache")]
-    fig = go.Figure()
-    for socket, color in [(0, "#268270"), (1, "#8754A1")]:
-        part = a[a.socket.eq(socket)].sort_values("working_set_gib")
-        fig.add_scatter(
-            x=part.working_set_gib,
-            y=part["median"],
-            mode="lines+markers",
-            name=f"Socket {socket}",
-            line=dict(color=color, width=2.5),
-            error_y=dict(type="data", array=part["std"].fillna(0)),
-            marker=dict(size=8),
-        )
-    fig.add_vline(
-        x=64,
-        line_dash="dot",
-        line_color="#777",
-        annotation_text="Nominal HBM capacity",
-        annotation_position="top right",
-    )
-    style(
-        fig,
-        "Cache mode · effective bandwidth versus working set",
-        "Active working set per socket (GiB)",
-        "GB/s",
-    )
-    fig.update_xaxes(tickmode="array", tickvals=[8, 16, 32, 48, 64, 96, 128])
-    fig.update_yaxes(rangemode="tozero")
-    return fig
-
-
-def locality_figure(df, metric):
-    table = locality_table(df)
-    table = table[table.memory_mode.eq("flat") & table.metric.eq(metric)]
-    fig = make_subplots(rows=1, cols=2, subplot_titles=["CPU socket 0", "CPU socket 1"])
-    for col, socket in enumerate([0, 1], 1):
-        for target in ["ddr", "hbm"]:
-            part = (
-                table[table.socket.eq(socket) & table.memory_target.eq(target)]
-                .set_index("locality")
-                .reindex(["local", "remote"])
-            )
-            fig.add_bar(
-                x=["Local", "Remote"],
-                y=part["median"],
-                error_y=dict(type="data", array=part["std"]),
-                name=LABELS[target],
-                legendgroup=target,
-                showlegend=col == 1,
-                marker_color=COLORS[target],
-                row=1,
-                col=col,
-            )
-    latency = metric == "latency_ns"
-    style(
-        fig,
-        "Idle dependent-load latency · 1 GiB"
-        if latency
-        else "NUMA placement cost · 56 cores, 8 GiB",
-        "Memory placement",
-        "ns/load" if latency else "GB/s",
-    )
-    fig.update_layout(barmode="group")
-    fig.update_yaxes(rangemode="tozero")
-    return fig
-
-
 def compute_scaling(df, family):
     a = df[df.socket_scope.eq("single") & df.notes.eq("compute_scaling")]
     # Flat measurements provide the illustrated scaling; Cache values remain in numerical tables.
@@ -607,42 +508,6 @@ def fp64_rooflines(df, socket=0):
     )
     fig.update_xaxes(type="log", tickmode="array", tickvals=[0.1, 1, 10, 64])
     fig.update_yaxes(type="log", tickmode="array", tickvals=[0.01, 0.1, 1, 10])
-    return fig
-
-
-def dual_scaling(df):
-    t = scaling_table(df)
-    fig = go.Figure()
-    for mode in ["flat", "cache"]:
-        part = t[t.memory_mode.eq(mode)].copy()
-
-        def label(r):
-            if r.benchmark == "stream_triad":
-                return LABELS[r.memory_target] + " bandwidth"
-            if r.benchmark == "amx_peak":
-                return "BF16 native AMX"
-            if r.benchmark == "amx_onednn_gemm":
-                return "BF16 oneDNN GEMM"
-            return r["dtype"].upper() + " AVX-512"
-
-        part["case"] = [label(r) for _, r in part.iterrows()]
-        fig.add_bar(
-            y=part["case"],
-            x=part.efficiency,
-            orientation="h",
-            name=mode.title(),
-            marker_color="#3476A6" if mode == "flat" else "#268270",
-        )
-    fig.add_vline(x=1, line_dash="dot", line_color="#777")
-    style(
-        fig,
-        "Socket scaling · simultaneous dual / sum of isolated sockets",
-        "Scaling efficiency",
-        "",
-        570,
-    )
-    fig.update_layout(barmode="group", margin=dict(l=200, r=40, t=85, b=125))
-    fig.update_xaxes(range=[0, max(1.15, t.efficiency.max() * 1.1)])
     return fig
 
 
