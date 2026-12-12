@@ -45,7 +45,7 @@ if ((DRY)); then
   echo "two-mode block ${BLOCK} on the ${MODE} node (dry run; nothing runs)"
   echo "  job set-up: idle wait (load < 0.5, up to 10 min), foreign-job check, mode check, node state at start and end,"
   echo "  TjMax readback (thermal stop at min(${THERMAL_STOP_C}, TjMax - ${THERMAL_MARGIN_C}) C), build and disassembly check"
-  if [[ ! -f "${STATE_SCRIPT}" ]]; then echo "  node-state script MISSING: ${STATE_SCRIPT} (the block would fail)"; fi
+  if [[ ! -f "${STATE_SCRIPT}" ]]; then echo "  node-state script MISSING: scripts/two_modes_node_state.sh (the block would fail)"; fi
   exec "${PY}" "${DRIVER}" --dry-run --fixture "${MODE}" --block "${BLOCK}"
 fi
 
@@ -66,7 +66,7 @@ fi
 export HW_BENCH_EXPECT_MODE="${MODE}"
 export PYTHONPATH="${STAGE}/src${PYTHONPATH:+:${PYTHONPATH}}"
 if [[ -e "${OUT}/campaign.json" || -e "${OUT}/system/two_modes_block.json" ]]; then
-  echo "${OUT} already holds a campaign; use a fresh directory" >&2
+  echo "$(basename "${OUT}") already holds a campaign; use a fresh directory" >&2
   exit 2
 fi
 mkdir -p "${OUT}/records" "${OUT}/system"
@@ -93,7 +93,8 @@ kill_tree() {
 check_alone() {
   local listing="" others try
   for try in 1 2 3; do
-    if listing="$(squeue -h -w "${HOST}" -o '%i %u %T' 2>&1)"; then
+    # Job id and state only: other users' names never enter the campaign's logs.
+    if listing="$(squeue -h -w "${HOST}" -o '%i %T' 2>&1)"; then
       others="$(awk -v own="${SLURM_JOB_ID}" '$1 != own' <<<"${listing}")"
       if [[ -n "${others}" ]]; then
         log "foreign Slurm job on ${HOST}: ${others}"
@@ -132,7 +133,7 @@ watchdog() {
 }
 
 node_state() {
-  if [[ ! -f "${STATE_SCRIPT}" ]]; then log "missing ${STATE_SCRIPT}"; exit 1; fi
+  if [[ ! -f "${STATE_SCRIPT}" ]]; then log "missing scripts/two_modes_node_state.sh in the stage"; exit 1; fi
   bash "${STATE_SCRIPT}" "${OUT}/system/node_state_$1" "${STAGE}" >>"${OUT}/run.log" 2>&1
 }
 
@@ -186,6 +187,8 @@ if ((${#TEMP_INPUTS[@]} != 2)); then log "expected two coretemp package sensors,
 TJMAX="$("${PY}" "${CHECK}" tjmax --snapshot "${OUT}/system/node_state_start" --crit "${CRITS[@]}")" ||
   { log "TjMax unreadable: no thermal stop, no block"; exit 1; }
 eval "${TJMAX}"
+# Paths in the logs and metadata are relative to the campaign directory (no cluster path enters the data).
+TJMAX_FILE="${TJMAX_FILE//${OUT}\//}"
 if [[ "${TJMAX_C}" != "${EXPECTED_TJMAX_C}" ]]; then
   log "note: TjMax reads ${TJMAX_C} C, not the ${EXPECTED_TJMAX_C} C of the earlier campaigns"
 fi

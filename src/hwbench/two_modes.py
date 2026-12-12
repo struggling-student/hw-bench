@@ -11,7 +11,10 @@ identical on both nodes; the analysis joins the two modes by name.
 A case that does not exist in a mode (a cross-tile role under Quadrant) is kept with ``skip`` set to
 the reason and is not launched; ``counterpart`` names the case to compare it with on the other node.
 A case that would repeat another case of the campaign exactly is kept with ``same_as`` and is not
-launched either.  Every function here is pure over the discovered topology (Python 3.9: it runs on
+launched either; it names a case of an earlier block (the Q3 blocks run first), so its data exists
+before it is asked for.  The one deliberate repeat is the drift anchor (:func:`_anchor`): the 56-core
+HBM read of socket 0 is launched in every block under its own name, so the drift between blocks and
+days is measured on one fixed case against the ~5% threshold rather than assumed.  Every function here is pure over the discovered topology (Python 3.9: it runs on
 the node).
 """
 
@@ -74,6 +77,20 @@ def _spec(name: str, question: str, block: str, groups: list[dict[str, Any]], *,
                 note=note, note_quadrant=note_quadrant, note_snc4=note_snc4)
 
 
+Q3_CORES = (4, 6, 8, 10, 12, 14)
+Q3_DDR_CORES = (4, 8, 14)
+
+
+def _in_q3(kind: str, tier: str, k: int, d: int) -> str | None:
+    """The Q3 spread case with ``d`` domains of ``k`` cores on local ``tier``, if Q3 has it (the same members)."""
+
+    if tier == "hbm" and kind in ("read", "triad") and k in Q3_CORES:
+        return f"q3_{kind}_hbm_k{k:02d}_d{d}_spread_random"
+    if tier == "ddr" and kind == "read" and d == 4 and k in Q3_DDR_CORES:
+        return f"q3_read_ddr_k{k:02d}_d4_spread_random"
+    return None
+
+
 def _q1() -> list[dict[str, Any]]:
     out = []
     for kind in STREAM_KINDS:
@@ -81,9 +98,10 @@ def _q1() -> list[dict[str, Any]]:
             role = f"local_{tier}"
             for k in (1, 2, 4, 7, 10, 14):
                 out.append(_spec(f"q1_{kind}_{tier}_k{k:02d}_d1_random", "Q1", "q1", _domains(1, k, role, kind),
-                                 layout="packed" if k < 14 else None,
+                                 layout="packed" if k < 14 else None, same_as=_in_q3(kind, tier, k, 1),
                                  note_quadrant=f"Quadrant: {k} cores of the first 14-CPU block (s0v0) on the socket's {tier.upper()} node"))
             out.append(_spec(f"q1_{kind}_{tier}_k14_d4_random", "Q1", "q1", _domains(4, 14, role, kind),
+                             same_as=_in_q3(kind, tier, 14, 4),
                              note_quadrant=f"Quadrant: 56 cores as 4 blocks of 14, one process each, on the socket's {tier.upper()} node"))
     return out
 
@@ -92,9 +110,8 @@ def _q2() -> list[dict[str, Any]]:
     out = []
     for kind in ("read", "triad"):
         for d in (1, 2, 3, 4):
-            same = f"q1_{kind}_hbm_k14_d{d}_random" if d in (1, 4) else None
             out.append(_spec(f"q2_{kind}_hbm_k14_d{d}_random", "Q2", "q2q5", _domains(d, 14, "local_hbm", kind),
-                             same_as=same,
+                             same_as=_in_q3(kind, "hbm", 14, d),
                              note_quadrant=f"Quadrant: {d} block(s) of 14 cores on the socket's HBM node, against its 56-core socket"))
     return out
 
@@ -112,7 +129,7 @@ def _packed(total: int, kind: str, mem_role: str = "local_hbm") -> list[dict[str
 
 def _q3(kind: str, block: str) -> list[dict[str, Any]]:
     out = []
-    for k in (4, 6, 8, 10, 12, 14):
+    for k in Q3_CORES:
         for d in (1, 2, 3, 4):
             out.append(_spec(f"q3_{kind}_hbm_k{k:02d}_d{d}_spread_random", "Q3", block,
                              _domains(d, k, "local_hbm", kind), layout="spread",
@@ -127,7 +144,7 @@ def _q3(kind: str, block: str) -> list[dict[str, Any]]:
 
 def _q3_ddr() -> list[dict[str, Any]]:
     return [_spec(f"q3_read_ddr_k{k:02d}_d4_spread_random", "Q3", "q3b", _domains(4, k, "local_ddr"), layout="spread",
-                  note="DDR power-point control") for k in (4, 8, 14)]
+                  note="DDR power-point control") for k in Q3_DDR_CORES]
 
 
 def _q4() -> list[dict[str, Any]]:
@@ -135,7 +152,7 @@ def _q4() -> list[dict[str, Any]]:
     one_node = ("Quadrant: socket_hbm is the socket's one HBM node, so this interleave is the binding of "
                 f"{local} (the hardware interleave)")
     out = [
-        _spec(local, "Q4", "q4", _domains(1, 14, "local_hbm")),
+        _spec(local, "Q4", "q4", _domains(1, 14, "local_hbm"), same_as=_in_q3("read", "hbm", 14, 1)),
         _spec("q4_read_hbm_tile_k14_d1_random", "Q4", "q4", _domains(1, 14, "tile_hbm"), snc4_only=SKIP_TILE,
               counterpart=local,
               note=f"cross-tile read; closest Quadrant equivalent: {local} on the socket node, whose hardware "
@@ -147,8 +164,9 @@ def _q4() -> list[dict[str, Any]]:
                          _domains(1, 14, "socket_hbm", policy="interleave", thp=thp),
                          note_snc4=f"page interleave over the socket's 4 HBM nodes, THP {thp}", note_quadrant=one_node + f", THP {thp}"))
     out.append(_spec("q4_read_hbm_firsttouch_k56_s0_random", "Q4", "q4",
-                     _domains(4, 14, "local_hbm", policy="firsttouch_own"),
-                     note_snc4="each domain's process first-touches its own HBM node",
+                     _domains(4, 14, "local_hbm", policy="firsttouch_own"), same_as=_in_q3("read", "hbm", 14, 4),
+                     note_snc4="each domain's process first-touches its own HBM node (the binding of the "
+                               "membind case: the same command)",
                      note_quadrant="Quadrant: first touch and interleave both place every page on the socket's HBM node; "
                                    "run as named"))
     for thp in ("on", "off"):
@@ -167,7 +185,7 @@ def _q5() -> list[dict[str, Any]]:
                          _domains(4, 14, "local_hbm", kind, socket=0) + _domains(4, 14, "local_hbm", kind, socket=1)))
         out.append(_spec(f"q5_{kind}_hbm_k14_s1_random", "Q5", "q2q5", _domains(4, 14, "local_hbm", kind, socket=1)))
         out.append(_spec(f"q5_{kind}_hbm_k14_s0_random", "Q5", "q2q5", _domains(4, 14, "local_hbm", kind),
-                         same_as=f"q1_{kind}_hbm_k14_d4_random"))
+                         same_as=_in_q3(kind, "hbm", 14, 4)))
     return out
 
 
@@ -228,7 +246,6 @@ def _q9() -> list[dict[str, Any]]:
 
 def _smoke() -> list[dict[str, Any]]:
     return [
-        _spec("smoke_read_hbm_k14_d4_random", "Q1", "smoke", _domains(4, 14, "local_hbm")),
         _spec("smoke_read_hbm_k14_d1_random", "Q1", "smoke", _domains(1, 14, "local_hbm")),
         _spec("smoke_latency_local_hbm_n00", "Q6", "smoke",
               [_group(0, 1, "local_hbm", "latency", cpu_role="chase", nbytes=CHASE_BYTES)]),
@@ -242,14 +259,35 @@ def _smoke() -> list[dict[str, Any]]:
     ]
 
 
+ANCHOR = "anchor"
+
+
+def _anchor(block: str) -> dict[str, Any]:
+    """The block's drift anchor: the 56-core HBM read of socket 0 (4 domains x 14 cores, local HBM).
+
+    It is launched in every block, first in the block's list, under a per-block name and never as
+    ``same_as``: the blocks run on different days and nodes drift (uncore clock, power, thermal state),
+    so each block measures the same fixed case again and the drift between blocks is a measured number
+    to hold against the ~5% threshold before results of different blocks are compared.  In q3a it
+    repeats ``q3_read_hbm_k14_d4_spread_random`` of the same block, deliberately.
+    """
+
+    return _spec(f"anchor_{block}_read_hbm_k14_d4_random", ANCHOR, block, _domains(4, 14, "local_hbm"),
+                 counterpart=f"anchor_{block}_read_hbm_k14_d4_random",
+                 note="cross-block drift anchor: the 56-core HBM read of socket 0, launched in every block")
+
+
 def specs() -> list[dict[str, Any]]:
-    """Every case of the campaign in roles, in block order (the design's order inside a block)."""
+    """Every case of the campaign in roles, in block order (the design's order inside a block).
+
+    Each block starts with its drift anchor (:func:`_anchor`).
+    """
 
     by_block = {
         "smoke": _smoke(), "q3a": _q3("read", "q3a"), "q3b": _q3("triad", "q3b") + _q3_ddr(), "q1": _q1(),
         "q2q5": _q2() + _q5(), "q4": _q4(), "q6": _q6(), "q7q8": _q7() + _q8(), "q9": _q9(),
     }
-    return [spec for block in BLOCK_ORDER for spec in by_block[block]]
+    return [spec for block in BLOCK_ORDER for spec in [_anchor(block), *by_block[block]]]
 
 
 def blocks() -> dict[str, list[str]]:

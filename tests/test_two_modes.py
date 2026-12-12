@@ -141,18 +141,68 @@ def test_cases_are_skipped_only_for_the_design_reasons(both):
     assert len(q8) == 8 and all(two_modes.launchable(c) and "control" in c["note"] for c in q8)
 
 
-def test_same_as_cases_repeat_a_launched_case_exactly(topo):
+def _identity(case):
+    """What a launch runs: every member's command (numactl binding, CPUs, kind, bytes, init, THP, chunk) and
+    the counter session.  firsttouch_own and membind give the same command, so they are the same case."""
+
+    return (case["event_set"], tuple(sorted(tuple(groups.build_command(m, "hw", two_modes.SECONDS))
+                                            for m in case["members"])))
+
+
+SAME_AS = {
+    **{f"q1_{kind}_hbm_k{k:02d}_d1_random": f"q3_{kind}_hbm_k{k:02d}_d1_spread_random"
+       for kind in ("read", "triad") for k in (4, 10, 14)},
+    **{f"q1_{kind}_hbm_k14_d4_random": f"q3_{kind}_hbm_k14_d4_spread_random" for kind in ("read", "triad")},
+    "q1_read_ddr_k14_d4_random": "q3_read_ddr_k14_d4_spread_random",
+    **{f"q2_{kind}_hbm_k14_d{d}_random": f"q3_{kind}_hbm_k14_d{d}_spread_random"
+       for kind in ("read", "triad") for d in (1, 2, 3, 4)},
+    **{f"q5_{kind}_hbm_k14_s0_random": f"q3_{kind}_hbm_k14_d4_spread_random" for kind in ("read", "triad")},
+    **{f"q3_{kind}_hbm_t56_packed_random": f"q3_{kind}_hbm_k14_d4_spread_random" for kind in ("read", "triad")},
+    "q4_read_hbm_local_k14_d1_random": "q3_read_hbm_k14_d1_spread_random",
+    "q4_read_hbm_firsttouch_k56_s0_random": "q3_read_hbm_k14_d4_spread_random",
+}
+
+
+def test_same_as_cases_repeat_a_launched_case_of_an_earlier_block_exactly(topo):
     cases = {c["name"]: c for c in two_modes.cases(topo)}
-    same = [c for c in cases.values() if "same_as" in c]
-    assert {c["name"] for c in same} == {
-        "q2_read_hbm_k14_d1_random", "q2_read_hbm_k14_d4_random", "q2_triad_hbm_k14_d1_random",
-        "q2_triad_hbm_k14_d4_random", "q5_read_hbm_k14_s0_random", "q5_triad_hbm_k14_s0_random",
-        "q3_read_hbm_t56_packed_random", "q3_triad_hbm_t56_packed_random"}
-    for c in same:
-        target = cases[c["same_as"]]
-        assert two_modes.launchable(target)
-        strip = lambda ms: [{k: v for k, v in m.items()} for m in ms]  # noqa: E731
-        assert strip(c["members"]) == strip(target["members"]), c["name"]
+    assert {c["name"]: c["same_as"] for c in cases.values() if "same_as" in c} == SAME_AS
+    order = two_modes.BLOCK_ORDER
+    for name, target in SAME_AS.items():
+        assert two_modes.launchable(cases[target]), name
+        assert _identity(cases[name]) == _identity(cases[target]), name
+        assert order.index(cases[target]["block"]) <= order.index(cases[name]["block"]), name
+
+
+def test_no_launched_case_repeats_another_except_the_drift_anchor(topo):
+    """Launched cases of the analysed blocks are pairwise different launches; only the anchor repeats one.
+
+    The smoke block is a machinery check (the analysis excludes it), so its cases may repeat others.
+    """
+
+    seen = {}
+    for c in two_modes.cases(topo):
+        if not two_modes.launchable(c) or c["block"] == "smoke" or c["question"] == two_modes.ANCHOR:
+            continue
+        key = _identity(c)
+        assert key not in seen, (c["name"], seen.get(key))
+        seen[key] = c["name"]
+
+
+def test_every_block_starts_with_the_same_drift_anchor(topo):
+    cases = {c["name"]: c for c in two_modes.cases(topo)}
+    anchors = []
+    for block in two_modes.BLOCK_ORDER:
+        name = f"anchor_{block}_read_hbm_k14_d4_random"
+        assert two_modes.blocks()[block][0] == name
+        anchor = cases[name]
+        assert two_modes.launchable(anchor) and anchor["question"] == two_modes.ANCHOR and anchor["block"] == block
+        assert name in {n for _, n in two_modes.block_launch_order(topo, block)}
+        anchors.append(_identity(anchor))
+    assert len(set(anchors)) == 1
+    socket0 = cases["q3_read_hbm_k14_d4_spread_random"]
+    assert anchors[0] == _identity(socket0) and socket0["total_cores"] == 56
+    assert [c["name"] for c in cases.values() if c["question"] == two_modes.ANCHOR] == [
+        f"anchor_{b}_read_hbm_k14_d4_random" for b in two_modes.BLOCK_ORDER]
 
 
 def test_working_sets_fit_the_hbm_nodes(topo):
@@ -166,8 +216,8 @@ def test_design_shape(both):
     snc4 = {c["name"]: c for c in two_modes.cases(both["snc4"])}
     blocks = two_modes.blocks()
     assert len([n for n in blocks["q1"] if n.startswith("q1_")]) == 3 * 2 * 7
-    assert len(blocks["q3a"]) == 24 + 6 and len(blocks["q3b"]) == 24 + 6 + 3
-    assert len(blocks["q6"]) == 18 and len(blocks["q7q8"]) == 6 + 8 and len(blocks["q4"]) == 8
+    assert len(blocks["q3a"]) == 1 + 24 + 6 and len(blocks["q3b"]) == 1 + 24 + 6 + 3  # 1: the drift anchor
+    assert len(blocks["q6"]) == 1 + 18 and len(blocks["q7q8"]) == 1 + 6 + 8 and len(blocks["q4"]) == 1 + 8
     packed = snc4["q3_read_hbm_t16_packed_random"]
     assert [m["cpus"] for m in packed["members"]] == [list(range(14)), [14, 15]]
     assert snc4["q4_read_hbm_interleave_k14_d1_thpoff_random"]["members"][0]["thp"] == "off"
@@ -366,8 +416,14 @@ def test_tools_probe_runs_only_sudo_list():
 
 def test_foreign_job_check():
     driver = load_driver()
-    listing = subprocess.CompletedProcess([], 0, "77 me RUNNING\n78 other PENDING\n", "")
-    assert driver.foreign_jobs("n", "77", run=lambda *a, **k: listing) == ["78 other PENDING"]
+    seen = []
+
+    def squeue(command, **kwargs):
+        seen.append(command)
+        return subprocess.CompletedProcess(command, 0, "77 RUNNING\n78 PENDING\n", "")
+
+    assert driver.foreign_jobs("n", "77", run=squeue) == ["78 PENDING"]
+    assert "%u" not in " ".join(seen[0])  # no user names in the logs
     failing = subprocess.CompletedProcess([], 1, "", "boom")
     with pytest.raises(RuntimeError):
         driver.foreign_jobs("n", "77", run=lambda *a, **k: failing, tries=1)
@@ -479,7 +535,8 @@ def test_env_example_names_the_two_mode_variables_without_values():
 def test_fetch_scrubs_and_checks():
     text = (ROOT / "scripts" / "fetch_two_modes.sh").read_text()
     assert "data/raw/two_modes/${CAMPAIGN}" in text and "ssh -O check" in text
-    assert 'scrub_raw.py" "${DEST}"' in text and 'scrub_raw.py" --check "${DEST}"' in text
+    assert 'scrub_raw.py" "${dir}"' in text and 'scrub_raw.py" --check "${dir}"' in text
+    assert 'sanitize "${DEST}"' in text and "<stage-root>" in text and "<results-root>" in text
 
 
 def test_committed_dry_run_is_current():
@@ -523,7 +580,8 @@ def block_env(monkeypatch, tmp_path, both):
 
     def run(block, mode="snc4"):
         out = tmp_path / f"{mode}-twomodes_{block}-20261214T000000Z"
-        binary = tmp_path / "hardware"
+        binary = out / "build" / "hardware"
+        binary.parent.mkdir(parents=True, exist_ok=True)
         binary.touch()
         args = driver.argparse.Namespace(output=out, binary=binary, block=block, expect_mode=mode)
         return driver.run_block(args), out
@@ -535,12 +593,13 @@ def test_block_runs_every_launch_and_records_the_gaps(block_env):
     driver, run, calls, _ = block_env
     code, out = run("q4")
     meta = json.loads((out / "campaign.json").read_text())
-    assert code == 0 and calls == meta["expected_records"] and len(calls) == 24
+    assert code == 0 and calls == meta["expected_records"] and len(calls) == 3 * 7  # 8 cases - 2 same_as + anchor
     assert {"perf", "turbostat", "ipmitool", "uncore_freq_sysfs"} <= set(meta["tools_missing"])
     record = json.loads((out / "records" / f"{calls[0]}.json").read_text())
     assert record["block"] == "q4" and record["order_index"] == 0 and record["mode"]["numa_mode"] == "snc4"
     assert record["tools_missing"] == meta["tools_missing"] and record["role_map"]["s0d2"]["local_hbm"] == [10]
     assert set(meta["source_sha256"]) >= {"benchmarks/hardware.cpp", "src/hwbench/two_modes.py"}
+    assert meta["binary"] == "build/hardware" and str(out.parent) not in (out / "campaign.json").read_text()
     assert run("q4")[0] == 2  # a campaign directory is never reused
 
 
@@ -572,3 +631,57 @@ def test_foreign_job_stops_the_block(block_env, monkeypatch):
     monkeypatch.setattr(driver, "foreign_jobs", lambda host, own: ["78 someone RUNNING"])
     code, out = run("q4")
     assert code == 1 and not calls and "foreign Slurm job" in (out / "STOPPED").read_text()
+
+
+# --- fetch: cluster paths and the login alias never reach the repo -------------------------------------
+
+FETCH_ENV = {
+    "HW_BENCH_REMOTE_ROOT": "/fake/home/u/stage/",
+    "HW_BENCH_RESULTS_ROOT": "/fake/scratch/u/results",
+    "HW_BENCH_REMOTE_HOME": "/fake/home/u",
+    "HW_BENCH_LOGIN_ALIAS": "gatehost",
+}
+
+
+def sanitize(directory, **extra):
+    env = {**os.environ, **FETCH_ENV, "HW_BENCH_PYTHON": sys.executable, **extra}
+    return subprocess.run(["/bin/bash", str(ROOT / "scripts/fetch_two_modes.sh"), "--sanitize", str(directory)],
+                          capture_output=True, text=True, env=env)
+
+
+def fake_campaign(tmp_path):
+    camp = tmp_path / "snc4-twomodes_smoke-20261214T090000Z"
+    (camp / "system").mkdir(parents=True)
+    (camp / "run.log").write_text(
+        "stage /fake/home/u/stage/scripts/x.sh\n"
+        "output /fake/scratch/u/results/snc4-twomodes_smoke-20261214T090000Z/run.log\n"
+        "venv /fake/home/u/.venv/bin/python\n"
+        "node gatehost-hbm13 is alone\n")
+    (camp / "slurm-1.out").write_text("cd /fake/home/u/stage && ./x\n")
+    blob = b"\x1f\x8b\x08\x00\x00" + b"/fake/home/u/stage" + b"\x00" * 8
+    (camp / "system" / "perf.csv.gz").write_bytes(blob)
+    return camp, blob
+
+
+def test_fetch_replaces_cluster_paths_with_placeholders(tmp_path):
+    camp, blob = fake_campaign(tmp_path)
+    done = sanitize(camp)
+    assert done.returncode == 0, done.stderr
+    log = (camp / "run.log").read_text()
+    assert "stage <stage-root>/scripts/x.sh" in log
+    assert "output <results-root>/snc4-twomodes_smoke" in log
+    assert "venv <remote-home>/.venv/bin/python" in log  # the home, after the longer stage prefix
+    assert "gatehost-hbm13" in log  # a compute node's name is not the login alias
+    assert (camp / "slurm-1.out").read_text() == "cd <stage-root> && ./x\n"
+    assert (camp / "system" / "perf.csv.gz").read_bytes() == blob  # binary telemetry untouched
+    assert "/fake/" not in "".join(p.read_text() for p in camp.rglob("*") if p.is_file() and p.suffix != ".gz")
+    assert sanitize(camp).returncode == 0  # idempotent
+
+
+@pytest.mark.parametrize("line", ["ssh gatehost true\n", "host=gatehost\n", "via gatehost.\n"])
+def test_fetch_fails_while_the_login_alias_remains(tmp_path, line):
+    camp, _ = fake_campaign(tmp_path)
+    (camp / "system" / "site.txt").write_text(line)
+    done = sanitize(camp)
+    assert done.returncode == 1 and "site.txt" in done.stderr
+

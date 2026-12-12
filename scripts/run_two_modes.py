@@ -214,7 +214,8 @@ def foreign_jobs(host: str, own: str, run: Callable[..., Any] = subprocess.run, 
 
     last = ""
     for attempt in range(tries):
-        done = run(["squeue", "-h", "-w", host, "-o", "%i %u %T"], capture_output=True, text=True)
+        # Job id and state only: other users' names never enter the campaign's logs or STOPPED.
+        done = run(["squeue", "-h", "-w", host, "-o", "%i %T"], capture_output=True, text=True)
         if done.returncode == 0:
             return [line for line in done.stdout.splitlines() if line.split() and line.split()[0] != own]
         last = (done.stderr or "").strip()
@@ -257,6 +258,15 @@ def campaign_metadata(topo: dict[str, Any], block: str, campaign_id: str, node: 
 
 
 # --------------------------------------------------------------------------- the block on the node
+def _relative(path: Path, base: Path) -> str:
+    """``path`` relative to the campaign directory where it lies inside it, else its file name only."""
+
+    try:
+        return str(Path(path).resolve().relative_to(Path(base).resolve()))
+    except ValueError:
+        return Path(path).name
+
+
 class Stop(Exception):
     def __init__(self, reason: str, code: int = EXIT_STOP):
         super().__init__(reason)
@@ -270,10 +280,10 @@ def _terminate(signum, frame):  # noqa: ARG001
 def run_block(args: argparse.Namespace) -> int:
     out: Path = args.output
     if (out / "campaign.json").exists():
-        print(f"{out} already holds a campaign; use a fresh directory", file=sys.stderr)
+        print(f"{out.name} already holds a campaign; use a fresh directory", file=sys.stderr)
         return EXIT_REFUSED
     if not args.binary.exists():
-        print(f"no benchmark binary at {args.binary}", file=sys.stderr)
+        print(f"no benchmark binary at {_relative(args.binary, out)}", file=sys.stderr)
         return EXIT_REFUSED
     topo = discover()
     try:
@@ -312,7 +322,7 @@ def run_block(args: argparse.Namespace) -> int:
     (out / "records").mkdir(parents=True, exist_ok=True)
     write(out / "topology.json", topo)
     meta = campaign_metadata(topo, block, campaign_id, host, dict(
-        launch_method="slurm_exclusive", slurm_job_id=job, binary=str(args.binary), tools=tools,
+        launch_method="slurm_exclusive", slurm_job_id=job, binary=_relative(args.binary, out), tools=tools,
         tools_missing=missing, uncore_freq_paths=[str(p) for p in freq_paths], pmus=pmus, box_error=box_error,
         started_utc=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     ))
