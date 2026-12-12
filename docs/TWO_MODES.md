@@ -1,0 +1,100 @@
+# Two memory modes: Quadrant and SNC4 under one protocol
+
+Status: **predictions frozen, no data.** This document gives the questions, the predictions written before any
+two-mode launch ran, and (section 4) the blocks to run in order with their stop conditions. Section 5 evaluates the
+predictions once the data exist. A "no" is a valid answer.
+
+## 1. Setup
+
+| | Quadrant node | SNC4 node |
+| --- | --- | --- |
+| Memory mode | Flat, Quadrant | Flat, SNC4 |
+| NUMA nodes | 4: DDR 0/1 with CPUs, HBM 2/3 | 16: DDR 0–7 with CPUs (14 cores each), HBM 8–15 (16 GiB each) |
+| A "domain" | the socket (56 cores, one HBM node, one DDR node) | one SNC4 cluster (14 cores, its own HBM node and DDR node) |
+| Package limit | PL1 350 W, PL2 420 W, enabled and locked (`docs/NODE14_NOCAP.md`) | read back at the start of every job |
+| OS frequency control | none since the December reconfiguration | recorded at the start of every job |
+
+The same launch list runs on both nodes. It is written in **roles** (`src/hwbench/roles.py`): "local HBM of this
+domain", "HBM of another tile", "HBM of the other socket", "all HBM nodes of the socket". The roles are resolved
+from the topology discovered at the start of each job and never from node numbers: `--membind=2` is socket-0 HBM
+under Quadrant but a DDR node under SNC4. Every job checks the mode first and aborts on a mismatch.
+
+Under Quadrant, the per-domain cases run on the socket. The SNC4 domains are the four blocks of 14 consecutive CPUs
+(0–13, 14–27, 28–41, 42–55 on socket 0), so the "spread" Quadrant layouts use the **same CPU ids** as the SNC4
+domains. Only the memory mode differs. That the 14-CPU blocks are the same tiles on both nodes is an assumption from
+the identical part and firmware numbering, recorded with every Quadrant record.
+
+## 2. Questions
+
+| Id | Question | SNC4 launches | Quadrant counterpart |
+| --- | --- | --- | --- |
+| Q1 | Per-domain and per-socket ceiling | read, Triad and Copy from local HBM and local DDR, 1–14 cores on one domain, and 56 cores (4 × 14) on the socket | the same core counts on one socket (packed), and 56 cores |
+| Q2 | Domains in a socket | 1, 2, 3 or 4 domains streaming at once, 14 cores each, each from its own HBM node | the same CPU sets reading the socket HBM node |
+| Q3 | **Power operating point** | k = 4, 6, 8, 10, 12, 14 streaming cores per domain on 1–4 domains | the matching totals 16, 24, 32, 40, 48, 56 on one socket, spread and packed |
+| Q4 | Locality | one domain's 14 cores reading (a) local HBM, (b) another tile's HBM, (c) the other socket's HBM, (d) the four HBM nodes of the socket page-interleaved, with and without THP; 56 cores interleaved over the four nodes against per-domain first touch | 14 cores and 56 cores reading the socket HBM node (hardware interleave); the closest equivalent of (b) does not exist and is not run |
+| Q5 | Two sockets | all 8 domains at once; each socket alone | both sockets at once; each socket alone |
+| Q6 | Latency | dependent-load latency to local, cross-tile and cross-socket HBM and DDR, idle and with 0, 4 or 13 streaming neighbours in the domain | local and remote HBM and DDR, with the same neighbour counts on the socket |
+| Q7 | Data pattern | random by default; constants and zeros in a few control cells | the same cells |
+| Q8 | Uncore box mapping | load one domain at a time; record the per-box HBM and DDR controller counts | not applicable (one domain per socket) |
+| Q9 | *(optional)* Hybrid placement | HBM+DDR splits of one domain's 14 cores | the same splits of 14 packed cores |
+
+Every Q3 point records useful GB/s (measured), package W (measured, RAPL), PCU power-clipping fraction (measured),
+uncore GHz (measured), core busy MHz (measured, turbostat), controller GB/s (measured, CAS) and controller GB/s per
+uncore GHz (derived), and pJ per useful byte (derived: package energy over useful bytes). Controller bytes never
+replace useful bytes in a ranking.
+
+## 3. Predictions (frozen before any two-mode data)
+
+Labels: **measured** values are from earlier campaigns of this repository; **derived** values come from the TinyLlama.c
+engine's decode speed, not from raw bandwidth; every predicted range is **estimated**. The effect threshold is the
+roughly 5% day-to-day level: a difference smaller than that is called "no difference".
+
+Priors used:
+- Quadrant, one socket (measured, November search and E7c, 350 W, 100% clipping): HBM read 571 GB/s at 56 cores, 555
+  at 52, 524 at 48, 503 at 42, 395 at 28, 225 at 14 (cpus 0–13). Triad 641 and Copy 657 (constants). Triad at
+  52/48/42/36/28 cores 638/618/597/525/452 GB/s with the uncore at 1.76/1.83/1.91/2.02/2.17 GHz, all still clipped at
+  350 W. DDR read 262 at 56 cores, 268 at 28. Two sockets 1,163.
+- Since December the node idles at 167–171 W per package (C1-only idle, no cpufreq driver), against 134–136 W in
+  October. Cores that do not stream still use power. A 14-core HBM read (cpus 0–13) already holds the package at 350 W,
+  with 8.7% clipping and the uncore at 2.44 GHz (measured, `docs/NODE14_NOCAP.md`).
+- SNC4 (derived, engine): local HBM 172–178 GB/s per domain alone, cross-tile 105–134, cross-socket 34–40, all 8 domains
+  133–141 per domain, DDR about 65 per domain.
+
+| Id | Prediction | Range (estimated) | Basis | Confidence |
+| --- | --- | --- | --- | --- |
+| P1a | One SNC4 domain, 14 cores, local HBM read is **at least** the Quadrant read with the same CPUs 0–13 | SNC4 215–265 GB/s against Quadrant 225 | shorter mesh paths lower the latency, and at a fixed number of outstanding lines the rate rises (Little's law); one HBM stack is not the limit at 14 cores | medium |
+| P1b | The engine-derived 172–178 GB/s per domain is below the raw read rate | raw read ≥ 1.15 × the derived value | decode does not stream at the read kernel's rate all the time | medium |
+| P1c | One SNC4 domain, local DDR read, 14 cores | 55–75 GB/s; Quadrant socket DDR 14 cores 212 | one DDR domain has 2 of 8 channels | medium |
+| P2a | Per-socket HBM read with 4 domains × 14 cores on local HBM ≈ Quadrant 56 cores (no difference at 5%) | SNC4 545–615 GB/s against Quadrant 571 | the same 350 W limit, so the same clipped uncore clock, binds both modes | medium |
+| P2b | Per-domain rate falls as domains are added (power-shared clock) | 4 domains at once: 0.55–0.75 × one domain alone | E7c: power clipping at ≥ 28 cores; the engine's 133–141 vs 172–178 | medium |
+| P3a | **Quadrant: no reduced core count beats the plateau.** No point with 16–48 streaming cores gives more GB/s than 56 cores by ≥ 5%, spread or packed | best of 16–48 ≤ 1.0 × the 56-core rate; 48–52 within 5% | E7c: fewer cores raise the uncore clock but lower concurrency more; still clipped at 28 cores | high |
+| P3b | **SNC4: no reduced k beats k = 14 on 4 domains** by ≥ 5% | k = 12 within 5% of k = 14; k ≤ 8 lower by > 15% | same reasoning per domain | medium |
+| P3c | While the package is clipped, the lowest pJ per byte coincides with the highest GB/s, because the package power is pinned near 350 W | minimum pJ/B at the GB/s maximum; HBM read at 56 cores, random data, 600–700 pJ per useful byte (socket package energy) | pJ/B = W / (GB/s) at constant W; December 56-core read 631 (constants) and 678 (random) pJ per controller byte | high |
+| P3d | The package sits at about 350 W at every tested core count, but clipping is partial at the low end: the operating point moves from "power-limited with the uncore near its 2.5 GHz maximum" (16 cores) to "power-limited with the uncore pulled down" (≥ 32 cores) | clipping ≤ 30% and uncore ≥ 2.3 GHz at 16 cores; clipping ≥ 90% from 32 cores | December 14-core HBM read: 350 W, 8.7% clipping, uncore 2.44 GHz; idle package 167–171 W | medium |
+| P3e | Controller GB/s per uncore GHz falls as cores are removed, in both modes | Quadrant 350–375 at 52–56 cores, ≤ 260 at 28–32 | E7c | high |
+| P3f | At equal streaming cores per socket and full clipping, SNC4's uncore clock is at least Quadrant's | SNC4 − Quadrant uncore clock 0 to +0.15 GHz | local traffic crosses less of the mesh, so less uncore power per byte | low |
+| P4a | Cross-tile HBM read, one domain's 14 cores | 0.60–0.85 × local | SLIT 14 vs 13; engine 105–134 vs 172–178 | medium |
+| P4b | Cross-socket HBM read, one domain's 14 cores | 0.15–0.35 × local | UPI; engine 34–40 | medium |
+| P4c | One domain reading the 4 HBM nodes of its socket page-interleaved | between cross-tile and local: 0.70–0.95 × local | three quarters of the pages are cross-tile | medium |
+| P4d | THP on vs off for page-interleaved reads | no difference (< 5%) | sequential streaming hides TLB misses | medium |
+| P4e | 56 cores per-domain first touch ≥ 56 cores OS interleave over the 4 HBM nodes | first touch 1.05–1.25 × interleave | 75% cross-tile traffic under interleave | medium |
+| P4f | SNC4 OS page interleave (56 cores) is **below** Quadrant's hardware interleave (56 cores) | 0.80–0.97 × Quadrant | page-granular interleave loses locality without the hardware's fine-grained spread | medium |
+| P5 | Two sockets = 2 × one socket within 5%, in both modes | SNC4 8 domains 1,080–1,230 GB/s; Quadrant 1,100–1,200 | measured: Quadrant 1,163 vs 2 × 571 | high |
+| P6a | Idle dependent-load latency, SNC4 local HBM below Quadrant local HBM | SNC4 5–20 ns lower | shorter mesh path | medium |
+| P6b | Latency order local < cross-tile < cross-socket, HBM and DDR | cross-tile +5–25 ns over local; cross-socket +60–120 ns | SLIT | high |
+| P6c | 13 streaming neighbours raise local HBM latency by 1.3–2.0 × idle in both modes | | Quadrant measured 139 → 209 ns at 56 loaded cores | low |
+| P7 | Random data delivers less than constants, in both modes | 3–12% lower | E6: the pattern changes power and therefore the uncore clock | medium |
+| P8 | Each SNC4 domain's HBM traffic lands on its own group of 8 of the socket's 32 HBM boxes, and its DDR traffic on 2 of the 8 IMCs | ≥ 90% of the domain's controller bytes in its group | one HBM stack and two DDR channels per domain | medium |
+
+**The main question, in one sentence.** The prediction is **no**: under the locked 350 W limit, no reduced number of
+streaming cores, per domain or per socket, in either mode, beats the full-core plateau by more than the 5% threshold
+in GB/s or in pJ per byte. The useful answer is where the plateau starts (predicted 48–52 cores per socket, k = 12
+per domain): the cores above that can do other work without costing bandwidth.
+
+## 4. Blocks, in order, with stop conditions
+
+Filled in with the campaign (see the dry run in section 4.1 when present). Lucian approves blocks one at a time.
+
+## 5. Evaluation
+
+After the data.
