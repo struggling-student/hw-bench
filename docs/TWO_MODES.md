@@ -28,7 +28,7 @@ the identical part and firmware numbering, recorded with every Quadrant record.
 
 | Id | Question | SNC4 launches | Quadrant counterpart |
 | --- | --- | --- | --- |
-| Q1 | Per-domain and per-socket ceiling | read, Triad and Copy from local HBM and local DDR, 1–14 cores on one domain, and 56 cores (4 × 14) on the socket | the same core counts on one socket (packed), and 56 cores |
+| Q1 | Per-domain and per-socket ceiling | read, Triad and Copy from local HBM and local DDR, 1, 2, 4, 7, 10 and 14 cores on one domain (HBM read and Triad also get 6, 8 and 12 from Q3), and 56 cores (4 × 14) on the socket | the same core counts on one socket (packed), and 56 cores |
 | Q2 | Domains in a socket | 1, 2, 3 or 4 domains streaming at once, 14 cores each, each from its own HBM node | the same CPU sets reading the socket HBM node |
 | Q3 | **Power operating point** | k = 4, 6, 8, 10, 12, 14 streaming cores per domain on 1–4 domains | the matching totals 16, 24, 32, 40, 48, 56 on one socket, spread and packed |
 | Q4 | Locality | one domain's 14 cores reading (a) local HBM, (b) another tile's HBM, (c) the other socket's HBM, (d) the four HBM nodes of the socket page-interleaved, with and without THP; 56 cores interleaved over the four nodes against per-domain first touch | 14 cores and 56 cores reading the socket HBM node (hardware interleave); the closest equivalent of (b) does not exist and is not run |
@@ -101,18 +101,21 @@ both modes. Every launch is listed with its CPUs, nodes, policy, pattern and est
 
 | # | Block | Questions | Launches SNC4 / Quadrant | Estimate, min (SNC4 / Quadrant) | Gate to the next block |
 | --- | --- | --- | --- | --- | --- |
-| 0 | `smoke` | mode check, tools, one launch per mechanism (4- and 1-domain read, idle chase, cross-tile, interleave residency, per-box counters) | 6 / 5 | 5.2 / 4.8 | every launch accepted on both nodes; the measured launch times are within 25% of the estimate, otherwise `q1` is split |
-| 1 | `q3a` | Q3 read: the power operating point | 87 / 87 | 34.0 / 34.0 | no stop |
-| 2 | `q3b` | Q3 Triad, packed layouts, DDR controls | 96 / 96 | 37.2 / 37.2 | no stop |
-| 3 | `q1` | Q1 ceilings: read, Triad and Copy on HBM and DDR | 126 / 126 | 48.2 / 48.2 | no stop |
-| 4 | `q2q5` | Q2 domains in a socket, Q5 two sockets | 24 / 24 | 11.5 / 11.5 | no stop |
-| 5 | `q4` | Q4 locality, interleave and THP | 24 / 21 | 11.5 / 10.4 | no stop |
-| 6 | `q6` | Q6 latency, idle and loaded | 54 / 36 | 24.8 / 17.5 | no stop |
-| 7 | `q7q8` | Q7 data-pattern controls, Q8 uncore box mapping | 42 / 42 | 18.3 / 18.3 | no stop |
-| 8 | `q9` | *(optional)* hybrid HBM+DDR splits | 9 / 9 | 6.2 / 6.2 | — |
+| 0 | `smoke` | mode check, tools, one launch per mechanism (anchor, 1-domain read, idle chase, cross-tile, interleave residency, per-box counters) | 6 / 5 | 5.2 / 4.8 | every launch accepted on both nodes; the measured launch times are within 25% of the estimate |
+| 1 | `q3a` | Q3 read: the power operating point | 90 / 90 | 35.0 / 35.0 | no stop |
+| 2 | `q3b` | Q3 Triad, packed layouts, DDR controls | 99 / 99 | 38.2 / 38.2 | no stop |
+| 3 | `q1` | Q1 ceilings: read, Triad and Copy on HBM and DDR | 102 / 102 | 39.7 / 39.7 | no stop |
+| 4 | `q2q5` | Q2 domains in a socket, Q5 two sockets | 15 / 15 | 8.3 / 8.3 | no stop |
+| 5 | `q4` | Q4 locality, interleave and THP | 21 / 18 | 10.4 / 9.4 | no stop |
+| 6 | `q6` | Q6 latency, idle and loaded | 57 / 39 | 25.8 / 18.6 | no stop |
+| 7 | `q7q8` | Q7 data-pattern controls, Q8 uncore box mapping | 45 / 45 | 19.4 / 19.4 | no stop |
+| 8 | `q9` | *(optional)* hybrid HBM+DDR splits | 12 / 12 | 7.3 / 7.3 | — |
 
-Blocks 0–7 total about 191 min on SNC4 and 182 min on Quadrant, excluding queue time and the idle wait of up to 10 min
-per job. SNC4 jobs wait for the TinyLlama.c gate job (`--dependency=afterany`), or start after it has left the queue.
+Blocks 0–7 total about 182 min on SNC4 and 173 min on Quadrant, excluding queue time and the idle wait of up to 10 min
+per job. A configuration that repeats one already run in an earlier block is not launched again: it refers to that
+launch (`same_as`). The one deliberate repeat is the **drift anchor**, the 56-core HBM read on socket 0, which opens every
+block, so drift between blocks and days is measured against the 5% threshold (notebook 08, section 9b).
+SNC4 jobs wait for the TinyLlama.c gate job (`--dependency=afterany`), or start after it has left the queue.
 
 **Stop conditions, in every block.** The block stops, records why (`STOPPED`, `ABORT_THERMAL` or `FAILED`, with the node
 state at the end), and the next block is not submitted until Lucian has read the reason:
