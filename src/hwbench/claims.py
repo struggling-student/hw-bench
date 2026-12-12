@@ -66,12 +66,29 @@ def _at(bw: pd.DataFrame, config: str, kernel: str, ws: float) -> float:
     return float(part.gbs.iloc[0]) if len(part) else math.nan
 
 
+def _flat_quadrant_system(root: Path) -> tuple[dict, dict]:
+    """Platform and topology records of the first Flat campaign recorded under Quadrant clustering.
+
+    The HMAT claims read one node per tier on socket 0, which holds only under Quadrant; an SNC4 record
+    (``numa_mode`` "snc4", four nodes per tier and socket) is skipped.  Records written before
+    ``numa_mode`` existed are Quadrant when each socket has one DDR and one HBM node.
+    """
+
+    for path in sorted((root / "data/raw/flat").glob("*/system/platform.json")):
+        topo = json.loads(path.with_name("topology.json").read_text())
+        mode = topo.get("numa_mode")
+        legacy_quadrant = mode is None and all(
+            len(s["ddr_nodes"]) == 1 and len(s["hbm_nodes"]) == 1 for s in topo["sockets"]
+        )
+        if mode == "quadrant" or legacy_quadrant:
+            return json.loads(path.read_text()), topo
+    raise FileNotFoundError(f"no Flat Quadrant platform.json under {root / 'data/raw/flat'}")
+
+
 def hmat_latency_ns(root: Path = ROOT) -> dict[str, float]:
     """Firmware-advertised (ACPI HMAT) read latency per tier for socket 0, ns."""
 
-    flat = sorted((root / "data/raw/flat").glob("*/system/platform.json"))
-    plat = json.loads(flat[0].read_text())
-    topo = json.loads(flat[0].with_name("topology.json").read_text())
+    plat, topo = _flat_quadrant_system(root)
     return {
         node["memory_tier"]: float(plat["hmat_access"][str(node["node"])]["read_latency"])
         for node in topo["numa_nodes"]
@@ -82,9 +99,7 @@ def hmat_latency_ns(root: Path = ROOT) -> dict[str, float]:
 def hmat_gbs(root: Path = ROOT) -> dict[str, float]:
     """Firmware-advertised (ACPI HMAT) read bandwidth per socket, GB/s, by tier."""
 
-    flat = sorted((root / "data/raw/flat").glob("*/system/platform.json"))
-    plat = json.loads(flat[0].read_text())
-    topo = json.loads(flat[0].with_name("topology.json").read_text())
+    plat, topo = _flat_quadrant_system(root)
     out: dict[str, float] = {}
     for node in topo["numa_nodes"]:
         if node["socket"] == 0 and str(node["node"]) in plat["hmat_access"]:
