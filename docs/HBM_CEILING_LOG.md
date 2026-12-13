@@ -102,6 +102,6 @@ campaign ids are the directory names under `data/raw/nocap/`.
   1.60 GHz, 363 W, 100% clipped, 3 launches (755.97–761.81). In addition the SNC4 campaign still has jobs queued or
   running on node 13, so the brief's second condition is not met either. The value is used in the gap
   decomposition with the node caveat (node 13 has a different OS power state: cpufreq driver, EPB 6).
-- 19:25 `cores` (job 6101251, `flat-nocap_cores-20261213T191130Z`) COMPLETED 19:11–19:25, 27/27 accepted; fetched,
+- 19:20 `cores` (job 6101251, `flat-nocap_cores-20261213T191130Z`) COMPLETED 19:11–19:20, 27/27 accepted; fetched,
   scrubbed, committed. `cores` and `conc` evaluated together (HBM_CEILING.md §2.7): no core count, placement or
   concurrency option moves the ceiling; the 56-core read is both the fastest and the cheapest per byte.
