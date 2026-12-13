@@ -1,0 +1,315 @@
+
+### kernel
+Linux cresco8-hbm13.portici.enea.it 5.14.0-427.13.1.el9_4.x86_64 #1 SMP PREEMPT_DYNAMIC Wed Apr 10 10:29:16 EDT 2024 x86_64 x86_64 x86_64 GNU/Linux
+/proc/sys/kernel/numa_balancing: 0
+/proc/sys/vm/zone_reclaim_mode: 1
+/proc/sys/kernel/perf_event_paranoid: 2
+
+### thp
+/sys/kernel/mm/transparent_hugepage/enabled: [always] madvise never
+/sys/kernel/mm/transparent_hugepage/defrag: always defer defer+madvise [madvise] never
+/sys/kernel/mm/transparent_hugepage/hpage_pmd_size: 2097152
+/sys/kernel/mm/transparent_hugepage/khugepaged/defrag: 1
+/sys/kernel/mm/transparent_hugepage/khugepaged/max_ptes_none: 511
+
+### nodes
+/sys/devices/system/node/online: 0-15
+/sys/devices/system/node/possible: 0-15
+/sys/devices/system/node/has_cpu: 0-7
+node0: cpus 0-13 distance 10 12 12 12 21 21 21 21 13 14 14 14 23 23 23 23
+Node 0 MemTotal:       131246716 kB
+Node 0 MemFree:        130423980 kB
+Node 0 AnonHugePages:      4096 kB
+Node 0 HugePages_Total:     0
+Node 0 HugePages_Free:      0
+  access0 initiators: node0 
+/sys/devices/system/node/node0/access0/initiators/read_bandwidth: 262100
+/sys/devices/system/node/node0/access0/initiators/write_bandwidth: 176100
+/sys/devices/system/node/node0/access0/initiators/read_latency: 91
+/sys/devices/system/node/node0/access0/initiators/write_latency: 91
+  access1 initiators: node0 
+/sys/devices/system/node/node0/access1/initiators/read_bandwidth: 262100
+/sys/devices/system/node/node0/access1/initiators/write_bandwidth: 176100
+/sys/devices/system/node/node0/access1/initiators/read_latency: 91
+/sys/devices/system/node/node0/access1/initiators/write_latency: 91
+node1: cpus 14-27 distance 12 10 12 12 21 21 21 21 14 13 14 14 23 23 23 23
+Node 1 MemTotal:       132116776 kB
+Node 1 MemFree:        130917276 kB
+Node 1 AnonHugePages:      2048 kB
+Node 1 HugePages_Total:     0
+Node 1 HugePages_Free:      0
+  access0 initiators: node1 
+/sys/devices/system/node/node1/access0/initiators/read_bandwidth: 262100
+/sys/devices/system/node/node1/access0/initiators/write_bandwidth: 176100
+/sys/devices/system/node/node1/access0/initiators/read_latency: 91
+/sys/devices/system/node/node1/access0/initiators/write_latency: 91
+  access1 initiators: node1 
+/sys/devices/system/node/node1/access1/initiators/read_bandwidth: 262100
+/sys/devices/system/node/node1/access1/initiators/write_bandwidth: 176100
+/sys/devices/system/node/node1/access1/initiators/read_latency: 91
+/sys/devices/system/node/node1/access1/initiators/write_latency: 91
+node10: cpus  distance 14 14 13 14 23 23 23 23 14 14 10 14 23 23 23 23
+Node 10 MemTotal:       16777216 kB
+Node 10 MemFree:        16740280 kB
+Node 10 AnonHugePages:         0 kB
+Node 10 HugePages_Total:     0
+Node 10 HugePages_Free:      0
+  access0 initiators: node2 
+/sys/devices/system/node/node10/access0/initiators/read_bandwidth: 869100
+/sys/devices/system/node/node10/access0/initiators/write_bandwidth: 618200
+/sys/devices/system/node/node10/access0/initiators/read_latency: 127
+/sys/devices/system/node/node10/access0/initiators/write_latency: 127
+  access1 initiators: node2 
+/sys/devices/system/node/node10/access1/initiators/read_bandwidth: 869100
+/sys/devices/system/node/node10/access1/initiators/write_bandwidth: 618200
+/sys/devices/system/node/node10/access1/initiators/read_latency: 127
+/sys/devices/system/node/node10/access1/initiators/write_latency: 127
+node11: cpus  distance 14 14 14 13 23 23 23 23 14 14 14 10 23 23 23 23
+Node 11 MemTotal:       16777216 kB
+Node 11 MemFree:        16744444 kB
+Node 11 AnonHugePages:         0 kB
+Node 11 HugePages_Total:     0
+Node 11 HugePages_Free:      0
+  access0 initiators: node3 
+/sys/devices/system/node/node11/access0/initiators/read_bandwidth: 869100
+/sys/devices/system/node/node11/access0/initiators/write_bandwidth: 618200
+/sys/devices/system/node/node11/access0/initiators/read_latency: 127
+/sys/devices/system/node/node11/access0/initiators/write_latency: 127
+  access1 initiators: node3 
+/sys/devices/system/node/node11/access1/initiators/read_bandwidth: 869100
+/sys/devices/system/node/node11/access1/initiators/write_bandwidth: 618200
+/sys/devices/system/node/node11/access1/initiators/read_latency: 127
+/sys/devices/system/node/node11/access1/initiators/write_latency: 127
+node12: cpus  distance 23 23 23 23 13 14 14 14 23 23 23 23 10 14 14 14
+Node 12 MemTotal:       16777216 kB
+Node 12 MemFree:        16714436 kB
+Node 12 AnonHugePages:         0 kB
+Node 12 HugePages_Total:     0
+Node 12 HugePages_Free:      0
+  access0 initiators: node4 
+/sys/devices/system/node/node12/access0/initiators/read_bandwidth: 869100
+/sys/devices/system/node/node12/access0/initiators/write_bandwidth: 618200
+/sys/devices/system/node/node12/access0/initiators/read_latency: 127
+/sys/devices/system/node/node12/access0/initiators/write_latency: 127
+  access1 initiators: node4 
+/sys/devices/system/node/node12/access1/initiators/read_bandwidth: 869100
+/sys/devices/system/node/node12/access1/initiators/write_bandwidth: 618200
+/sys/devices/system/node/node12/access1/initiators/read_latency: 127
+/sys/devices/system/node/node12/access1/initiators/write_latency: 127
+node13: cpus  distance 23 23 23 23 14 13 14 14 23 23 23 23 14 10 14 14
+Node 13 MemTotal:       16777216 kB
+Node 13 MemFree:        16720752 kB
+Node 13 AnonHugePages:         0 kB
+Node 13 HugePages_Total:     0
+Node 13 HugePages_Free:      0
+  access0 initiators: node5 
+/sys/devices/system/node/node13/access0/initiators/read_bandwidth: 869100
+/sys/devices/system/node/node13/access0/initiators/write_bandwidth: 618200
+/sys/devices/system/node/node13/access0/initiators/read_latency: 127
+/sys/devices/system/node/node13/access0/initiators/write_latency: 127
+  access1 initiators: node5 
+/sys/devices/system/node/node13/access1/initiators/read_bandwidth: 869100
+/sys/devices/system/node/node13/access1/initiators/write_bandwidth: 618200
+/sys/devices/system/node/node13/access1/initiators/read_latency: 127
+/sys/devices/system/node/node13/access1/initiators/write_latency: 127
+node14: cpus  distance 23 23 23 23 14 14 13 14 23 23 23 23 14 14 10 14
+Node 14 MemTotal:       16777216 kB
+Node 14 MemFree:        16721260 kB
+Node 14 AnonHugePages:         0 kB
+Node 14 HugePages_Total:     0
+Node 14 HugePages_Free:      0
+  access0 initiators: node6 
+/sys/devices/system/node/node14/access0/initiators/read_bandwidth: 869100
+/sys/devices/system/node/node14/access0/initiators/write_bandwidth: 618200
+/sys/devices/system/node/node14/access0/initiators/read_latency: 127
+/sys/devices/system/node/node14/access0/initiators/write_latency: 127
+  access1 initiators: node6 
+/sys/devices/system/node/node14/access1/initiators/read_bandwidth: 869100
+/sys/devices/system/node/node14/access1/initiators/write_bandwidth: 618200
+/sys/devices/system/node/node14/access1/initiators/read_latency: 127
+/sys/devices/system/node/node14/access1/initiators/write_latency: 127
+node15: cpus  distance 23 23 23 23 14 14 14 13 23 23 23 23 14 14 14 10
+Node 15 MemTotal:       16777216 kB
+Node 15 MemFree:        16718940 kB
+Node 15 AnonHugePages:         0 kB
+Node 15 HugePages_Total:     0
+Node 15 HugePages_Free:      0
+  access0 initiators: node7 
+/sys/devices/system/node/node15/access0/initiators/read_bandwidth: 869100
+/sys/devices/system/node/node15/access0/initiators/write_bandwidth: 618200
+/sys/devices/system/node/node15/access0/initiators/read_latency: 127
+/sys/devices/system/node/node15/access0/initiators/write_latency: 127
+  access1 initiators: node7 
+/sys/devices/system/node/node15/access1/initiators/read_bandwidth: 869100
+/sys/devices/system/node/node15/access1/initiators/write_bandwidth: 618200
+/sys/devices/system/node/node15/access1/initiators/read_latency: 127
+/sys/devices/system/node/node15/access1/initiators/write_latency: 127
+node2: cpus 28-41 distance 12 12 10 12 21 21 21 21 14 14 13 14 23 23 23 23
+Node 2 MemTotal:       132074048 kB
+Node 2 MemFree:        131405440 kB
+Node 2 AnonHugePages:      4096 kB
+Node 2 HugePages_Total:     0
+Node 2 HugePages_Free:      0
+  access0 initiators: node2 
+/sys/devices/system/node/node2/access0/initiators/read_bandwidth: 262100
+/sys/devices/system/node/node2/access0/initiators/write_bandwidth: 176100
+/sys/devices/system/node/node2/access0/initiators/read_latency: 91
+/sys/devices/system/node/node2/access0/initiators/write_latency: 91
+  access1 initiators: node2 
+/sys/devices/system/node/node2/access1/initiators/read_bandwidth: 262100
+/sys/devices/system/node/node2/access1/initiators/write_bandwidth: 176100
+/sys/devices/system/node/node2/access1/initiators/read_latency: 91
+/sys/devices/system/node/node2/access1/initiators/write_latency: 91
+node3: cpus 42-55 distance 12 12 12 10 21 21 21 21 14 14 14 13 23 23 23 23
+Node 3 MemTotal:       132116776 kB
+Node 3 MemFree:        131479692 kB
+Node 3 AnonHugePages:      4096 kB
+Node 3 HugePages_Total:     0
+Node 3 HugePages_Free:      0
+  access0 initiators: node3 
+/sys/devices/system/node/node3/access0/initiators/read_bandwidth: 262100
+/sys/devices/system/node/node3/access0/initiators/write_bandwidth: 176100
+/sys/devices/system/node/node3/access0/initiators/read_latency: 91
+/sys/devices/system/node/node3/access0/initiators/write_latency: 91
+  access1 initiators: node3 
+/sys/devices/system/node/node3/access1/initiators/read_bandwidth: 262100
+/sys/devices/system/node/node3/access1/initiators/write_bandwidth: 176100
+/sys/devices/system/node/node3/access1/initiators/read_latency: 91
+/sys/devices/system/node/node3/access1/initiators/write_latency: 91
+node4: cpus 56-69 distance 21 21 21 21 10 12 12 12 23 23 23 23 13 14 14 14
+Node 4 MemTotal:       132116776 kB
+Node 4 MemFree:        125544988 kB
+Node 4 AnonHugePages:      2048 kB
+Node 4 HugePages_Total:     0
+Node 4 HugePages_Free:      0
+  access0 initiators: node4 
+/sys/devices/system/node/node4/access0/initiators/read_bandwidth: 262100
+/sys/devices/system/node/node4/access0/initiators/write_bandwidth: 176100
+/sys/devices/system/node/node4/access0/initiators/read_latency: 91
+/sys/devices/system/node/node4/access0/initiators/write_latency: 91
+  access1 initiators: node4 
+/sys/devices/system/node/node4/access1/initiators/read_bandwidth: 262100
+/sys/devices/system/node/node4/access1/initiators/write_bandwidth: 176100
+/sys/devices/system/node/node4/access1/initiators/read_latency: 91
+/sys/devices/system/node/node4/access1/initiators/write_latency: 91
+node5: cpus 70-83 distance 21 21 21 21 12 10 12 12 23 23 23 23 14 13 14 14
+Node 5 MemTotal:       132116776 kB
+Node 5 MemFree:        131433332 kB
+Node 5 AnonHugePages:         0 kB
+Node 5 HugePages_Total:     0
+Node 5 HugePages_Free:      0
+  access0 initiators: node5 
+/sys/devices/system/node/node5/access0/initiators/read_bandwidth: 262100
+/sys/devices/system/node/node5/access0/initiators/write_bandwidth: 176100
+/sys/devices/system/node/node5/access0/initiators/read_latency: 91
+/sys/devices/system/node/node5/access0/initiators/write_latency: 91
+  access1 initiators: node5 
+/sys/devices/system/node/node5/access1/initiators/read_bandwidth: 262100
+/sys/devices/system/node/node5/access1/initiators/write_bandwidth: 176100
+/sys/devices/system/node/node5/access1/initiators/read_latency: 91
+/sys/devices/system/node/node5/access1/initiators/write_latency: 91
+node6: cpus 84-97 distance 21 21 21 21 12 12 10 12 23 23 23 23 14 14 13 14
+Node 6 MemTotal:       132116776 kB
+Node 6 MemFree:        130971608 kB
+Node 6 AnonHugePages:      4096 kB
+Node 6 HugePages_Total:     0
+Node 6 HugePages_Free:      0
+  access0 initiators: node6 
+/sys/devices/system/node/node6/access0/initiators/read_bandwidth: 262100
+/sys/devices/system/node/node6/access0/initiators/write_bandwidth: 176100
+/sys/devices/system/node/node6/access0/initiators/read_latency: 91
+/sys/devices/system/node/node6/access0/initiators/write_latency: 91
+  access1 initiators: node6 
+/sys/devices/system/node/node6/access1/initiators/read_bandwidth: 262100
+/sys/devices/system/node/node6/access1/initiators/write_bandwidth: 176100
+/sys/devices/system/node/node6/access1/initiators/read_latency: 91
+/sys/devices/system/node/node6/access1/initiators/write_latency: 91
+node7: cpus 98-111 distance 21 21 21 21 12 12 12 10 23 23 23 23 14 14 14 13
+Node 7 MemTotal:       132109616 kB
+Node 7 MemFree:        131340556 kB
+Node 7 AnonHugePages:      2048 kB
+Node 7 HugePages_Total:     0
+Node 7 HugePages_Free:      0
+  access0 initiators: node7 
+/sys/devices/system/node/node7/access0/initiators/read_bandwidth: 262100
+/sys/devices/system/node/node7/access0/initiators/write_bandwidth: 176100
+/sys/devices/system/node/node7/access0/initiators/read_latency: 91
+/sys/devices/system/node/node7/access0/initiators/write_latency: 91
+  access1 initiators: node7 
+/sys/devices/system/node/node7/access1/initiators/read_bandwidth: 262100
+/sys/devices/system/node/node7/access1/initiators/write_bandwidth: 176100
+/sys/devices/system/node/node7/access1/initiators/read_latency: 91
+/sys/devices/system/node/node7/access1/initiators/write_latency: 91
+node8: cpus  distance 13 14 14 14 23 23 23 23 10 14 14 14 23 23 23 23
+Node 8 MemTotal:       16777216 kB
+Node 8 MemFree:        16734148 kB
+Node 8 AnonHugePages:         0 kB
+Node 8 HugePages_Total:     0
+Node 8 HugePages_Free:      0
+  access0 initiators: node0 
+/sys/devices/system/node/node8/access0/initiators/read_bandwidth: 869100
+/sys/devices/system/node/node8/access0/initiators/write_bandwidth: 618200
+/sys/devices/system/node/node8/access0/initiators/read_latency: 127
+/sys/devices/system/node/node8/access0/initiators/write_latency: 127
+  access1 initiators: node0 
+/sys/devices/system/node/node8/access1/initiators/read_bandwidth: 869100
+/sys/devices/system/node/node8/access1/initiators/write_bandwidth: 618200
+/sys/devices/system/node/node8/access1/initiators/read_latency: 127
+/sys/devices/system/node/node8/access1/initiators/write_latency: 127
+node9: cpus  distance 14 13 14 14 23 23 23 23 14 10 14 14 23 23 23 23
+Node 9 MemTotal:       16777216 kB
+Node 9 MemFree:        16746436 kB
+Node 9 AnonHugePages:         0 kB
+Node 9 HugePages_Total:     0
+Node 9 HugePages_Free:      0
+  access0 initiators: node1 
+/sys/devices/system/node/node9/access0/initiators/read_bandwidth: 869100
+/sys/devices/system/node/node9/access0/initiators/write_bandwidth: 618200
+/sys/devices/system/node/node9/access0/initiators/read_latency: 127
+/sys/devices/system/node/node9/access0/initiators/write_latency: 127
+  access1 initiators: node1 
+/sys/devices/system/node/node9/access1/initiators/read_bandwidth: 869100
+/sys/devices/system/node/node9/access1/initiators/write_bandwidth: 618200
+/sys/devices/system/node/node9/access1/initiators/read_latency: 127
+/sys/devices/system/node/node9/access1/initiators/write_latency: 127
+
+### uncore_frequency
+/sys/devices/system/cpu/intel_uncore_frequency/package_00_die_00/min_freq_khz: 800000
+/sys/devices/system/cpu/intel_uncore_frequency/package_00_die_00/max_freq_khz: 2500000
+/sys/devices/system/cpu/intel_uncore_frequency/package_00_die_00/initial_min_freq_khz: 800000
+/sys/devices/system/cpu/intel_uncore_frequency/package_00_die_00/initial_max_freq_khz: 2500000
+/sys/devices/system/cpu/intel_uncore_frequency/package_01_die_00/min_freq_khz: 800000
+/sys/devices/system/cpu/intel_uncore_frequency/package_01_die_00/max_freq_khz: 2500000
+/sys/devices/system/cpu/intel_uncore_frequency/package_01_die_00/initial_min_freq_khz: 800000
+/sys/devices/system/cpu/intel_uncore_frequency/package_01_die_00/initial_max_freq_khz: 2500000
+
+### pmus
+breakpoint cpu cstate_core cstate_pkg dsa0 dsa1 dsa2 dsa3 dsa4 dsa5 dsa6 dsa7 intel_bts intel_pt kprobe msr power software tracepoint uncore_cha_0 uncore_cha_1 uncore_cha_10 uncore_cha_11 uncore_cha_12 uncore_cha_13 uncore_cha_14 uncore_cha_15 uncore_cha_16 uncore_cha_17 uncore_cha_18 uncore_cha_19 uncore_cha_2 uncore_cha_20 uncore_cha_21 uncore_cha_22 uncore_cha_23 uncore_cha_24 uncore_cha_25 uncore_cha_26 uncore_cha_27 uncore_cha_28 uncore_cha_29 uncore_cha_3 uncore_cha_30 uncore_cha_31 uncore_cha_32 uncore_cha_33 uncore_cha_34 uncore_cha_35 uncore_cha_36 uncore_cha_37 uncore_cha_38 uncore_cha_39 uncore_cha_4 uncore_cha_40 uncore_cha_41 uncore_cha_42 uncore_cha_43 uncore_cha_44 uncore_cha_45 uncore_cha_46 uncore_cha_47 uncore_cha_48 uncore_cha_49 uncore_cha_5 uncore_cha_50 uncore_cha_51 uncore_cha_52 uncore_cha_53 uncore_cha_54 uncore_cha_55 uncore_cha_56 uncore_cha_57 uncore_cha_58 uncore_cha_59 uncore_cha_6 uncore_cha_7 uncore_cha_8 uncore_cha_9 uncore_iio_0 uncore_iio_1 uncore_iio_11 uncore_iio_2 uncore_iio_3 uncore_iio_5 uncore_iio_6 uncore_iio_7 uncore_iio_8 uncore_iio_9 uncore_iio_free_running_0 uncore_iio_free_running_1 uncore_iio_free_running_10 uncore_iio_free_running_11 uncore_iio_free_running_2 uncore_iio_free_running_3 uncore_iio_free_running_4 uncore_iio_free_running_5 uncore_iio_free_running_6 uncore_iio_free_running_7 uncore_iio_free_running_8 uncore_iio_free_running_9 uncore_imc_0 uncore_imc_1 uncore_imc_2 uncore_imc_3 uncore_imc_4 uncore_imc_5 uncore_imc_6 uncore_imc_7 uncore_imc_free_running_0 uncore_imc_free_running_1 uncore_imc_free_running_2 uncore_imc_free_running_3 uncore_irp_0 uncore_irp_1 uncore_irp_11 uncore_irp_2 uncore_irp_3 uncore_irp_5 uncore_irp_6 uncore_irp_7 uncore_irp_8 uncore_irp_9 uncore_m2m_0 uncore_m2m_1 uncore_m2m_14 uncore_m2m_15 uncore_m2m_16 uncore_m2m_17 uncore_m2m_2 uncore_m2m_3 uncore_m2pcie_0 uncore_m2pcie_1 uncore_m2pcie_11 uncore_m2pcie_2 uncore_m2pcie_3 uncore_m2pcie_5 uncore_m2pcie_6 uncore_m2pcie_7 uncore_m2pcie_8 uncore_m2pcie_9 uncore_m3upi_0 uncore_m3upi_1 uncore_m3upi_2 uncore_m3upi_3 uncore_mdf_0 uncore_mdf_1 uncore_mdf_10 uncore_mdf_11 uncore_mdf_12 uncore_mdf_13 uncore_mdf_14 uncore_mdf_15 uncore_mdf_16 uncore_mdf_17 uncore_mdf_18 uncore_mdf_19 uncore_mdf_2 uncore_mdf_20 uncore_mdf_21 uncore_mdf_22 uncore_mdf_23 uncore_mdf_24 uncore_mdf_25 uncore_mdf_26 uncore_mdf_27 uncore_mdf_28 uncore_mdf_29 uncore_mdf_3 uncore_mdf_30 uncore_mdf_31 uncore_mdf_32 uncore_mdf_33 uncore_mdf_34 uncore_mdf_35 uncore_mdf_36 uncore_mdf_37 uncore_mdf_38 uncore_mdf_39 uncore_mdf_4 uncore_mdf_5 uncore_mdf_6 uncore_mdf_7 uncore_mdf_8 uncore_mdf_9 uncore_pcu uncore_type_14_0 uncore_type_14_1 uncore_type_14_10 uncore_type_14_11 uncore_type_14_12 uncore_type_14_13 uncore_type_14_14 uncore_type_14_15 uncore_type_14_16 uncore_type_14_17 uncore_type_14_18 uncore_type_14_19 uncore_type_14_2 uncore_type_14_20 uncore_type_14_21 uncore_type_14_22 uncore_type_14_23 uncore_type_14_24 uncore_type_14_25 uncore_type_14_26 uncore_type_14_27 uncore_type_14_28 uncore_type_14_29 uncore_type_14_3 uncore_type_14_30 uncore_type_14_31 uncore_type_14_4 uncore_type_14_5 uncore_type_14_6 uncore_type_14_7 uncore_type_14_8 uncore_type_14_9 uncore_upi_0 uncore_upi_1 uncore_upi_2 uncore_upi_3 uprobe 
+/sys/bus/event_source/devices/uncore_type_14_0/cpumask: 0,56
+/sys/bus/event_source/devices/uncore_imc_0/cpumask: 0,56
+
+### tools
+/usr/bin/perf: /usr/bin/perf
+/usr/bin/turbostat: /usr/bin/turbostat
+/usr/bin/ipmitool: /usr/bin/ipmitool
+numactl: /usr/bin/numactl
+gcc: /usr/bin/gcc
+g++: /usr/bin/g++
+objdump: /usr/bin/objdump
+python3: /usr/bin/python3
+sudo -n allows: /usr/bin/perf stat
+sudo -n allows: /usr/bin/turbostat
+sudo -n allows: /usr/bin/ipmitool sensor
+
+### power_limits
+cpu0: MSR_PLATFORM_INFO: 0x5082cf4811300
+cpu0: MSR_PKG_POWER_LIMIT: 0x80878d2000158af0 (locked)
+cpu0: PKG Limit #1: ENabled (350.000 Watts, 1.000000 sec, clamp ENabled)
+cpu0: PKG Limit #2: ENabled (420.000 Watts, 0.011719* sec, clamp ENabled)
+cpu0: PKG Limit #4: 550.000000 Watts (locked)
+cpu56: MSR_PKG_POWER_LIMIT: 0x80878d2000158af0 (locked)
+cpu56: PKG Limit #1: ENabled (350.000 Watts, 1.000000 sec, clamp ENabled)
+cpu56: PKG Limit #2: ENabled (420.000 Watts, 0.011719* sec, clamp ENabled)
+cpu56: PKG Limit #4: 550.000000 Watts (locked)
+cpu0: MSR_IA32_TEMPERATURE_TARGET: 0x80520800 (82 C)
+cpu56: MSR_IA32_TEMPERATURE_TARGET: 0x80520800 (82 C)
