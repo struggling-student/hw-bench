@@ -167,6 +167,10 @@ def test_comparison_splits_a_difference_when_both_sides_have_counters():
     assert read_rows.loc["uncore clock factor", "attribution"] == tm.VERDICT_CONFOUNDED
     assert read_rows.loc["controller GB/s per uncore GHz factor", "attribution"] == tm.ATTRIBUTED
     assert rows[rows.name.eq("q3_read_hbm_k04_d1_spread_random")].factor.tolist() == ["useful GB/s per core"]
+    p3f = read_rows.loc[tm.P3F_ROW]
+    assert p3f.value == pytest.approx(1.738 - 1.61) and p3f.attribution.startswith(tm.VERDICT_CONFOUNDED)
+    assert tm.P3F_ROW not in rows[rows.name.eq("q3_triad_hbm_k14_d4_spread_random")].factor.tolist()
+    assert decomposition.uncore_diff_ghz.iloc[0] == pytest.approx(1.738 - 1.61)
     pytest.importorskip("plotly")
     fig = tm.decomposition_figure(decomposition, PALETTE)
     assert len(fig.data) == 4 and fig.layout.barmode == "relative"

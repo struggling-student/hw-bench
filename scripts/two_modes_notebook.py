@@ -355,8 +355,9 @@ Every SNC4 case with its Quadrant reference value, the ratio (derived), the matc
         code("""comparison = tables['comparison']
 if ready(comparison, 'the comparison'):
     table(comparison[['name', 'question', 'metric', 'snc4_value', 'snc4_low', 'snc4_high', 'launches', 'quadrant_value',
-                      'quadrant_min', 'quadrant_max', 'ratio', 'match_quality', 'quadrant_campaign', 'quadrant_date',
-                      'launch_method', 'confound_bound', 'verdict', 'confounds', 'same_as']])
+                      'quadrant_min', 'quadrant_max', 'ratio', 'per_core_ratio', 'regime', 'match_quality',
+                      'quadrant_campaign', 'quadrant_date', 'launch_method', 'confound_bound', 'node_confound', 'verdict',
+                      'confounds', 'same_as']])
     counted = comparison[comparison.same_as.isna()]
     say('**Verdicts:** ' + ', '.join(f'{v} {n}' for v, n in counted.verdict.str.split(':').str[0].value_counts().items())
         + ' (a split difference counts under its direction; its shares are in the table and in 13b).')
@@ -371,7 +372,7 @@ Useful GB/s = uncore GHz × (controller GB/s per uncore GHz) × (useful ÷ contr
 * **controller GB/s per uncore GHz factor**: the bytes moved per uncore cycle, which a different part of the same SKU, microcode, BIOS and power limit does not shift: **attributed to the mode (derived), reason: same SKU/microcode/BIOS/power limit**;
 * **useful ÷ controller bytes factor**: the kernel's byte accounting, neither mode nor node.
 
-The shares split ln(ratio). The product of the medians of the factors must reproduce the measured ratio: `residual` is the check. The rule is the same for clipped cases (PCU clipping ≥ 90% on both sides) and for the others; for an unclipped case the per-core rate is compared too (`per_core_ratio` in section 13), and a case without counters on both sides stays "can't separate mode from node". The Triad on 4 × 14 cores has no counters in its primary reference (`flat-thesis-20261011T183750Z`, one launch); its factors use the same harness's `flat-ustreams-20261019T205225Z` 56-core Triad (SSH, 19 October 2026; median of the steady windows with the socket-0 package within 2% of PL1, measured). The P3f uncore comparison is the clock-factor row of each clipped read below."""),
+The shares split ln(ratio). The product of the medians of the factors must reproduce the measured ratio: `residual` is the check. The rule is the same for clipped cases (PCU clipping ≥ 90% on both sides) and for the others; for an unclipped case the per-core rate is compared too (`per_core_ratio` in section 13), and a case without counters on both sides stays "can't separate mode from node". The Triad on 4 × 14 cores has no counters in its primary reference (`flat-thesis-20261011T183750Z`, one launch); its factors use the same harness's `flat-ustreams-20261019T205225Z` 56-core Triad (SSH, 19 October 2026; median of the steady windows with the socket-0 package within 2% of PL1, measured). P3f's uncore comparison has its own row for every clipped read (`P3f: SNC4 − Quadrant uncore clock (GHz)`): the SNC4 − Quadrant uncore clock is exactly the factor that cannot be separated from the node."""),
         code("""decomposition, node_rows = tables['decomposition'], tables['node_confound']
 if ready(decomposition, 'the factor split (counters on both sides)'):
     table(decomposition.drop(columns=['confounds']))
@@ -380,6 +381,10 @@ if ready(decomposition, 'the factor split (counters on both sides)'):
     figure(tm.decomposition_figure(decomposition, PALETTE), 'node_confound_factors')
 if ready(node_rows, 'the node-confound rows'):
     table(node_rows)
+    p3f = node_rows[node_rows.factor.eq(tm.P3F_ROW)]
+    if len(p3f):
+        say('**P3f (uncore clock, SNC4 − Quadrant, derived):** ' + ', '.join(
+            f"`{r.name}` {r.value:+.2f} GHz" for r in p3f.itertuples()) + f" — {tm.VERDICT_CONFOUNDED}.")
 """),
         md("""**Same-node evidence (cited, not measured here).** TinyLlama.c ran on one machine before and after its 4 December 2026 change from Flat/Quadrant to Flat/SNC4 (`~/University/TinyLlama.c-snc4/docs/results/snc4-quadrant.md`; that file calls the machine node B in Quadrant and node E in SNC4 and does not name the host; the campaign coordinator identifies it as hbm13). Its headline cell, 8B HBM on one socket, 128 × 512 tokens, decode: Quadrant 49.22 [49.08–49.26] tok/s (5 launches, measured), SNC4 domain ranks 57.81 [57.70–57.89] tok/s (measured), ratio 1.175 [1.171–1.180] (derived); SNC4 socket ranks decode 0.68–0.88 × Quadrant (derived, the file's summary over its cells). There the node is the same and the gain needs domain-aware ranks, consistent with a part of the bandwidth gain belonging to the mode. Its own confounds: engine tree `b227bf5` against `3391d46`, firmware before the maintenance unrecorded, mostly single-launch Quadrant references."""),
         md("""## 14. The predictions

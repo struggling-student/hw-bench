@@ -1947,7 +1947,7 @@ COMPARISON_COLUMNS = [
     "verdict", "same_as", "snc4_ctrl_gbs", "quadrant_ctrl_gbs", "quadrant_total_cores", "per_core_ratio", "regime",
     "node_confound", "decomposition_reference", "decomposition_ratio", "clock_factor", "per_ghz_factor",
     "bytes_factor", "factor_product", "residual", "mode_share", "node_share", "bytes_share",
-    "decomposition_quadrant_value", "decomposition_quadrant_uncore"]
+    "decomposition_quadrant_value", "decomposition_quadrant_uncore", "uncore_diff_ghz"]
 DECOMPOSITION_KEYS = {"ratio": "decomposition_ratio", "clock_factor": "clock_factor", "per_ghz_factor": "per_ghz_factor",
                       "bytes_factor": "bytes_factor", "product": "factor_product", "residual": "residual",
                       "mode_share": "mode_share", "node_share": "node_share", "bytes_share": "bytes_share"}
@@ -2013,6 +2013,8 @@ def reference_comparison(cases: pd.DataFrame, reference: pd.DataFrame,
                        node_confound="unbounded", decomposition_reference=(counter or {}).get("campaign"),
                        decomposition_quadrant_value=(counter or {}).get("value"),
                        decomposition_quadrant_uncore=(counter or {}).get("uncore_ghz"),
+                       uncore_diff_ghz=(_num(case.get("uncore_ghz")) - _num((counter or {}).get("uncore_ghz")))
+                       if _num(case.get("uncore_ghz")) and _num((counter or {}).get("uncore_ghz")) else math.nan,
                        **({DECOMPOSITION_KEYS[k]: v for k, v in parts.items() if k in DECOMPOSITION_KEYS} if parts else {}))
             row.update(quadrant_value=q_value, quadrant_min=_num(ref.get("quadrant_min")),
                        quadrant_max=_num(ref.get("quadrant_max")), quadrant_launches=_num(ref.get("n_launches")),
@@ -2586,7 +2588,8 @@ def limitations_table(runs: pd.DataFrame, comparison: pd.DataFrame) -> pd.DataFr
 
 DECOMPOSITION_COLUMNS = [
     "name", "kind", "total_cores", "regime", "snc4_value", "decomposition_quadrant_value", "decomposition_reference",
-    "decomposition_ratio", "snc4_uncore_ghz", "decomposition_quadrant_uncore", "clock_factor", "per_ghz_factor",
+    "decomposition_ratio", "snc4_uncore_ghz", "decomposition_quadrant_uncore", "uncore_diff_ghz", "clock_factor",
+    "per_ghz_factor",
     "bytes_factor", "factor_product", "residual", "mode_share", "node_share", "bytes_share",
     "snc4_ctrl_over_useful", "quadrant_ctrl_over_useful", "confounds", "verdict"]
 #: The cases of the factor figure: the 56-core read and Triad, and the packed 40 and 48 cores.
@@ -2614,6 +2617,8 @@ def decomposition_table(comparison: pd.DataFrame) -> pd.DataFrame:
     return rows[DECOMPOSITION_COLUMNS].reset_index(drop=True)
 
 
+#: The P3f comparison, one row per clipped read in the node-confound table.
+P3F_ROW = "P3f: SNC4 − Quadrant uncore clock (GHz)"
 NODE_CONFOUND_COLUMNS = ["name", "regime", "factor", "snc4", "quadrant", "value", "label", "attribution"]
 
 
@@ -2649,6 +2654,10 @@ def node_confound_table(comparison: pd.DataFrame) -> pd.DataFrame:
             dict(base, factor="product of the three factors", snc4=None, quadrant=None, value=r.factor_product,
                  label="derived", attribution=f"residual against the measured ratio {r.residual:+.2%}"),
         ]
+        if r.regime == "clipped" and r.kind == "read" and r.question != ANCHOR_QUESTION:
+            rows.append(dict(base, factor=P3F_ROW, snc4=r.snc4_uncore_ghz, quadrant=q_u, value=r.uncore_diff_ghz,
+                             label="derived (measured clocks)",
+                             attribution=f"{NOT_SEPARABLE}: the clock factor of the node confound (P3f)"))
     return pd.DataFrame(rows, columns=NODE_CONFOUND_COLUMNS)
 
 
