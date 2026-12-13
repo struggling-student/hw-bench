@@ -38,7 +38,9 @@ def test_membind_read_matches_the_november_command():
 
 @pytest.mark.parametrize("policy,flag", [("membind", "--membind=8,9,10,11"),
                                          ("interleave", "--interleave=8,9,10,11"),
-                                         ("firsttouch_own", "--membind=8,9,10,11")])
+                                         ("firsttouch_own", "--membind=8,9,10,11"),
+                                         ("firsttouch_bind", "--membind=8,9,10,11"),
+                                         ("preferred_spill", "--preferred=8")])
 def test_policies(policy, flag):
     command = build_command(member(nodes=(8, 9, 10, 11), policy=policy), "hw", 2)
     assert command[2] == flag
@@ -49,7 +51,25 @@ def test_preferred_takes_one_node():
     with pytest.raises(ValueError, match="exactly one node"):
         build_command(member(policy="preferred", nodes=(8, 9)), "hw", 2)
     with pytest.raises(ValueError, match="policy"):
-        build_command(member(policy="local"), "hw", 2)
+        build_command(member(policy="bind"), "hw", 2)
+
+
+def test_local_policy_has_no_memory_flag():
+    """``local``: the OS default placement, numactl only pins the CPUs; the nodes are for the residency check."""
+
+    command = build_command(member(policy="local", nodes=(0, 1, 2, 3), cpus=range(56)), "/b/hardware", 2, 6)
+    assert command[:3] == ["numactl", "--physcpubind=" + ",".join(map(str, range(56))), "/b/hardware"]
+    assert not [arg for arg in command if arg.startswith(("--membind", "--interleave", "--preferred"))]
+    with pytest.raises(ValueError, match="needs CPUs and memory nodes"):
+        build_command(member(policy="local", nodes=()), "hw", 2)
+
+
+def test_preferred_spill_prefers_the_first_node_and_needs_a_spill_set():
+    command = build_command(member(policy="preferred_spill", nodes=(8, 9, 10, 11, 0)), "hw", 2)
+    assert command[2] == "--preferred=8" and command[3] == "hw"
+    assert build_command(member(policy="preferred_spill", nodes=(9, 8)), "hw", 2)[2] == "--preferred=9"
+    with pytest.raises(ValueError, match="preferred_spill needs the preferred node and at least one spill node"):
+        build_command(member(policy="preferred_spill", nodes=(8,)), "hw", 2)
 
 
 @pytest.mark.parametrize("kind", ["triad", "triad_nt", "copy", "copy_nt"])
@@ -458,3 +478,59 @@ def test_interleave_residency_must_be_spread_over_its_nodes():
     assert "not spread" in residency_violation(lopsided, [8, 9, 10, 11], "interleave")
     # The same pages under membind to the set are accepted: only interleave asks for the spread.
     assert residency_violation(lopsided, [8, 9, 10, 11], "membind") is None
+
+
+@pytest.mark.parametrize("policy", ["firsttouch_bind", "local"])
+def test_first_touch_policies_must_be_spread_over_their_nodes(policy):
+    """firsttouch_bind and local: one process whose threads first-touch their pages on their own tile, so the
+    pages lie on the listed nodes and are spread over them like an interleave."""
+
+    from hwbench.groups import residency_violation
+
+    even = {"8": 250, "9": 260, "10": 240, "11": 250}
+    assert residency_violation(even, [8, 9, 10, 11], policy) is None
+    lopsided = {"8": 970, "9": 10, "10": 10, "11": 10}
+    assert residency_violation(lopsided, [8, 9, 10, 11], policy) == (
+        f"{policy} not spread: N9=10, N10=10, N11=10 of 1000 pages, below half an even share over [8, 9, 10, 11]")
+    missing = {"8": 500, "9": 500}
+    assert "N10=0, N11=0" in residency_violation(missing, [8, 9, 10, 11], policy)
+    outside = {"8": 250, "9": 250, "10": 250, "11": 249, "0": 1}
+    assert residency_violation(outside, [8, 9, 10, 11], policy) == (
+        "1 of 1000 anonymous pages outside nodes [8, 9, 10, 11] (N0=1)")
+    # One node (a single domain): every page on it, no spread to ask for.
+    assert residency_violation({"0": 1000}, [0], policy) is None
+    assert "outside nodes [0]" in residency_violation({"0": 999, "8": 1}, [0], policy)
+
+
+def test_preferred_spill_keeps_any_split_inside_its_nodes():
+    from hwbench.groups import residency_violation
+
+    nodes = [8, 9, 10, 11, 0]
+    assert residency_violation({"8": 1000}, nodes, "preferred_spill") is None  # it all fitted
+    assert residency_violation({"8": 3900, "9": 1100}, nodes, "preferred_spill") is None  # spilled to a tile
+    assert residency_violation({"8": 3900, "0": 1100}, nodes, "preferred_spill") is None  # spilled to local DDR
+    assert residency_violation({"8": 3900, "12": 1100}, nodes, "preferred_spill") == (
+        "1100 of 5000 anonymous pages outside nodes [8, 9, 10, 11, 0] (N12=1100)")
+
+
+def test_membind_over_a_domains_ddr_and_hbm_accepts_either():
+    """local_both: the kernel may put every page on the DDR node (the CPUs' own node); only the set is checked."""
+
+    from hwbench.groups import residency_violation
+
+    assert residency_violation({"0": 1000}, [0, 8], "membind") is None
+    assert residency_violation({"0": 500, "8": 500}, [0, 8], "membind") is None
+    assert "outside nodes [0, 8]" in residency_violation({"0": 999, "1": 1}, [0, 8], "membind")
+
+
+def test_a_firsttouch_bind_launch_whose_pages_stayed_on_one_node_is_rejected():
+    record = group_record(rates=(500,))
+    one = member(name="s0_read_socket_hbm", cpus=range(56), nodes=(8, 9, 10, 11), policy="firsttouch_bind",
+                 bytes=8 * GIB)
+    record["case"]["members"] = [one]
+    record["resident_pages"] = [{"8": 2_000_000, "9": 10}]
+    with pytest.raises(ValueError, match=r"member s0_read_socket_hbm: firsttouch_bind not spread: N9=10, N10=0, N11=0"):
+        summarize_group(record)
+    record["resident_pages"] = [{"8": 500_000, "9": 500_000, "10": 500_000, "11": 500_000}]
+    summary = summarize_group(record)
+    assert summary["members"][0]["policy"] == "firsttouch_bind" and summary["gbs"] == pytest.approx(500, rel=0.01)
