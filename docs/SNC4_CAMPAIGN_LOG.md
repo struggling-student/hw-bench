@@ -299,6 +299,19 @@ holding shared per-domain queue entries (CHA), which this campaign has no counte
 - 20:37 submitted `gsmoke` from `hw-bench-gstage` (`65a670a`): job **6101257**, campaign
   `snc4-twomodes_gsmoke-20261213T193708Z`. Gate for the gap blocks: every launch accepted, timing within ±25%.
 
+## Phase 4: gap blocks
+
+### gsmoke (job 6101257, 20:37–20:41, `COMPLETED`): gate passed
+
+QA: 6 of 6 accepted, timing within ±25%, anchor 705.2 GB/s, no flags. Each new mechanism checked against its record:
+`tile2_hbm` 125.5 GB/s (tile 1 in q4: 143); `firsttouch_bind` 56 threads over HBM nodes 8–11 put exactly 2.0 GiB on
+each and read 699.3 (the anchor); `local` (no policy) 56 cores on DDR 266.8; membind to {DDR 0, HBM 8} put all 2.0 GiB
+on DDR node 0 and read 67.2 (the DDR rate); `preferred_spill` at 20 GiB put 15.98 GiB on local HBM node 8 and 4.02 GiB
+on tile 1's HBM node 9, none on DDR, as the kernel's fallback order predicts, and read 232.9 GB/s, 5% above the
+2 GiB HBM-only domain (two stacks serve the 14 cores). Not a result block: smoke campaigns stay out of the manifest.
+
+- 20:42 submitted `gtile`: job **6101259**, campaign `snc4-twomodes_gtile-20261213T194154Z`.
+
 ### Analysis review 1 (19:20): notebook 08 merged (`c7a0416`…`b5c1765`)
 
 Rejected in the first draft and fixed:
@@ -335,4 +348,5 @@ table. Accepted rating choices: P3d is rated on SNC4 alone (its statement names 
 | 6101246 | q6 | `snc4-twomodes_q6-20261213T185207Z` | 19:52 | COMPLETED 19:52–20:13; 57/57 accepted |
 | 6101253 | q7q8 | `snc4-twomodes_q7q8-20261213T191544Z` | 20:15 | COMPLETED 20:15–20:28; 45/45 accepted |
 | 6101255 | q9 | `snc4-twomodes_q9-20261213T192922Z` | 20:29 | COMPLETED 20:29–20:33; 12/12 accepted |
-| 6101257 | gsmoke | `snc4-twomodes_gsmoke-20261213T193708Z` | 20:37 | running |
+| 6101257 | gsmoke | `snc4-twomodes_gsmoke-20261213T193708Z` | 20:37 | COMPLETED 20:37–20:41; 6/6 accepted; **gap gate passed** |
+| 6101259 | gtile | `snc4-twomodes_gtile-20261213T194154Z` | 20:42 | running |
