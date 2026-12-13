@@ -315,6 +315,44 @@ def test_cross_mode_predictions_follow_the_confound_rule():
         run("P3a", 700.0)
 
 
+def test_four_verdict_levels():
+    import numpy as np
+    assert tm._four_level(tm.HELD, True, "ok", None, "r") == (tm.HELD, "ok")
+    assert tm._four_level(tm.HELD, None, "ok", None, "r") == (tm.HELD, "ok")
+    verdict, reason = tm._four_level(tm.HELD, np.False_, "ok", "0.777 is 0.027 above 0.550–0.750", "r")
+    assert verdict == tm.PARTLY and reason.endswith("frozen range missed: 0.777 is 0.027 above 0.550–0.750")
+    assert tm._four_level(tm.FAILED, False, "bad", None, "r") == (tm.FAILED, "bad")
+    assert tm._four_level(tm.HELD, False, "ok", None, "1–2")[1].endswith("outside 1–2")
+    assert tm._miss(0.777, (0.55, 0.75)) == "0.777 is 0.027 above 0.550–0.750"
+    assert tm._miss(0.6, (0.55, 0.75)) is None
+    assert set(tm.VERDICT_LEVELS) == {"held", "partly held", "failed", "inconclusive"}
+
+
+def test_statement_held_with_range_missed_is_partly_held():
+    one = row("q3_read_hbm_k14_d1_spread_random", gbs=222.0, layout="spread", cores_per_domain=14, **DOMAIN)
+    four = row("q3_read_hbm_k14_d4_spread_random", gbs=691.0, layout="spread", cores_per_domain=14,
+               per_domain_gbs=691.0 / 4, **SOCKET)
+    out = tm.evaluate_campaign_predictions(dict(cases=frame(one, four), comparison=pd.DataFrame())).set_index("id")
+    assert out.loc["P2b", "verdict"] == tm.PARTLY and "0.028 above" in out.loc["P2b", "reason"]
+
+
+def test_p3d_is_rated_on_the_read_and_reports_the_miss():
+    def q3(name, cores, clip, uncore, kind="read", pkg=360.0, d=4):
+        return row(name, gbs=10.0 * cores, kind=kind, tier="hbm", sockets="0", pattern="random", total_cores=cores,
+                   domains_active=d, layout="packed" if "packed" in name else "spread", pkg_w=pkg, pcu_clip=clip,
+                   uncore_ghz=uncore)
+    cases = frame(q3("q3_read_hbm_t16_packed_random", 16, 0.01, 2.47, pkg=339.0),
+                  q3("q3_read_hbm_t32_packed_random", 32, 0.86, 2.03),
+                  q3("q3_read_hbm_k08_d4_spread_random", 32, 0.94, 1.90),
+                  q3("q3_read_hbm_k14_d4_spread_random", 56, 1.0, 1.74))
+    runs = pd.DataFrame([dict(mode="snc4", name="q3_read_hbm_t32_packed_random", pcu_clip=v) for v in (0.83, 0.86, 0.88)]
+                        + [dict(mode="snc4", name="q3_triad_hbm_t32_packed_random", pcu_clip=v) for v in (0.95, 0.96, 0.97)])
+    out = tm.CAMPAIGN_CHECKS["P3d"](cases, dict(runs=runs), {p.id: p for p in tm.PREDICTIONS}["P3d"].bounds)
+    assert out.verdict == tm.HELD and not out.in_range
+    assert "triad packed 32 96% [95%–97%]" in out.measured and "read packed 32 86% [83%–88%]" in out.measured
+    assert "4.0% short of 90%" in out.miss
+
+
 def test_both_mode_predictions_report_the_snc4_half():
     held = tm._untested_quadrant(tm._Outcome("x", "held", True, "ok"))
     failed = tm._untested_quadrant(tm._Outcome("x", "failed", False, "bad"))
@@ -390,5 +428,5 @@ def test_snc4_tables_and_predictions_on_every_generated_block(tmp_path):
     assert len(tables["drift"]) == 13 and tables["comparison"].verdict.ne(tm.VERDICT_NO_REFERENCE).any()
     predictions = tm.evaluate_campaign_predictions(tables)
     gap = predictions[predictions.id.str.startswith("G")]
-    assert gap.verdict.isin(["held", "failed"]).all(), gap[gap.verdict == "inconclusive"].reason.tolist()
+    assert gap.verdict.isin(["held", "partly held", "failed"]).all(), gap[gap.verdict == "inconclusive"].reason.tolist()
     assert predictions.set_index("id").loc["P3a", "verdict"] == "inconclusive"

@@ -2253,6 +2253,7 @@ def build_snc4_tables(runs: pd.DataFrame, reference: pd.DataFrame | None = None,
     """Every table of notebook 08 for the SNC4-only campaign against the Quadrant reference."""
 
     tables = build_tables(runs)
+    tables["runs"] = runs
     cases = tables["cases"]
     comparison = reference_comparison(cases, reference if reference is not None else pd.DataFrame())
     all_runs = pd.concat([r for r in (check_runs, runs) if r is not None and len(r)], ignore_index=True) \
@@ -2339,7 +2340,10 @@ GAP_PREDICTIONS: tuple[Prediction, ...] = (
                "best of h = 7, 10, 12, 13: 0.90–1.05 × anchor; h = 7 below 0.85 ×", dict(best=(0.90, 1.05), h7=0.85)),
 )
 
-HELD, FAILED = "held", "failed"
+HELD, PARTLY, FAILED = "held", "partly held", "failed"
+#: The four verdict levels: the statement and the frozen range both hold; the statement holds but the range is
+#: missed (the miss is given); the statement fails; the data cannot decide.
+VERDICT_LEVELS = (HELD, PARTLY, FAILED, INCONCLUSIVE)
 PREDICTION_LABEL = "measured: GB/s, ns, W, page shares; derived: ratios, differences, pJ/B; range: estimated"
 
 
@@ -2350,6 +2354,30 @@ class _Outcome:
     in_range: bool | None = None
     reason: str = ""
     snc4_half: str | None = None
+    miss: str | None = None
+
+
+def _miss(value: float, bounds: Sequence[float], unit: str = "", digits: int = 3) -> str | None:
+    """How far ``value`` lies outside ``bounds`` (None inside)."""
+
+    lo, hi = bounds
+    if lo <= value <= hi:
+        return None
+    side, edge = ("below", lo) if value < lo else ("above", hi)
+    unit = f" {unit}" if unit else ""
+    return f"{value:.{digits}f}{unit} is {abs(value - edge):.{digits}f}{unit} {side} {lo:.{digits}f}–{hi:.{digits}f}{unit}"
+
+
+def _missed(in_range: Any) -> bool:
+    return in_range is not None and not (isinstance(in_range, float) and math.isnan(in_range)) and not bool(in_range)
+
+
+def _four_level(verdict: str, in_range: Any, reason: str, miss: str | None, range_text: str) -> tuple[str, str]:
+    """held + range missed becomes "partly held", with the miss appended to the reason."""
+
+    if verdict == HELD and _missed(in_range):
+        return PARTLY, f"{reason}; frozen range missed: {miss or 'outside ' + range_text}"
+    return verdict, reason
 
 
 def _yes_no(verdict: str) -> str:
@@ -2387,7 +2415,7 @@ def _untested_quadrant(snc4: _Outcome, what: str = "a Quadrant block") -> _Outco
     verdict = FAILED if half == FAILED else INCONCLUSIVE
     reason = (f"SNC4 half {half}: {snc4.reason}; " if snc4.reason else f"SNC4 half {half}; ") + \
              f"the Quadrant half needs {what} (the reference holds only the prior it was built from)"
-    return _Outcome(snc4.measured, verdict, snc4.in_range, reason, half)
+    return _Outcome(snc4.measured, verdict, snc4.in_range, reason, half, snc4.miss)
 
 
 def _g_p1a(c, t, b):
@@ -2396,7 +2424,40 @@ def _g_p1a(c, t, b):
     verdict = {VERDICT_SAME: HELD, "SNC4 higher": HELD, "SNC4 lower": FAILED}.get(row.verdict, INCONCLUSIVE)
     reason = {HELD: "SNC4 is at least the reference (within 5%)", FAILED: "SNC4 below the reference beyond every confound"}.get(
         verdict, VERDICT_CONFOUNDED)
-    return _Outcome(_ref_text(row), verdict, _within(s.gbs, b["snc4"]), reason)
+    return _Outcome(_ref_text(row), verdict, _within(s.gbs, b["snc4"]), reason, miss=_miss(s.gbs, b["snc4"], "GB/s", 0))
+
+
+def _g_p1b(c, t, b):
+    measured, verdict, in_range = _p1b(c, t, b)
+    verdict = _yes_no(verdict)
+    s = _need(c, "snc4", ("Q1",), kind="read", **DOMAIN_HBM)
+    floor = b["factor"] * b["derived"][1]
+    return _Outcome(measured, verdict, in_range,
+                    "the raw rate exceeds the derived 172–178 by more than 5%" if verdict == HELD else
+                    "the raw rate is not above it",
+                    miss=None if in_range else f"raw {s.gbs:.0f} GB/s is {floor - s.gbs:.0f} below 1.15 × 178 = {floor:.0f}")
+
+
+def _g_p2b(c, t, b):
+    measured, verdict, in_range = _p2b(c, t, b)
+    verdict = _yes_no(verdict)
+    ratio = float(measured.rsplit("ratio ", 1)[1])
+    return _Outcome(measured, verdict, in_range,
+                    "the per-domain rate falls by more than 5%" if verdict == HELD else
+                    "the per-domain rate does not fall by 5%", miss=_miss(ratio, b["ratio"]))
+
+
+def _g_p3b(c, t, b):
+    measured, verdict, in_range = _p3b(c, t, b)
+    verdict = _yes_no(verdict)
+    ratios = dict((int(k), float(v)) for k, v in re.findall(r"k=(\d+): ([0-9.]+)", measured))
+    misses = []
+    if 12 in ratios and abs(ratios[12] - 1) >= b["k12"]:
+        misses.append(f"k = 12 at {ratios[12]:.3f}, {abs(ratios[12] - 1) - b['k12']:.3f} beyond the ±5% band")
+    misses += [f"k = {k} at {r:.3f}, not below {1 - b['k8']:.2f}" for k, r in sorted(ratios.items())
+               if k <= 8 and r >= 1 - b["k8"]]
+    return _Outcome(measured, verdict, in_range, "no reduced k beats k = 14 by 5%" if verdict == HELD else
+                    "a reduced k beats k = 14 by 5%", miss="; ".join(misses) or None)
 
 
 def _g_p2a(c, t, b):
@@ -2405,7 +2466,7 @@ def _g_p2a(c, t, b):
     verdict = {VERDICT_SAME: HELD, "SNC4 higher": FAILED, "SNC4 lower": FAILED}.get(row.verdict, INCONCLUSIVE)
     reason = {HELD: "no difference at 5%", FAILED: f"{row.verdict} by {abs(row.ratio - 1):.0%}, beyond the "
               f"{row.confound_bound:.1%} confound bound"}.get(verdict, VERDICT_CONFOUNDED)
-    return _Outcome(_ref_text(row), verdict, _within(s.gbs, b["snc4"]), reason)
+    return _Outcome(_ref_text(row), verdict, _within(s.gbs, b["snc4"]), reason, miss=_miss(s.gbs, b["snc4"], "GB/s", 0))
 
 
 def _g_p3a(c, t, b):
@@ -2422,16 +2483,66 @@ def _snc4_only(check: Callable) -> Callable:
 def _g_p3c(c, t, b):
     measured, verdict, in_range = _snc4_only(_p3c)(c, t, b)
     verdict = _yes_no(verdict)
+    pj = float(re.search(r"56 cores ([0-9.]+) pJ/B", measured).group(1))
     return _Outcome(measured + " (socket-0 package)", verdict, in_range,
-                    "SNC4 only; the Quadrant Q3 block did not run" + (
-                        "" if verdict == HELD else ": the lowest pJ/B is not at the highest rate"))
+                    "SNC4 only (the statement names no mode); minimum pJ/B at the GB/s maximum" if verdict == HELD
+                    else "SNC4 only; the lowest pJ/B is not at the highest rate", miss=_miss(pj, b["pj"], "pJ/B", 0))
+
+
+UNCORE_MAX_GHZ = 2.5
+
+
+def _clip_text(t: Mapping[str, pd.DataFrame], name: str) -> str | None:
+    """Median [min–max] of the per-launch PCU clipping of one SNC4 case (measured)."""
+
+    runs = t.get("runs")
+    hit = runs[runs["mode"].eq("snc4") & runs.name.eq(name)].pcu_clip.dropna() if runs is not None and len(runs) else []
+    if not len(hit):
+        return None
+    lo, hi = hit.min(), hit.max()
+    return f"{hit.median():.0%}" + ("" if round(lo * 100) == round(hi * 100) else f" [{lo:.0%}–{hi:.0%}]")
 
 
 def _g_p3d(c, t, b):
-    measured, verdict, in_range = _snc4_only(_p3d)(c, t, b)
-    return _untested_quadrant(_Outcome(measured, _yes_no(verdict), in_range,
-                                       "package, clipping and uncore as stated" if verdict == YES else
-                                       "a stated package, clipping or uncore bound is missed"))
+    """Rated on the read (Q3 is about the read); the Triad clipping at 32 cores is reported beside it.
+
+    Statement: package within 5% of 350 W at 16–56 cores; at 16 cores the uncore within 5% of its 2.5 GHz
+    maximum, at every point with ≥ 32 cores pulled below that and power-limited (clipping ≥ 50%). Frozen range:
+    clipping ≤ 30% and uncore ≥ 2.3 GHz at 16 cores; clipping ≥ 90% at every point with ≥ 32 cores.
+    """
+
+    points = _q3_points(c, "snc4").dropna(subset=["pkg_w", "pcu_clip", "uncore_ghz"])
+    low, high = points[points.total_cores.eq(16)], points[points.total_cores.ge(32)]
+    if low.empty or high.empty:
+        raise _Missing("SNC4: Q3 telemetry at 16 and ≥ 32 cores needed")
+    socket_points = points[points.total_cores.ge(16)]
+    near = UNCORE_MAX_GHZ * (1 - THRESHOLD)
+    statement = (all(abs(w / b["watts"] - 1) < THRESHOLD for w in socket_points.pkg_w)
+                 and low.uncore_ghz.min() >= near and (high.uncore_ghz < near).all()
+                 and (high.pcu_clip >= POWER_LIMITED_CLIP).all())
+    in_range = bool(low.pcu_clip.le(b["clip16"]).all() and low.uncore_ghz.ge(b["uncore16"]).all()
+                    and high.pcu_clip.ge(b["clip32"]).all())
+    at32 = []
+    for kind in ("read", "triad"):
+        for name, what in ((f"q3_{kind}_hbm_t32_packed_random", "packed 32"),
+                           (f"q3_{kind}_hbm_k08_d4_spread_random", "spread 4 × 8")):
+            text = _clip_text(t, name)
+            if text:
+                at32.append(f"{kind} {what} {text}")
+    short = high[high.pcu_clip < b["clip32"]]
+    miss = "; ".join(f"read {r.name.split('_', 3)[-1].rsplit('_random', 1)[0]} ({r.total_cores:.0f} cores) clips "
+                     f"{r.pcu_clip:.0%}, {b['clip32'] - r.pcu_clip:.1%} short of 90%" for r in short.itertuples())
+    lowmiss = [] if low.pcu_clip.le(b["clip16"]).all() and low.uncore_ghz.ge(b["uncore16"]).all() else \
+        [f"16 cores clip {low.pcu_clip.max():.0%} / uncore {low.uncore_ghz.min():.2f} GHz"]
+    measured = (f"SNC4 read: package {socket_points.pkg_w.min():.0f}–{socket_points.pkg_w.max():.0f} W at 16–56 cores; "
+                f"16 cores clip {low.pcu_clip.max():.0%}, uncore {low.uncore_ghz.min():.2f} GHz; ≥ 32 cores uncore "
+                f"{high.uncore_ghz.min():.2f}–{high.uncore_ghz.max():.2f} GHz, clip ≥ {high.pcu_clip.min():.0%}. "
+                f"Clipping at 32 cores: {', '.join(at32) or '—'}")
+    return _Outcome(measured, HELD if statement else FAILED, in_range,
+                    "rated on the read, SNC4 only (the statement names no mode): package near 350 W, uncore near "
+                    "its maximum at 16 cores and pulled down from 32" if statement else
+                    "rated on the read: package, uncore or clipping not as stated",
+                    miss="; ".join(lowmiss + ([miss] if miss else [])) or None)
 
 
 def _g_p3e(c, t, b):
@@ -2447,9 +2558,9 @@ def _g_p3f(c, t, b):
     rows = comparison[(comparison.snc4_pcu_clip.astype(float) >= 0.9) & (comparison.quadrant_pcu_clip.astype(float) >= 0.9)
                       & comparison.snc4_uncore_ghz.notna() & comparison.quadrant_uncore_ghz.notna()
                       & comparison.verdict.ne(VERDICT_NO_REFERENCE) & comparison.question.ne(ANCHOR_QUESTION)
-                      & comparison.same_as.isna()]
+                      & comparison.same_as.isna() & comparison.kind.eq("read")]
     if rows.empty:
-        raise _Missing("no point clipped ≥ 90% in SNC4 and in its Quadrant reference, with both uncore clocks")
+        raise _Missing("no read point clipped ≥ 90% in SNC4 and in its Quadrant reference, with both uncore clocks")
     verdicts, shown = [], []
     for r in rows.itertuples():
         diff = float(r.snc4_uncore_ghz) - float(r.quadrant_uncore_ghz)
@@ -2463,7 +2574,9 @@ def _g_p3f(c, t, b):
         verdict, reason = INCONCLUSIVE, VERDICT_CONFOUNDED
     else:
         verdict, reason = HELD, "SNC4 uncore at least the reference's"
-    return _Outcome("; ".join(shown), verdict, bool(diffs.between(*b["diff"]).all()), reason)
+    outside = [f"{d:+.2f} GHz ({n})" for n, d in zip(rows.name, diffs) if not _within(d, b["diff"])]
+    return _Outcome("; ".join(shown), verdict, bool(diffs.between(*b["diff"]).all()), reason,
+                    miss=("outside 0 to +0.15 GHz: " + ", ".join(outside)) if outside else None)
 
 
 def _g_p4f(c, t, b):
@@ -2560,7 +2673,7 @@ def _gname(c, name: str) -> pd.Series:
 def _ratio_outcome(text: str, ratio: float, bounds: Sequence[float]) -> _Outcome:
     ok = _within(ratio, bounds)
     return _Outcome(f"{text}; ratio {ratio:.3f}", HELD if ok else FAILED, ok,
-                    "inside the range" if ok else f"outside {bounds[0]:.2f}–{bounds[1]:.2f}")
+                    "inside the range" if ok else f"outside {bounds[0]:.2f}–{bounds[1]:.2f}", miss=_miss(ratio, bounds))
 
 
 def _g1(c, t, b):
@@ -2585,7 +2698,9 @@ def _g2(c, t, b):
     in_range = bool(pairs.ratio.between(*b["ratio"]).all())
     return _Outcome(f"max/min {spread:.3f} ({pairs.gbs.min():.0f}–{pairs.gbs.max():.0f} GB/s); ratios to local "
                     f"{pairs.ratio.min():.2f}–{pairs.ratio.max():.2f}", HELD if spread >= b["spread"] else FAILED,
-                    in_range, "the pair matters" if spread >= b["spread"] else "the pairs read alike (< 1.10)")
+                    in_range, "the pair matters" if spread >= b["spread"] else "the pairs read alike (< 1.10)",
+                    miss=None if in_range else f"ratios to local {pairs.ratio.min():.3f}–{pairs.ratio.max():.3f} "
+                    f"against 0.55–0.75")
 
 
 def _g3(c, t, b):
@@ -2713,17 +2828,21 @@ def _g15(c, t, b):
     holds = best < 1 + THRESHOLD
     return _Outcome(", ".join(f"h = {h}: {r:.3f}" for h, r in ratios.items()) + f" × anchor {anchor['gbs']:.0f} GB/s",
                     HELD if holds else FAILED, in_range,
-                    "no split beats the anchor by 5%" if holds else "a split beats the anchor by ≥ 5%")
+                    "no split beats the anchor by 5%" if holds else "a split beats the anchor by ≥ 5%",
+                    miss="; ".join(m for m in (_miss(best, b["best"]) and f"best {_miss(best, b['best'])}",
+                                               None if ratios[7] < b["h7"] else
+                                               f"h = 7 at {ratios[7]:.3f}, {ratios[7] - b['h7']:.3f} above 0.85") if m)
+                    or None)
 
 
 CAMPAIGN_CHECKS: dict[str, Callable] = {
     "P1a": _g_p1a,
-    "P1b": _legacy(_p1b, "the raw rate exceeds the derived 172–178 by more than 5%", "the raw rate is not above it"),
+    "P1b": _g_p1b,
     "P1c": _legacy(_p1c, "inside 55–75 GB/s", "outside 55–75 GB/s"),
     "P2a": _g_p2a,
-    "P2b": _legacy(_p2b, "the per-domain rate falls by more than 5%", "the per-domain rate does not fall by 5%"),
+    "P2b": _g_p2b,
     "P3a": _g_p3a,
-    "P3b": _legacy(_p3b, "no reduced k beats k = 14 by 5%", "a reduced k beats k = 14 by 5%"),
+    "P3b": _g_p3b,
     "P3c": _g_p3c, "P3d": _g_p3d, "P3e": _g_p3e, "P3f": _g_p3f,
     "P4a": _legacy(_p4a, "inside the range", "outside the range"),
     "P4b": _legacy(_p4b, "inside the range", "outside the range"),
@@ -2743,10 +2862,12 @@ def evaluate_campaign_predictions(tables: Mapping[str, pd.DataFrame]) -> pd.Data
     """P1a-P8 and G1-G15 against the SNC4 data and the Quadrant reference.
 
     ``measured`` gives the values (labelled in ``label``); ``in_range`` "inside" / "outside" the estimated
-    range ("—" without data); ``verdict`` held / failed / inconclusive with a one-line ``reason``. A
-    cross-mode statement whose difference "can't separate mode from node" is inconclusive; a both-modes
-    statement whose Quadrant half needs a Quadrant block is failed when its SNC4 half fails, else
-    inconclusive, and ``snc4_half`` keeps the SNC4 half's own verdict.
+    range ("—" without data); ``verdict`` one of :data:`VERDICT_LEVELS` with a one-line ``reason``: held
+    when the statement and the frozen range both hold, partly held when the statement holds and the range is
+    missed (the reason gives the miss), failed when the statement fails. A cross-mode statement whose
+    difference "can't separate mode from node" is inconclusive; a both-modes statement whose Quadrant half
+    needs a Quadrant block is failed when its SNC4 half fails, else inconclusive, and ``snc4_half`` keeps the
+    SNC4 half's own verdict on the same four levels.
     """
 
     cases = tables.get("cases", pd.DataFrame())
@@ -2757,7 +2878,11 @@ def evaluate_campaign_predictions(tables: Mapping[str, pd.DataFrame]) -> pd.Data
             if cases is None or cases.empty:
                 raise _Missing("no accepted launches")
             out = CAMPAIGN_CHECKS[p.id](cases, tables, p.bounds)
-            row.update(measured=out.measured, verdict=out.verdict, reason=out.reason, snc4_half=out.snc4_half,
+            verdict, reason = _four_level(out.verdict, out.in_range, out.reason, out.miss, p.range)
+            half = out.snc4_half
+            if half == HELD and _missed(out.in_range):
+                half, reason = PARTLY, f"{reason}; SNC4 half's frozen range missed: {out.miss or 'outside ' + p.range}"
+            row.update(measured=out.measured, verdict=verdict, reason=reason, snc4_half=half,
                        in_range="—" if out.in_range is None else "inside" if out.in_range else "outside")
         except _Missing as exc:
             row.update(measured="—", verdict=INCONCLUSIVE, in_range="—",

@@ -344,7 +344,7 @@ if ready(comparison, 'the comparison'):
 """),
         md("""## 14. The predictions
 
-P1a–P8 (§3, frozen before any two-mode data) and G1–G15 (§3.1, frozen before the gap blocks) against the data. `measured` gives the values (labels in `label`), `in_range` whether the estimated range held, `verdict` held / failed / inconclusive with a one-line reason. A cross-mode statement inside a confound is inconclusive; a both-modes statement whose Quadrant half needs a Quadrant block is failed when its SNC4 half fails, else inconclusive (`snc4_half` keeps the SNC4 half's verdict). A failed prediction is a valid answer."""),
+P1a–P8 (§3, frozen before any two-mode data) and G1–G15 (§3.1, frozen before the gap blocks) against the data. `measured` gives the values (labels in `label`), `in_range` whether the frozen (estimated) range held, `verdict` on four levels with a one-line reason: **held** (the statement and the frozen range both hold), **partly held** (the statement holds, the frozen range is missed; the reason gives the miss), **failed** (the statement fails), **inconclusive** (the data cannot decide). A cross-mode statement inside a confound is inconclusive; a both-modes statement whose Quadrant half needs a Quadrant block is failed when its SNC4 half fails, else inconclusive (`snc4_half` keeps the SNC4 half's verdict). A failed prediction is a valid answer."""),
         code("""table(predictions)
 if listed:
     say('**Verdicts:** ' + ', '.join(f'{v} {n}' for v, n in predictions.verdict.value_counts().items()) + '.')
