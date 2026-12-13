@@ -127,7 +127,7 @@ COLUMN_LABELS.update({
                               "ctrl_over_useful_low", "ctrl_over_useful_high", "added_per_core",
                               "effective_latency_ns", "mixed_per_core", "alone_per_core", "mixed_over_alone",
                               "slowdown")},
-    **{k: "estimated" for k in ("confound_bound", "ref_confound_bound", "mechanism", "lines_per_core")},
+    **{k: "estimated" for k in ("confound_bound", "ref_confound_bound", "mechanism", "lines_per_core", "evidence")},
     **{k: "measured" for k in ("gbs_min", "gbs_max", "gbs_median", "node_gib", "alone_pcu_clip", "alone_uncore_ghz",
                                "s0_gbs", "s1_gbs", "s0_uncore_ghz", "s1_uncore_ghz", "s0_pcu_clip", "s1_pcu_clip")},
     **{k: "derived" for k in ("gbs_ratio", "uncore_ratio", "s0_ctrl_per_ghz", "s1_ctrl_per_ghz", "per_ghz_ratio")},
@@ -2043,7 +2043,7 @@ COMPARISON_COLUMNS = [
     "verdict", "same_as", "snc4_ctrl_gbs", "quadrant_ctrl_gbs", "quadrant_total_cores", "per_core_ratio", "regime",
     "node_confound", "decomposition_reference", "decomposition_ratio", "clock_factor", "per_ghz_factor",
     "bytes_factor", "factor_product", "residual",
-    "decomposition_quadrant_value", "decomposition_quadrant_uncore", "uncore_diff_ghz", "mechanism"]
+    "decomposition_quadrant_value", "decomposition_quadrant_uncore", "uncore_diff_ghz", "mechanism", "evidence"]
 DECOMPOSITION_KEYS = {"ratio": "decomposition_ratio", "clock_factor": "clock_factor", "per_ghz_factor": "per_ghz_factor",
                       "bytes_factor": "bytes_factor", "product": "factor_product", "residual": "residual"}
 
@@ -2119,7 +2119,8 @@ def reference_comparison(cases: pd.DataFrame, reference: pd.DataFrame,
                        match_quality=ref.get("match_quality"), quadrant_campaign=ref.get("quadrant_campaign"),
                        quadrant_date=ref.get("date"), launch_method=ref.get("launch_method"),
                        confounds="; ".join(confounds), confound_bound=bound,
-                       verdict=_node_verdict(ratio, bound, case.get("launches"), regime, latency, per_core))
+                       verdict=_node_verdict(ratio, bound, case.get("launches"), regime, latency, per_core,
+                                             spread=_num(ref.get("cross_campaign_spread_pct"))))
         rows.append(row)
     frame = pd.DataFrame(rows)
     for column in COMPARISON_COLUMNS:
@@ -2202,18 +2203,85 @@ def mechanisms(comparison: pd.DataFrame, cases: pd.DataFrame | None = None) -> l
 
 
 def _node_verdict(ratio: float, bound: float, launches: Any, regime: str | None = None,
-                  latency: bool = False, per_core: float | None = None) -> str:
+                  latency: bool = False, per_core: float | None = None, spread: float | None = None) -> str:
     """:func:`compare_verdict` with the different-node confound: beyond 5% and every bounded confound a GB/s
-    difference keeps its direction and size, "SNC4 higher (× r); can't separate mode from node" (per core too
-    when not both sides clip); a latency difference reads "can't separate mode from node"."""
+    difference keeps its direction and size. Clipped on both sides: "SNC4 higher (× r, beyond the 9.7% Quadrant
+    campaign spread); can't separate mode from node" (or "bounded confounds" when the bound is not the campaign
+    spread, ``spread`` in percent); otherwise with the per-core ratio. A latency difference reads "can't
+    separate mode from node"."""
 
     verdict = compare_verdict(ratio, bound, launches)
     if verdict not in ("SNC4 higher", "SNC4 lower"):
         return verdict
     if latency:
         return VERDICT_CONFOUNDED
-    core = f"; per core {per_core:.3f} ×" if regime != "clipped" and per_core is not None and per_core == per_core else ""
+    if regime == "clipped":
+        what = ("Quadrant campaign spread" if spread is not None and abs(spread / 100 - bound) < 1e-9
+                else "bounded confounds")
+        return f"{verdict} (× {ratio:.3f}, beyond the {bound:.1%} {what}); {VERDICT_CONFOUNDED}"
+    core = f"; per core {per_core:.3f} ×" if per_core is not None and per_core == per_core else ""
     return f"{verdict} (× {ratio:.3f}{core}); {VERDICT_CONFOUNDED}"
+
+
+#: Same-node evidence cited from the engine study (not measured here): TinyLlama.c on hbm13 before and after
+#: its change from Quadrant to SNC4, 8B HBM decode on one socket with domain ranks.
+SAME_NODE_DECODE = ("TinyLlama.c on hbm13 itself, Quadrant then SNC4: 8B HBM decode 1.175 × with domain ranks "
+                    "(~/University/TinyLlama.c-snc4/docs/results/snc4-quadrant.md, cited)")
+#: The one-domain unclipped reads compared across nodes for evidence (a).
+DOMAIN_READS = ("q1_read_hbm_k14_d1_random", "q3_read_hbm_k14_d1_spread_random")
+
+
+def node_evidence(comparison: pd.DataFrame, spread: pd.DataFrame) -> pd.Series:
+    """``evidence`` (estimated) for the clipped cross-mode GB/s cases beyond the bounded confounds: what bounds a
+    chip's share of the difference, though nothing separates it formally. Empty elsewhere.
+
+    (a) unclipped one-domain reads agree across the nodes; (b) clipped useful GB/s differs between the sockets of
+    one node far less than the case's difference; (c) both sockets of hbm13 move more bytes per uncore cycle than
+    either socket of hbm14 (socket-matched); (d) the same-node decode study.
+    """
+
+    out = pd.Series([None] * len(comparison), index=comparison.index, dtype=object)
+    if comparison is None or comparison.empty:
+        return out
+    parts_a, parts_b, parts_c, worst = None, None, None, None
+    domain = comparison[comparison.name.isin(DOMAIN_READS) & comparison.ratio.notna()]
+    if len(domain):
+        q14 = float(domain.quadrant_value.iloc[0])
+        ratios = list(domain.ratio.astype(float))
+        if spread is not None and len(spread):
+            s1 = spread[spread.regime.eq("unclipped") & spread.scope.str.contains("one domain")]
+            ratios += list(s1.s1_gbs.astype(float) / q14)
+        parts_a = (f"(a) unclipped one-domain reads agree across the nodes: SNC4 ÷ Quadrant 14 cores "
+                   f"{min(ratios):.3f}–{max(ratios):.3f} (q1/q3 k14 d1 and gtile's socket-1 domains), so the chips are "
+                   "alike when not power-bound")
+    if spread is not None and len(spread):
+        clipped = spread[spread.regime.eq("clipped")]
+        if len(clipped):
+            worst = (clipped.gbs_ratio - 1).abs().max()
+            parts_b = (f"(b) clipped useful GB/s differs between the sockets of one node by ≤ {worst:.1%} on both "
+                       "nodes (socket_spread)")
+        reads = clipped[clipped.kernel.eq("read")]
+        q, s = reads[reads.node.eq("cresco8-hbm14")], reads[reads.node.eq("cresco8-hbm13")]
+        matched = []
+        for scope in ("one socket at a time", "both sockets at once"):
+            a, b = q[q.scope.str.contains(scope)], s[s.scope.str.contains(scope)]
+            if len(a) and len(b):
+                matched += [float(b[f"s{k}_ctrl_per_ghz"].iloc[0]) / float(a[f"s{k}_ctrl_per_ghz"].iloc[0]) for k in (0, 1)]
+        if matched:
+            parts_c = (f"(c) both sockets of hbm13 move more bytes per uncore cycle than the same socket of hbm14 "
+                       f"({min(matched):.2f}–{max(matched):.2f} ×, socket-matched)")
+    for i, r in comparison.iterrows():
+        if r.get("metric") != "useful_gbs" or r.get("regime") != "clipped":
+            continue
+        if not (is_higher(r.get("verdict")) or is_lower(r.get("verdict"))):
+            continue
+        items = [parts_a]
+        if parts_b:
+            gap = abs(float(r.ratio) - 1)
+            items.append(parts_b + f", {gap / worst:.0f} × smaller than this case's {gap:.0%}" if worst else parts_b)
+        items += [parts_c, f"(d) {SAME_NODE_DECODE}"]
+        out[i] = "; ".join(x for x in items if x) + ". Indications, not a separation."
+    return out
 
 
 def is_higher(verdict: Any) -> bool:
@@ -2918,6 +2986,7 @@ def build_snc4_tables(runs: pd.DataFrame, reference: pd.DataFrame | None = None,
     )
     tables["node_confound"] = node_confound_table(tables["decomposition"], comparison)
     tables["socket_spread"] = socket_spread_table(cases, quadrant_sockets, tables["q1b"])
+    comparison["evidence"] = node_evidence(comparison, tables["socket_spread"])
     if len(tables["snc4_q5"]):
         tables["snc4_q5"] = _q5_reference(tables["snc4_q5"], comparison)
     tables["snc4_q8"] = _q8_reference(q8, comparison) if len(q8) else q8

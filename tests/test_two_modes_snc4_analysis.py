@@ -822,3 +822,28 @@ def test_socket_spread_compares_the_two_sockets_of_one_node():
     domain = out[out.scope.str.contains("one domain")].iloc[0]
     assert domain.gbs_ratio == pytest.approx(223.3 / 222.3) and math.isnan(domain.per_ghz_ratio)
     assert tm.socket_spread_table(pd.DataFrame(), None, None).empty
+
+
+def test_clipped_verdict_names_the_bound_and_evidence_is_given():
+    assert tm._node_verdict(1.21, 0.097, 3, "clipped", spread=9.7) == (
+        "SNC4 higher (× 1.210, beyond the 9.7% Quadrant campaign spread); " + tm.VERDICT_CONFOUNDED)
+    assert "beyond the 0.4% bounded confounds" in tm._node_verdict(1.157, 0.004, 3, "clipped", spread=0.0)
+    comparison = pd.DataFrame([
+        dict(name="q3_read_hbm_k14_d4_spread_random", metric="useful_gbs", regime="clipped", ratio=1.21,
+             verdict="SNC4 higher (× 1.210, beyond ...); " + tm.VERDICT_CONFOUNDED, quadrant_value=571.0),
+        dict(name="q1_read_hbm_k14_d1_random", metric="useful_gbs", regime="unclipped", ratio=0.989,
+             verdict=tm.VERDICT_SAME, quadrant_value=224.7),
+        dict(name="q3_read_hbm_k04_d1_spread_random", metric="useful_gbs", regime="unclipped", ratio=1.13,
+             verdict="SNC4 higher (× 1.130; per core 1.130 ×); " + tm.VERDICT_CONFOUNDED, quadrant_value=65.7)])
+    spread = pd.DataFrame([
+        dict(node="cresco8-hbm14", kernel="read", scope="56 cores, one socket at a time", regime="clipped",
+             gbs_ratio=1.028, s0_ctrl_per_ghz=353.0, s1_ctrl_per_ghz=353.0, s1_gbs=586.9),
+        dict(node="cresco8-hbm13", kernel="read", scope="56 cores, one socket at a time (block q2q5)", regime="clipped",
+             gbs_ratio=0.967, s0_ctrl_per_ghz=413.0, s1_ctrl_per_ghz=369.6, s1_gbs=678.8),
+        dict(node="cresco8-hbm13", kernel="read", scope="14 cores, one domain (d1), local HBM", regime="unclipped",
+             gbs_ratio=1.0, s0_ctrl_per_ghz=math.nan, s1_ctrl_per_ghz=math.nan, s1_gbs=220.4)])
+    out = tm.node_evidence(comparison, spread)
+    assert out.iloc[1] is None and out.iloc[2] is None
+    text = out.iloc[0]
+    assert "0.981–0.989" in text and "≤ 3.3% on both nodes" in text and "6 × smaller than this case's 21%" in text
+    assert "(1.05–1.17 ×, socket-matched)" in text and "1.175" in text and text.endswith("not a separation.")
