@@ -1,0 +1,101 @@
+% TikZ diagrams of the Xeon Max 9480 socket and its two NUMA views.
+% Colours shared with plots.py: HBM maroon, DDR steel blue, hybrid ochre, Quadrant grey.
+\definecolor{hbm}{HTML}{822433}
+\definecolor{ddr}{HTML}{2F6F9F}
+\definecolor{hyb}{HTML}{C89B14}
+\definecolor{quad}{HTML}{7F7F7F}
+\definecolor{band}{HTML}{D9D9D9}
+
+\tikzset{
+  tile/.style={draw=black!70, fill=black!4, rounded corners=2pt, minimum width=2.3cm, minimum height=1.45cm},
+  hbmbox/.style={draw=hbm, fill=hbm!18, rounded corners=1pt, minimum width=1.5cm, minimum height=0.42cm, font=\tiny},
+  ddrbox/.style={draw=ddr, fill=ddr!15, rounded corners=1pt, minimum width=1.5cm, minimum height=0.42cm, font=\tiny},
+  numa/.style={draw, very thick, dashed, rounded corners=4pt},
+  lbl/.style={font=\scriptsize},
+  small/.style={font=\tiny},
+}
+
+% #1 = x offset, #2 = socket label. One socket: 4 tiles, each 14 cores, 1 HBM stack, 2 DDR5 channels.
+\newcommand{\SocketHW}[2]{%
+  \begin{scope}[xshift=#1]
+    \foreach \i/\x/\y in {0/0/1.75, 1/2.5/1.75, 2/0/0, 3/2.5/0} {
+      \node[tile] (t\i) at (\x,\y) {};
+      \node[small, align=center] at (\x,\y+0.25) {tile \i\\14 cores};
+    }
+    % EMIB links between tiles
+    \draw[thick, black!50] (t0) -- (t1); \draw[thick, black!50] (t2) -- (t3);
+    \draw[thick, black!50] (t0) -- (t2); \draw[thick, black!50] (t1) -- (t3);
+    % HBM stacks outside, DDR channels outside
+    \node[hbmbox] (h0) at (-0.4,3.0) {HBM 16 GiB};
+    \node[hbmbox] (h1) at (2.9,3.0) {HBM 16 GiB};
+    \node[hbmbox] (h2) at (-0.4,-1.25) {HBM 16 GiB};
+    \node[hbmbox] (h3) at (2.9,-1.25) {HBM 16 GiB};
+    \foreach \i in {0,...,3} \draw[hbm, thick] (h\i) -- (t\i);
+    \node[ddrbox, rotate=90] (d0) at (-1.55,1.75) {2$\times$DDR5};
+    \node[ddrbox, rotate=90] (d1) at (4.05,1.75) {2$\times$DDR5};
+    \node[ddrbox, rotate=90] (d2) at (-1.55,0) {2$\times$DDR5};
+    \node[ddrbox, rotate=90] (d3) at (4.05,0) {2$\times$DDR5};
+    \foreach \i in {0,...,3} \draw[ddr, thick] (d\i) -- (t\i);
+    \node[lbl, font=\scriptsize\bfseries] at (1.25,3.65) {#2};
+  \end{scope}
+}
+
+% Hardware: two sockets joined by UPI.
+\newcommand{\DrawHardware}{%
+  \begin{tikzpicture}[scale=0.82, transform shape]
+    \SocketHW{0cm}{socket 0}
+    \SocketHW{7.2cm}{socket 1}
+    \draw[<->, very thick, black!60] (4.4,0.9) -- node[above, small]{UPI} (5.6,0.9);
+  \end{tikzpicture}%
+}
+
+% Quadrant: per socket one DDR node with all 56 cores, one HBM node; addresses hashed over all 4 tiles.
+\newcommand{\DrawQuadrant}{%
+  \begin{tikzpicture}[scale=0.62, transform shape]
+    \SocketHW{0cm}{socket 0}
+    \draw[numa, ddr] (-1.95,-0.9) rectangle (4.45,2.65);
+    \node[ddr, lbl, fill=white, inner sep=1pt] at (1.25,-0.75) {node 0: 56 cores + 512 GB DDR};
+    \draw[numa, hbm] (-1.25,-1.6) rectangle (3.75,-0.9);
+    \draw[numa, hbm] (-1.25,2.65) rectangle (3.75,3.35);
+    \node[hbm, lbl, align=left, anchor=west] at (4.6,3.0) {node 2: 64 GiB HBM,\\one node, CPU-less};
+    \node[small, align=left, anchor=west] at (4.6,1.1) {every cache line hashed\\over all 4 HBM stacks\\(and all 8 DDR channels)};
+  \end{tikzpicture}%
+}
+
+% SNC4: per socket 4 domains = tile + its DDR (node 0-3) + its HBM (node 8-11).
+\newcommand{\DrawSNCfour}{%
+  \begin{tikzpicture}[scale=0.62, transform shape]
+    \SocketHW{0cm}{socket 0}
+    \draw[numa, black!70] (-2.0,1.0) rectangle (1.15,3.35);
+    \draw[numa, black!70] (1.35,1.0) rectangle (4.5,3.35);
+    \draw[numa, black!70] (-2.0,-1.6) rectangle (1.15,0.75);
+    \draw[numa, black!70] (1.35,-1.6) rectangle (4.5,0.75);
+    \node[small, align=left, anchor=west] at (4.75,3.0) {domain $d$ of socket 0:\\
+      14 cores + DDR node $d$ (128 GB)\\+ HBM node $8+d$ (16 GiB)};
+    \node[small, align=left, anchor=west] at (4.75,1.6) {lines stay on\\their own tile's\\controllers};
+  \end{tikzpicture}%
+}
+
+% Distance inset: SLIT seen from domain 0 of socket 0, measured with numactl -H on node 13.
+\newcommand{\SNCDistanceInset}{%
+  {\tiny\setlength{\tabcolsep}{2.5pt}%
+  \begin{tabular}{@{}lcccc@{}}
+    \toprule
+    from node 0 to & own & other tile & other socket \\
+    \midrule
+    DDR & \textbf{10} (0) & 12 (1--3) & 21 (4--7) \\
+    \textcolor{hbm}{HBM} & \textbf{13} (8) & 14 (9--11) & 23 (12--15) \\
+    \bottomrule
+  \end{tabular}}%
+}
+\newcommand{\QuadDistanceInset}{%
+  {\tiny\setlength{\tabcolsep}{2.5pt}%
+  \begin{tabular}{@{}lcc@{}}
+    \toprule
+    from node 0 to & own socket & other socket \\
+    \midrule
+    DDR & \textbf{10} (0) & 21 (1) \\
+    \textcolor{hbm}{HBM} & \textbf{13} (2) & 23 (3) \\
+    \bottomrule
+  \end{tabular}}%
+}
