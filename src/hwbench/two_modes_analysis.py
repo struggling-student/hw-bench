@@ -2946,8 +2946,10 @@ def q3_energy_figure(q3: pd.DataFrame, palette: Mapping[str, str], label: str = 
             fig.add_trace(go.Scatter(x=part.total_cores, y=part[key], mode="lines+markers", name=name, legendgroup=name,
                                      showlegend=col == 1, line=line, marker=dict(size=8, symbol=symbol, color=line["color"])),
                           row=1, col=col)
-    _band(fig, palette, 600, 700, 53, 59, row=1, col=1, label="P3c")
-    fig.update_yaxes(type="log")
+    _band(fig, palette, 600, 700, 53, 59, row=1, col=1)
+    fig.add_annotation(x=59, y=math.log10(700), text="P3c", showarrow=False, xanchor="right", yanchor="bottom",
+                       font=dict(size=12), row=1, col=1)  # annotation y on a log axis is in decades
+    fig.update_yaxes(type="log", tickvals=[300, 500, 700, 1000, 2000, 3000, 5000, 7000], ticktext=["300", "500", "700", "1000", "2000", "3000", "5000", "7000"])
     return _figure_style(fig, "Q3 · package energy per useful byte, HBM read", "Streaming cores on socket 0",
                          "pJ per useful byte (derived)", height=520)
 
@@ -3210,7 +3212,7 @@ def comparison_figure(comparison: pd.DataFrame, palette: Mapping[str, str]):
     fig.add_trace(go.Scatter(x=[None], y=[None], mode="lines", line=dict(color=palette["quadrant"], width=4),
                              name="confound bound (estimated); unbounded confounds not drawn"))
     fig = _figure_style(fig, "SNC4 against the Quadrant reference (ratio derived from measured values)",
-                        "SNC4 ÷ Quadrant reference", "", height=max(420, 140 + 24 * len(rows)))
-    fig.update_yaxes(autorange="reversed")
+                        "SNC4 ÷ Quadrant reference", "", height=max(420, 160 + 30 * len(rows)))
+    fig.update_yaxes(autorange="reversed", type="category", tickmode="array", tickvals=list(rows.name), ticktext=list(rows.name))
     fig.update_layout(margin=dict(l=330))
     return fig
