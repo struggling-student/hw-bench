@@ -409,3 +409,29 @@ to 2.0 GHz and the read rate rose 7% at nearly the same uncore clock.
 −0.10 to −0.35, package 345–365 W → −4.2%, −0.03 GHz, 353 W (**miss** on size: smaller than predicted; package hit).
 28 + 28 FMA −10% to −30% → −7.4% (**miss**, smaller). 56 + socket-1 FMA: socket 0 within ±2% → −1.3% (hit); socket 1
 "at its own PL1" → 280 W (**miss**: 56 FMA-spinning cores stay at 280 W, below PL1).
+
+### 2.9 `pages` (job 6101256, `flat-nocap_pages-20261213T192958Z`, 19:30–19:37)
+
+21 of 21 launches accepted. 56-core HBM read, random data, 6 s; array size varied (THP default `always`), and the
+8 GiB array with THP disabled (`madvise(MADV_NOHUGEPAGE)`, 34 MB of 8.6 GB in huge pages) and requested explicitly.
+
+| Array (read, 56 cores) | useful GB/s | ctrl GB/s | ctrl / useful | pass ms | uncore GHz | Δ useful vs 8 GiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 256 MiB | 481.6 | 207.0 | 0.43 | 0.56 | 1.68 | −11.5% |
+| 1 GiB | 539.1 | 482.9 | 0.90 | 2.0 | 1.52 | −0.9% |
+| 4 GiB | 535.4 | 515.2 | 0.96 | 8.2 | 1.53 | −1.6% |
+| **8 GiB (reference)** | **543.9** | 540.5 | 0.99 | 16.1 | 1.55 | — |
+| 16 GiB | 534.9 | 525.2 | 0.98 | 31.7 | 1.51 | −1.7% |
+| 8 GiB, THP off (4 KiB pages) | 535.7 | 534.3 | 1.00 | 15.9 | 1.55 | −1.5% |
+| 8 GiB, THP requested | 538.2 | 539.9 | 1.00 | 15.9 | 1.55 | −1.0% |
+
+**What this shows.** From 1 GiB up, the rate does not depend on array size or page size (within 1.7%); 4 KiB pages
+cost 1.5%, inside the day-to-day spread. Controller bytes below useful bytes at 1 and 4 GiB are cache hits, not a
+counting gap: the fraction served from cache (10% at 1 GiB, 4% at 4 GiB) matches the 112.5 MB L3 holding a fixed
+part of the array between passes (112.5 MB / 1.07 GB = 10.5%), which a strictly LRU cache would not do on a cyclic
+sweep. 1 GiB hugepages cannot beat the 2 MiB THP case by more than its 1.5% margin over 4 KiB pages: **page size is
+not a lever**, and the admin request for 1 GiB pages is ranked last.
+
+**Against the predictions.** 1 / 4 / 8 / 16 GiB within ±3% of each other (hit; 8 GiB 543.9 = `mix` read 543.1).
+256 MiB kernel 480–600 (481.6, hit at the edge); controller 0.70–1.00 × kernel (0.43, **miss**: more L3 reuse than
+predicted). THP off −3% to −12% (−1.5%, **miss**: smaller); THP requested ±2% (−1.0%, hit).

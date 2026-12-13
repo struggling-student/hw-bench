@@ -109,3 +109,7 @@ campaign ids are the directory names under `data/raw/nocap/`.
   scrubbed, committed. Neighbour work costs 1–7% and nothing helps; the PCU charges FMA neighbours mostly to the
   cores, little to the uncore. Predictions: direction right, size overestimated (HBM_CEILING.md §2.8).
 - 19:30 `pages` submitted: job 6101256, `flat-nocap_pages-20261213T192958Z`.
+- 19:37 `pages` (job 6101256, `flat-nocap_pages-20261213T192958Z`) COMPLETED 19:30–19:37, 21/21 accepted; fetched,
+  scrubbed, committed. Page and array size are not levers (≤ 1.7% from 1 GiB up). Controller < useful at 1 GiB
+  (0.90) checked as L3 residency (112.5 MB of 1.07 GB), not a counting gap.
+- 19:37 `tiers` submitted: job 6101258, `flat-nocap_tiers-20261213T193743Z`; then the closing anchor.
