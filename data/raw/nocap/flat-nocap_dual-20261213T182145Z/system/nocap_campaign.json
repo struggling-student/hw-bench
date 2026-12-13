@@ -1,0 +1,67 @@
+{
+  "block": "dual",
+  "campaign_id": "flat-nocap_dual-20261213T182145Z",
+  "declared": {
+    "core_clock": "nominally fixed",
+    "core_clock_mhz": 1900,
+    "power_cap": "none",
+    "source": "the administrators reconfiguration of the node; declared, not measured here"
+  },
+  "finished_utc": "2026-12-13T18:30:15Z",
+  "launch_method": "slurm_exclusive",
+  "measured_readback": {
+    "node_state": [
+      "system/node_state_start",
+      "system/node_state_end"
+    ],
+    "perf_per_launch": "records/<launch>.perf.csv.gz (CAS bytes, package and DRAM energy, uncore and PCU clocks, PCU power- and thermal-limit cycles, 100 ms)",
+    "summary": "system/nocap_summary.txt",
+    "turbostat_per_launch": "records/<launch>.turbostat.txt.gz (Bzy_MHz, PkgWatt, RAMWatt, UncMHz, PkgTmp per package, 100 ms)"
+  },
+  "node": "cresco8-hbm14",
+  "options": {
+    "HW_BENCH_SKIP_ISA": "",
+    "NOCAP_SUSTAINED_NTIMES": "",
+    "STREAMGAP_REPEATS": 3
+  },
+  "replicates": {
+    "anchor": "HBM ceiling: E6 56-core read, constants and random (flat-streamgap_e6-20261019T212743Z, flat-nocap_e6-20261209T121515Z)",
+    "dual": "run_campaign.py udual, read cases (flat-udual-20261031T182202Z)",
+    "e6": "scripts/streamgap_e6.sh (flat-streamgap_e6-20261019T212743Z)",
+    "e7c": "scripts/streamgap_e7c.sh (flat-streamgap_e7c-20261101T103151Z)",
+    "smoke": "run_campaign.py uidle + one counted 56-core HBM read",
+    "sustained": "new: two 120 s counted reads",
+    "uloaded": "run_campaign.py uloaded (flat-uloaded-20261019T211812Z)",
+    "ustreams": "run_campaign.py ustreams (flat-ustreams-20261019T205225Z)"
+  },
+  "schema_version": 1,
+  "slurm_job_id": "6101236",
+  "source_sha256": {
+    "benchmarks/streamgap/stream_gap.c": "598628e835f1f4c00795dff424f4577622800b46097dcdbe97d44633d8912cf3",
+    "scripts/nocap_campaign.sh": "d179a15b16f74dcef3ae2c5136ece4c69926aa12e4f977cea9f24d350741bf03",
+    "scripts/nocap_check.py": "68a1db263206f741e79a920954c91184b5b23093a3233fff6f08706286483188",
+    "scripts/run_campaign.py": "02d9204387ddf7193febbd0097d2862e2b1c4fe123d149b9ab72bdfd55ef251c",
+    "src/hwbench/execution.py": "f132adb478aa2f458cf2a2a22fea9bc006f9e27b9646e4b04e89ad6162c26234"
+  },
+  "started_utc": "2026-12-13T18:26:11Z",
+  "status": "completed",
+  "thermal_stop": {
+    "coretemp_crit_c": "82",
+    "limit_mc": 77000,
+    "margin_c": 5,
+    "pcu_thermal_cycles": "steady state: first 2 s and last 0.5 s of each launch excluded",
+    "poll_s": 1,
+    "tjmax_c": 82,
+    "tjmax_file": "<results-root>/flat-nocap_dual-20261213T182145Z/system/node_state_start/turbostat_header.txt",
+    "tjmax_source": "turbostat",
+    "turbostat_tcc_c": "82"
+  },
+  "topology": {
+    "s0_cpus": "0-55",
+    "s0_ddr": 0,
+    "s0_hbm": 2,
+    "s1_cpus": "56-111",
+    "s1_ddr": 1,
+    "s1_hbm": 3
+  }
+}
