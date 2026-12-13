@@ -796,3 +796,29 @@ def test_quadrant_socket_counters_read_each_socket_of_the_raw_records(tmp_path, 
     assert out[("both", 0)]["value"] == pytest.approx(300.0) and out[("both", 1)]["value"] == pytest.approx(290.0)
     assert out[("both", 0)]["ctrl_gbs"] == pytest.approx(298.0) and out[("both", 1)]["ctrl_gbs"] == pytest.approx(288.0)
     assert out[("both", 1)]["uncore_ghz"] == pytest.approx(1.6) and out[("both", 1)]["pcu_clip"] == pytest.approx(0.99)
+
+
+def test_socket_spread_compares_the_two_sockets_of_one_node():
+    def socket_case(name, gbs, ctrl, clock, socket, **kw):
+        return row(name, gbs=gbs, ctrl_gbs=ctrl, uncore_ghz=clock, pcu_clip=1.0, layout=None, question="Q5",
+                   total_cores=56, tier="hbm", mem_role="local_hbm", sockets=str(socket), **kw)
+    cases = frame(socket_case("anchor_q2q5_read_hbm_k14_d4_random", 701.7, 697.6, 1.688, 0),
+                  socket_case("q5_read_hbm_k14_s1_random", 678.8, 672.9, 1.820, 1, uncore_ghz_s1=1.820, ctrl_gbs_s1=672.9,
+                              pcu_clip_s1=0.99),
+                  socket_case("q5_read_hbm_k14_d8_random", 1380.5, 1372.7, 1.74, "0,1", socket_gbs={"s0": 693.4, "s1": 688.3},
+                              ctrl_gbs_s0=688.5, ctrl_gbs_s1=683.7, uncore_ghz_s0=1.694, uncore_ghz_s1=1.778,
+                              pcu_clip_s0=1.0, pcu_clip_s1=0.99))
+    quadrant = {("one", 0): dict(value=571.2, ctrl_gbs=568.2, uncore_ghz=1.609, pcu_clip=0.99, campaign="q", case="s0"),
+                ("one", 1): dict(value=586.9, ctrl_gbs=584.4, uncore_ghz=1.654, pcu_clip=0.99, campaign="q", case="s1")}
+    q1b = pd.DataFrame([dict(domain="s0d0", name="q1_read_hbm_k14_d1_random", gbs=222.3),
+                        dict(domain="s1d0", name="gtile_read_hbm_k14_s1d0_random", gbs=223.3)])
+    out = tm.socket_spread_table(cases, quadrant, q1b)
+    hbm14 = out[out.node.eq("cresco8-hbm14")].iloc[0]
+    assert hbm14.gbs_ratio == pytest.approx(586.9 / 571.2) and hbm14.per_ghz_ratio == pytest.approx(1.0, abs=0.002)
+    one = out[out.scope.str.startswith("56 cores, one socket") & out.node.eq("cresco8-hbm13")].iloc[0]
+    assert one.per_ghz_ratio == pytest.approx((672.9 / 1.820) / (697.6 / 1.688)) and one.regime == "clipped"
+    both = out[out.scope.str.contains("both sockets at once") & out.node.eq("cresco8-hbm13")].iloc[0]
+    assert (both.s0_gbs, both.s1_gbs) == (693.4, 688.3) and both.uncore_ratio == pytest.approx(1.778 / 1.694)
+    domain = out[out.scope.str.contains("one domain")].iloc[0]
+    assert domain.gbs_ratio == pytest.approx(223.3 / 222.3) and math.isnan(domain.per_ghz_ratio)
+    assert tm.socket_spread_table(pd.DataFrame(), None, None).empty

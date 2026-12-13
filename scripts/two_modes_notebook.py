@@ -123,7 +123,7 @@ if not listed:
 SECTION_TABLES = ['cases', 'comparison', 'drift', 'audit_blocks', 'node_state', 'snc4_q1', 'snc4_q2', 'snc4_q3', 'rank_q3',
                   'snc4_q4', 'q4_thp', 'snc4_q5', 'snc4_q6', 'snc4_q7', 'snc4_q8', 'q8_shares', 'q9', 'q1b', 'q4b',
                   'q4b_all', 'q6b', 'q9b', 'q10', 'q11', 'decomposition', 'node_confound', 'triad_read', 'limitations',
-                  'ctrl_useful', 'q1c', 'q4b_classes', 'q9_members']
+                  'ctrl_useful', 'q1c', 'q4b_classes', 'q9_members', 'socket_spread']
 if listed:
     for name, frame in dict(launches=runs, acceptance=audit_all, predictions=predictions,
                             labels=tm.label_table(*tables.values(), predictions, synthetic=SYNTHETIC),
@@ -454,6 +454,23 @@ if ready(ctrl, 'controller over useful bytes (blocks q4 and q7q8)'):
     say('**Controller bytes per useful byte of the page interleave (derived from measured rates).** '
         + tm.INTERLEAVE_NOTE)
     table(ctrl.drop(columns=['reading']))
+"""),
+        md("""### 13c. Chip spread: the two sockets of one node
+
+What a chip can change, measured: every node and kernel where both sockets ran under the same protocol, with each socket's useful GB/s, uncore clock and controller GB/s per uncore GHz (ratio of the medians, derived) and socket 1 ÷ socket 0. hbm14 (Quadrant) comes from the reference campaign `flat-bandwidth-search-20261101T112108Z` (56-core reads, one socket at a time and both at once; per-socket controller CAS from the raw records), hbm13 (SNC4) from block q2q5 (the Triad's socket-0 run from q3b) and, unclipped, the one-domain reads of every domain (Q1b; socket 1 from `gtile`), useful GB/s only."""),
+        code("""spread = tables['socket_spread']
+if ready(spread, 'the chip spread (both sockets of one node)'):
+    table(spread)
+    clipped = spread[spread.regime.eq('clipped')]
+    unclipped = spread[spread.regime.eq('unclipped')]
+    per_node = ', '.join(f"{node}: {(part.gbs_ratio - 1).abs().max():.1%} in useful GB/s, "
+                         f"{(part.per_ghz_ratio - 1).abs().max():.1%} in per GHz"
+                         for node, part in clipped.groupby('node'))
+    say('**Spread (derived), clipped, largest |socket 1 ÷ socket 0 − 1|:** ' + per_node
+        + (f"; unclipped one-domain reads {unclipped.gbs_ratio.min():.3f}–{unclipped.gbs_ratio.max():.3f}." if len(unclipped) else '.')
+        + ' Within one node and one mode the sockets agree in clipped useful GB/s, but on hbm13 they differ in bytes per '
+          'uncore cycle: socket 1 runs a faster uncore for the same or lower bandwidth. So the per-GHz factor of 13b '
+          'carries chip variation as well as the clock does.')
 """),
         md("""**Same-node evidence (cited, not measured here).** TinyLlama.c ran on one machine before and after its 4 December 2026 change from Flat/Quadrant to Flat/SNC4 (`~/University/TinyLlama.c-snc4/docs/results/snc4-quadrant.md`; that file calls the machine node B in Quadrant and node E in SNC4 and does not name the host; the campaign coordinator identifies it as hbm13). Its headline cell, 8B HBM on one socket, 128 × 512 tokens, decode: Quadrant 49.22 [49.08–49.26] tok/s (5 launches, measured), SNC4 domain ranks 57.81 [57.70–57.89] tok/s (measured), ratio 1.175 [1.171–1.180] (derived); SNC4 socket ranks decode 0.68–0.88 × Quadrant (derived, the file's summary over its cells). There the node is the same and the gain needs domain-aware ranks, consistent with a part of the bandwidth gain belonging to the mode. Its own confounds: engine tree `b227bf5` against `3391d46`, firmware before the maintenance unrecorded, mostly single-launch Quadrant references."""),
         md("""## 14. The predictions

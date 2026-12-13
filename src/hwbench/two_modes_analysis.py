@@ -128,7 +128,9 @@ COLUMN_LABELS.update({
                               "effective_latency_ns", "mixed_per_core", "alone_per_core", "mixed_over_alone",
                               "slowdown")},
     **{k: "estimated" for k in ("confound_bound", "ref_confound_bound", "mechanism", "lines_per_core")},
-    **{k: "measured" for k in ("gbs_min", "gbs_max", "gbs_median", "node_gib", "alone_pcu_clip", "alone_uncore_ghz")},
+    **{k: "measured" for k in ("gbs_min", "gbs_max", "gbs_median", "node_gib", "alone_pcu_clip", "alone_uncore_ghz",
+                               "s0_gbs", "s1_gbs", "s0_uncore_ghz", "s1_uncore_ghz", "s0_pcu_clip", "s1_pcu_clip")},
+    **{k: "derived" for k in ("gbs_ratio", "uncore_ratio", "s0_ctrl_per_ghz", "s1_ctrl_per_ghz", "per_ghz_ratio")},
     **{k: "derived" for k in ("ratio_min", "ratio_max")},
 })
 
@@ -2471,6 +2473,93 @@ def q1b_table(cases: pd.DataFrame) -> pd.DataFrame:
     return frame
 
 
+SOCKET_SPREAD_COLUMNS = [
+    "node", "mode", "kernel", "scope", "regime", "s0_case", "s1_case", "s0_gbs", "s1_gbs", "gbs_ratio",
+    "s0_uncore_ghz", "s1_uncore_ghz", "uncore_ratio", "s0_ctrl_per_ghz", "s1_ctrl_per_ghz", "per_ghz_ratio",
+    "s0_pcu_clip", "s1_pcu_clip"]
+#: The SNC4 (hbm13) pairs of the chip spread: (kernel, scope, socket-0 case, socket-1 case); "·half" takes the
+#: socket's half of the two-socket case.
+SNC4_SOCKET_PAIRS = (
+    ("read", "56 cores, one socket at a time (block q2q5)", "anchor_q2q5_read_hbm_k14_d4_random", "q5_read_hbm_k14_s1_random"),
+    ("read", "56 cores per socket, both sockets at once", "q5_read_hbm_k14_d8_random·half", "q5_read_hbm_k14_d8_random·half"),
+    ("triad", "56 cores, one socket at a time (s0 block q3b, s1 block q2q5)", "q3_triad_hbm_k14_d4_spread_random",
+     "q5_triad_hbm_k14_s1_random"),
+    ("triad", "56 cores per socket, both sockets at once", "q5_triad_hbm_k14_d8_random·half", "q5_triad_hbm_k14_d8_random·half"),
+)
+
+
+def _socket_side(cases: pd.DataFrame, name: str, k: int) -> dict[str, Any] | None:
+    """Useful GB/s, uncore GHz, controller GB/s and clipping of socket ``k`` in an SNC4 case (its half when
+    ``name`` ends in "·half")."""
+
+    half = name.endswith("·half")
+    hit = cases[cases.name.eq(name.removesuffix("·half")) & cases["mode"].eq("snc4")]
+    if hit.empty:
+        return None
+    row = hit.iloc[0]
+    if half:
+        socket_gbs = row.get("socket_gbs") or {}
+        useful = _num(socket_gbs.get(f"s{k}")) if isinstance(socket_gbs, Mapping) else None
+    else:
+        useful = _num(row.get("gbs"))
+    clock = _num(row.get(f"uncore_ghz_s{k}")) or (None if half else _num(row.get("uncore_ghz")))
+    ctrl = _num(row.get(f"ctrl_gbs_s{k}")) or (None if half else _num(row.get("ctrl_gbs")))
+    clip = _num(row.get(f"pcu_clip_s{k}"))
+    clip = clip if clip is not None else (None if half else _num(row.get("pcu_clip")))
+    return dict(case=row["name"] + (f" (socket {k})" if half else ""), gbs=useful, uncore_ghz=clock, ctrl_gbs=ctrl,
+                pcu_clip=clip)
+
+
+def socket_spread_table(cases: pd.DataFrame, quadrant_sockets: Mapping[tuple[str, int], Mapping[str, Any]] | None = None,
+                        q1b: pd.DataFrame | None = None) -> pd.DataFrame:
+    """The chip spread: the two sockets of one node under the same protocol (all measured; ratios derived).
+
+    Per node and kernel where both sockets were measured: useful GB/s, uncore GHz and controller GB/s per uncore
+    GHz of each socket (ratio of the medians), and socket 1 ÷ socket 0. hbm14 (Quadrant) from the reference
+    campaign's 56-core reads (:func:`quadrant_socket_counters`), one socket at a time and both at once; hbm13
+    (SNC4) from block q2q5 (and q3b's socket-0 Triad), one socket at a time and both at once; and the unclipped
+    one-domain reads of every domain (Q1b, socket 1 from ``gtile``), useful GB/s only. The measured bound on what
+    a chip can change: about 3% in clipped useful GB/s on both nodes, up to 11% in per GHz on hbm13.
+    """
+
+    rows = []
+
+    def add(node, mode, kernel, scope, s0, s1):
+        if not s0 or not s1 or not s0.get("gbs") or not s1.get("gbs"):
+            return
+        per = [x["ctrl_gbs"] / x["uncore_ghz"] if x.get("ctrl_gbs") and x.get("uncore_ghz") else math.nan for x in (s0, s1)]
+        clips = [_num(x.get("pcu_clip")) for x in (s0, s1)]
+        regime = ("clipped" if all(c is not None and c >= CLIPPED for c in clips) else
+                  "unclipped" if all(c is not None and c <= UNCLIPPED for c in clips) else "partly clipped")
+        u0, u1 = _num(s0.get("uncore_ghz")), _num(s1.get("uncore_ghz"))
+        rows.append(dict(node=node, mode=mode, kernel=kernel, scope=scope, regime=regime, s0_case=s0["case"],
+                         s1_case=s1["case"], s0_gbs=s0["gbs"], s1_gbs=s1["gbs"], gbs_ratio=s1["gbs"] / s0["gbs"],
+                         s0_uncore_ghz=u0, s1_uncore_ghz=u1, uncore_ratio=u1 / u0 if u0 and u1 else math.nan,
+                         s0_ctrl_per_ghz=per[0], s1_ctrl_per_ghz=per[1], per_ghz_ratio=per[1] / per[0],
+                         s0_pcu_clip=clips[0], s1_pcu_clip=clips[1]))
+
+    quadrant_sockets = quadrant_sockets or {}
+    for scope, label in (("one", "56 cores, one socket at a time"), ("both", "56 cores per socket, both sockets at once")):
+        sides = [quadrant_sockets.get((scope, k)) for k in (0, 1)]
+        if all(sides):
+            add("cresco8-hbm14", "quadrant", "read", label,
+                *(dict(x, case=f"{x['campaign']} {x['case']}" + (f" (socket {k})" if scope == "both" else ""),
+                       gbs=x["value"]) for k, x in enumerate(sides)))
+    if cases is not None and len(cases):
+        for kernel, scope, a, b in SNC4_SOCKET_PAIRS:
+            add("cresco8-hbm13", "snc4", kernel, scope, _socket_side(cases, a, 0), _socket_side(cases, b, 1))
+    if q1b is not None and len(q1b):
+        by_domain = q1b.set_index("domain")
+        for index in range(4):
+            if f"s0d{index}" in by_domain.index and f"s1d{index}" in by_domain.index:
+                a, b = by_domain.loc[f"s0d{index}"], by_domain.loc[f"s1d{index}"]
+                hits = cases[cases.name.isin([a["name"], b["name"]]) & cases["mode"].eq("snc4")].set_index("name")
+                add("cresco8-hbm13", "snc4", "read", f"14 cores, one domain (d{index}), local HBM",
+                    dict(case=a["name"], gbs=a["gbs"], pcu_clip=hits.pcu_clip.get(a["name"])),
+                    dict(case=b["name"], gbs=b["gbs"], pcu_clip=hits.pcu_clip.get(b["name"])))
+    return pd.DataFrame(rows, columns=SOCKET_SPREAD_COLUMNS)
+
+
 def q4b_matrix(cases: pd.DataFrame) -> pd.DataFrame:
     """Q4b: socket 0's 4x4 cross-tile read matrix, tidy: reader domain x HBM node's tile.
 
@@ -2828,6 +2917,7 @@ def build_snc4_tables(runs: pd.DataFrame, reference: pd.DataFrame | None = None,
         q1c=q1c_table(cases),
     )
     tables["node_confound"] = node_confound_table(tables["decomposition"], comparison)
+    tables["socket_spread"] = socket_spread_table(cases, quadrant_sockets, tables["q1b"])
     if len(tables["snc4_q5"]):
         tables["snc4_q5"] = _q5_reference(tables["snc4_q5"], comparison)
     tables["snc4_q8"] = _q8_reference(q8, comparison) if len(q8) else q8
