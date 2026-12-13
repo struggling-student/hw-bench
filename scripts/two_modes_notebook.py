@@ -107,7 +107,7 @@ else:
     assert not audit_all.synthetic.any(), 'configs/two_modes.json lists synthetic records'
 reference = tm.load_reference(ROOT)
 quadrant_states = tm.load_node_states(ROOT)
-tables = tm.build_snc4_tables(runs, reference, check_runs)
+tables = tm.build_snc4_tables(runs, reference, check_runs, counters=tm.counter_references(ROOT))
 tables['audit_blocks'] = tm.audit_by_block(audit_all)
 tables['node_state'] = tm.node_state_table(DATA, [c for ids in (MANIFEST['campaigns'].get('snc4') or [],
                                                                   checks['campaigns'].get('snc4') or []) for c in ids])
@@ -120,7 +120,7 @@ if not listed:
         'to analyse. List the fetched block campaigns there, by mode, and rebuild this notebook.')
 SECTION_TABLES = ['cases', 'comparison', 'drift', 'audit_blocks', 'node_state', 'snc4_q1', 'snc4_q2', 'snc4_q3', 'rank_q3',
                   'snc4_q4', 'q4_thp', 'snc4_q5', 'snc4_q6', 'snc4_q7', 'snc4_q8', 'q8_shares', 'q9', 'q1b', 'q4b',
-                  'q4b_all', 'q6b', 'q9b', 'q10', 'q11']
+                  'q4b_all', 'q6b', 'q9b', 'q10', 'q11', 'decomposition', 'node_confound']
 if listed:
     for name, frame in dict(launches=runs, acceptance=audit_all, predictions=predictions,
                             labels=tm.label_table(*tables.values(), predictions, synthetic=SYNTHETIC),
@@ -331,17 +331,37 @@ if ready(q11, 'Q11 (block gplace)'):
 """),
         md("""## 13. SNC4 against the Quadrant reference
 
-Every SNC4 case with its Quadrant reference value, the ratio (derived), the match quality, the confounds (each with its estimated bound) and the verdict: "no difference (within 5%)", "can't separate mode from node" (beyond 5% but inside a confound bound), "SNC4 higher" / "SNC4 lower" (beyond 5% and every quantified confound), or "no reference". Aliases (`same_as`) repeat a measured case under a second name and are shown, not counted twice."""),
+Every SNC4 case with its Quadrant reference value, the ratio (derived), the match quality, the confounds and the verdict. Every Quadrant reference ran on cresco8-hbm14 (`quadrant_node_states.csv`, column `node`) and every SNC4 campaign on cresco8-hbm13, so every case carries the **different-node confound**, which no Quadrant campaign spread bounds (the 9.7% of the 56-core read is campaign-to-campaign spread on hbm14, not chip-to-chip variation). No GB/s difference therefore reads plain "SNC4 higher". Verdicts: "no difference (within 5%)"; "can't separate mode from node" when a bounded confound (`confound_bound`, estimated; `inf` for a different CPU layout or kernel) explains the difference or when controller and uncore counters are missing on a side; otherwise the ratio is split into factors (section 13b) and reads "SNC4 higher: X of the gain attributed to the mode, Y not separable"; "no reference". Aliases (`same_as`) repeat a measured case under a second name and are shown, not counted twice."""),
         code("""comparison = tables['comparison']
 if ready(comparison, 'the comparison'):
     table(comparison[['name', 'question', 'metric', 'snc4_value', 'snc4_low', 'snc4_high', 'launches', 'quadrant_value',
                       'quadrant_min', 'quadrant_max', 'ratio', 'match_quality', 'quadrant_campaign', 'quadrant_date',
                       'launch_method', 'confound_bound', 'verdict', 'confounds', 'same_as']])
     counted = comparison[comparison.same_as.isna()]
-    say('**Verdicts:** ' + ', '.join(f'{v} {n}' for v, n in counted.verdict.value_counts().items()) + '.')
+    say('**Verdicts:** ' + ', '.join(f'{v} {n}' for v, n in counted.verdict.str.split(':').str[0].value_counts().items())
+        + ' (a split difference counts under its direction; its shares are in the table and in 13b).')
     if counted.verdict.ne(tm.VERDICT_NO_REFERENCE).any():
         figure(tm.comparison_figure(comparison, PALETTE), 'snc4_vs_quadrant')
 """),
+        md("""### 13b. The node confound: which part of a difference belongs to the mode
+
+Useful GB/s = uncore GHz × (controller GB/s per uncore GHz) × (useful ÷ controller bytes), so a ratio SNC4 ÷ Quadrant is the product of three factors (all derived from measured values):
+
+* **uncore clock factor**: the clock the package reaches at its power limit. A different chip of the same SKU, microcode and BIOS shifts it, so it is reported as "can't separate mode from node";
+* **controller GB/s per uncore GHz factor**: the bytes moved per uncore cycle, which a different part of the same SKU, microcode, BIOS and power limit does not shift: **attributed to the mode (derived), reason: same SKU/microcode/BIOS/power limit**;
+* **useful ÷ controller bytes factor**: the kernel's byte accounting, neither mode nor node.
+
+The shares split ln(ratio). The product of the medians of the factors must reproduce the measured ratio: `residual` is the check. The rule is the same for clipped cases (PCU clipping ≥ 90% on both sides) and for the others; for an unclipped case the per-core rate is compared too (`per_core_ratio` in section 13), and a case without counters on both sides stays "can't separate mode from node". The Triad on 4 × 14 cores has no counters in its primary reference (`flat-thesis-20261011T183750Z`, one launch); its factors use the same harness's `flat-ustreams-20261019T205225Z` 56-core Triad (SSH, 19 October 2026; median of the steady windows with the socket-0 package within 2% of PL1, measured). The P3f uncore comparison is the clock-factor row of each clipped read below."""),
+        code("""decomposition, node_rows = tables['decomposition'], tables['node_confound']
+if ready(decomposition, 'the factor split (counters on both sides)'):
+    table(decomposition.drop(columns=['confounds']))
+    worst = decomposition.residual.abs().max()
+    say(f'**Check:** the product of the three factors reproduces every measured ratio within {worst:.2%} (derived).')
+    figure(tm.decomposition_figure(decomposition, PALETTE), 'node_confound_factors')
+if ready(node_rows, 'the node-confound rows'):
+    table(node_rows)
+"""),
+        md("""**Same-node evidence (cited, not measured here).** TinyLlama.c ran on one machine before and after its 4 December 2026 change from Flat/Quadrant to Flat/SNC4 (`~/University/TinyLlama.c-snc4/docs/results/snc4-quadrant.md`; that file calls the machine node B in Quadrant and node E in SNC4 and does not name the host; the campaign coordinator identifies it as hbm13). Its headline cell, 8B HBM on one socket, 128 × 512 tokens, decode: Quadrant 49.22 [49.08–49.26] tok/s (5 launches, measured), SNC4 domain ranks 57.81 [57.70–57.89] tok/s (measured), ratio 1.175 [1.171–1.180] (derived); SNC4 socket ranks decode 0.68–0.88 × Quadrant (derived, the file's summary over its cells). There the node is the same and the gain needs domain-aware ranks, consistent with a part of the bandwidth gain belonging to the mode. Its own confounds: engine tree `b227bf5` against `3391d46`, firmware before the maintenance unrecorded, mostly single-launch Quadrant references."""),
         md("""## 14. The predictions
 
 P1a–P8 (§3, frozen before any two-mode data) and G1–G15 (§3.1, frozen before the gap blocks) against the data. `measured` gives the values (labels in `label`), `in_range` whether the frozen (estimated) range held, `verdict` on four levels with a one-line reason: **held** (the statement and the frozen range both hold), **partly held** (the statement holds, the frozen range is missed; the reason gives the miss), **failed** (the statement fails), **inconclusive** (the data cannot decide). A cross-mode statement inside a confound is inconclusive; a both-modes statement whose Quadrant half needs a Quadrant block is failed when its SNC4 half fails, else inconclusive (`snc4_half` keeps the SNC4 half's verdict). A failed prediction is a valid answer."""),
