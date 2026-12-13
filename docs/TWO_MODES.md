@@ -91,6 +91,41 @@ streaming cores, per domain or per socket, in either mode, beats the full-core p
 in GB/s or in pJ per byte. The useful answer is where the plateau starts (predicted 48–52 cores per socket, k = 12
 per domain): the cores above that can do other work without costing bandwidth.
 
+### 3.1 SNC4 gap blocks: questions and predictions (2026-12-13, frozen before any gap block runs)
+
+Written after the two SNC4 smoke blocks of 2026-12-13 (`snc4-twomodes_smoke-20261213T165447Z`, `…T170256Z`) and
+before any other block's data. The gap blocks run on the SNC4 node only (`docs/SNC4_CAMPAIGN_LOG.md` says why each
+exists). Priors from the smoke blocks (measured, single launches): 56-core anchor 704–705 GB/s, one domain local
+HBM 223–224, cross-tile (index + 1) 143, page interleave over the socket's 4 HBM nodes 192, idle local HBM chase
+127 ns. Every range is **estimated**; the 5% threshold applies.
+
+| Id | Question | Launches (block) |
+| --- | --- | --- |
+| Q1b | Does the per-domain ceiling hold on the other socket? | 14 cores of each socket-1 domain on its local HBM (`gtile`) |
+| Q4b | Does the cross-tile penalty depend on which tile? | 14 cores of each socket-0 domain reading each other tile's HBM; 4 domains reading tile + 1 and tile + 2 at once (`gtile`) |
+| Q6b | Does cross-tile latency depend on which tile? | idle chase from domain 0 to the HBM and DDR of tiles + 2 and + 3 (`gtile`) |
+| Q10 | What does each software placement give, for one domain and for one process on the whole socket? | membind over local DDR + HBM, page interleave over local HBM + DDR; one 56-thread process with first touch over the 4 HBM nodes, bound to one HBM node, or left to the OS default; one 112-thread process over both sockets (`gplace`) |
+| Q11 | What happens beyond 16 GiB of HBM per domain? | 14 cores, `--preferred` local HBM with spill at 12, 20, 28 GiB; membind over local + next-tile HBM at 20 GiB; 56-thread first touch at 48 GiB (`gplace`) |
+| Q9b | Does concurrent HBM + DDR reading beat HBM only, per domain and per socket? | h of 14 cores per domain on local HBM, 14 − h on local DDR: h = 12, 13 on one domain; h = 7, 10, 12, 13 on all four domains (`ghybrid`) |
+
+| Id | Prediction | Range (estimated) | Basis | Confidence |
+| --- | --- | --- | --- | --- |
+| G1 | Socket-1 domains read like socket-0 domains | each within 5% of s0d0 (223 GB/s) | identical tiles | high |
+| G2 | The cross-tile read rate depends on the pair of tiles: max / min over the 12 ordered pairs ≥ 1.10 | 0.55–0.75 × local for each pair | SLIT is flat (14), but tiles sit at different mesh distances; the engine data of 9 Dec ranked the three tiles 0.77 / 0.64 / 0.60 (derived) | low |
+| G3 | Cross-tile idle latency (tiles + 2, + 3) | +5–25 ns over local HBM for every tile, the tiles within 10 ns of each other | as P6b | medium |
+| G4 | 4 domains × 14 cores all reading a cross tile at once | 0.55–0.80 × the all-local anchor (≈ 390–565 GB/s) | every byte crosses the mesh: more uncore power per byte under the 350 W limit | medium |
+| G5 | membind over the domain's own DDR + HBM nodes puts the pages on DDR | ≥ 95% of pages on the DDR node; rate within 5% of the local DDR read | MPOL_BIND allocates from the nearest allowed node, the CPUs' own DDR node | high |
+| G6 | Page interleave over the domain's HBM + DDR | 0.45–0.65 × local HBM | half the pages behind 2 DDR channels | medium |
+| G7 | Capacity spill, one domain: 12 GiB fits; 20 and 28 GiB spill to DDR | 12 GiB within 5% of local; 20 GiB 0.80–0.95 ×; 28 GiB 0.65–0.85 × | the threads whose arrays spill read DDR | medium |
+| G8 | membind over local + next-tile HBM, 20 GiB | 0.85–0.97 × local | local node first, about 4 GiB on the next tile | medium |
+| G9 | One 56-thread process, first touch over the socket's 4 HBM nodes | within 5% of the 4-process anchor; pages within 5% of a quarter per node | each thread first-touches its own array on its own tile's HBM | high |
+| G10 | One 56-thread process bound to one HBM node | 250–400 GB/s | one stack serves the socket; three quarters of the cores read across tiles | low |
+| G11 | One 56-thread process with the OS default (no memory policy): the pages land on DDR | 0.30–0.40 × the anchor | default local allocation goes to the CPUs' own (DDR) nodes | high |
+| G12 | One 112-thread process, first touch over all 8 HBM nodes | 1.90–2.05 × the 56-thread one (G9) | independent sockets (P5) | medium |
+| G13 | 56-thread first touch at 48 GiB (12 GiB per HBM node) | within 5% of the 8 GiB case | capacity, not rate, changes | medium |
+| G14 | Hybrid, one domain, h = 12 and 13 | 0.90–1.00 × the HBM-only domain | 14 cores are concurrency-limited; a DDR core moves fewer bytes than an HBM core | medium |
+| G15 | **Hybrid on the whole socket**: no split beats the HBM-only anchor by ≥ 5% | best of h = 7, 10, 12, 13: 0.90–1.05 × anchor; h = 7 below 0.85 × | the socket is clipped at 350 W with 56 HBM cores; DDR traffic also costs package power | low |
+
 ## 4. Blocks, in order, with stop conditions
 
 Each block is one exclusive Slurm job per node (`scripts/submit_two_modes.sh MODE BLOCK`), and Lucian approves blocks one
