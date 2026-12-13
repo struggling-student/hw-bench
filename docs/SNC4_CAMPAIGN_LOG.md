@@ -435,6 +435,25 @@ Spot check from raw: the q3a anchor r1 has uncore s0 1.682 GHz and ctrl/useful 0
 table. Accepted rating choices: P3d is rated on SNC4 alone (its statement names no mode); P3f compares reads only
 (its Triad references are a different kernel).
 
+## Phase 6: lead's sceptical review (22:10)
+
+Physics cross-checks of results not checked block by block (derived):
+- 363 W / 690 GB/s = 526 pJ/B, as reported.
+- A one-domain page interleave over local DDR and local HBM reads 135 GB/s: half the pages are on DDR, which caps at
+  67, so the alternating stream is DDR-bound (2 × 67 = 134).
+- Cross-socket read at 40 GB/s with 248 ns idle latency means about 11 lines in flight per core, against about 34
+  locally, which points to a concurrency limit on remote requests (mechanism estimated).
+- The anchor is about 175 GB/s per HBM stack, 43% of a stack's 409.6 GB/s peak, plausible under power clipping.
+- Triad moves more controller bytes per uncore cycle than read (473 against 414 on socket 0); writes are posted, so a
+  Triad byte needs fewer request round trips.
+
+Nothing contradicts physics. The open items are mechanisms, not numbers: the DDR step, the hybrid interference, the
+cross-socket gap and the 3.5% of one-domain interleave bytes that bypass the controllers.
+
+Analysis review 3 (`a057c9f`…`31627f5`, merged `f133aa7`) also moved P4f from partly held to inconclusive, because its
+rating rested on the withdrawn attribution. Final totals: 40 predictions, 16 held, 8 partly held, 10 failed,
+6 inconclusive (`TWO_MODES.md` §5).
+
 ## Jobs
 
 All on cresco8-hbm13, exclusive, times from `sacct` (2026-12-13, local time). Staged from `hw-bench-stage` at `6c5eced`
