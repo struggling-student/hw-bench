@@ -225,3 +225,55 @@ Median of the last 20 s over seconds 2–22: 1.001 (constants), 1.002 (random); 
 
 **Against the predictions.** Random 528.7 in 505–530: hit. Constants 574.2 against 540–570: miss by +0.7%. Stability
 rows all hit. Nothing slower than the 1 s PL1 window acts: the 6 s lever launches see the steady state.
+
+### 2.5 `burst` (job 6101238, `flat-nocap_burst-20261213T183107Z`, 18:31–18:47)
+
+12 of 12 launches complete (0 wrong, 0 thermal-limit cycles, max package 57 °C). Each launch is 6 cycles of 2.5 s of
+passes after 6 s idle (`OMP_WAIT_POLICY=passive`, the waiting threads sleep), sampled with perf `FAST_EVENTS` at
+10 ms and turbostat at 10 ms. Reduction: `analysis/ceiling/burst.py`; binned output in
+`analysis/ceiling/out/burst_bins.csv` (50 ms bins, median over 18 cycles) and `burst_alignment.csv`.
+
+**Real resolution.** perf intervals are 11.6 ms (measured, each read takes about 1.6 ms); turbostat 10.3 ms; one
+56-core pass lasts 9–10 ms (Copy) to 11 ms (read). Burst onsets in perf are aligned to the kernel's cycle start with
+a per-launch offset whose spread over the 6 cycles is 5–15 ms, i.e. about one interval. The interval that contains
+the onset is a mixture of idle and load; its uncore readings above 2.5 GHz (35 intervals, all within 20 ms of an
+onset) are timing artefacts and are not used. Anything faster than about 12 ms (including the 11.7 ms PL2 window)
+is below the resolution; the first fully loaded interval starts 12–23 ms after the onset.
+
+| Phase (median over 18 cycles, socket 0) | ctrl GB/s | uncore GHz | core MHz (APERF) | pkg W | PCU power clip | ctrl/GHz |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| read 56, constants: idle before | 0 | 2.50 | 2600 | 239–248 | 0% | — |
+| read 56, constants: 0.1–1.6 s | 510 | 1.57 | 2585 | 374 | 100% | 324 |
+| read 56, constants: 1.9–2.45 s | 544 | 1.60 | 2000 | 347 | 100% | 341 |
+| read 56, random: 0.1–1.6 s / 1.9–2.45 s | 502 / 512 | 1.51 / 1.51 | 2478 / 1911 | 377 / 348 | 100% | 332 / 339 |
+| Copy NT 56, constants: 0.1–1.6 s / 1.9–2.45 s | 568 / 567 | 1.58 / 1.58 | 2586 / 2586 | 349 / 350 | 100% | 360 / 359 |
+| read 28, constants: 0.1–1.6 s / 1.9–2.45 s | 392 / 375 | 2.38 / 2.20 | 2313 / 2198 | 379 / 352 | 100% | 164 / 170 |
+
+Highest single intervals at 56 cores: Copy NT 730 ctrl GB/s at 2.02 GHz uncore (κ 361), 51 ms after onset; read
+constants 659 at 1.84 GHz (κ 358) and random 616 at 1.70 GHz, both at 1.7 s, the moment the core clock falls. Every
+interval with real traffic at 56 cores is clipped (no 56-core interval with clip < 5%); unclipped intervals occur
+only with 28 cores in the first 25–35 ms (126 intervals, 340–420 GB/s at 2.2–2.5 GHz).
+
+**What the burst shows (measured).** (1) The PCU clips the uncore within the first fully loaded interval
+(≤ 23 ms) after 6 s idle at 56 cores: no unconstrained state is observable at this resolution. (2) For the first
+1.6–1.7 s the package runs above PL1 (370–395 W, below PL2 420 W), and that headroom goes to the **cores**
+(2.5–2.6 GHz busy-waiting on memory), not to the uncore (1.51–1.57 GHz). When the PL1 average catches up the PCU
+lowers the cores to 1.9–2.0 GHz; the uncore then rises slightly and the read bandwidth goes **up** by 7% (510 → 544,
+constants). Copy NT keeps its cores at 2.59 GHz throughout at 350 W and never changes phase. (3) All 56-core points
+between 1.5 and 2.02 GHz fall on the clipped line with κ 324–361. (4) Kernel per-pass rate and controller rate in
+the same bins agree within 1–2.5%.
+
+**What it cannot show.** Bandwidth at 56 cores with the uncore above 2.02 GHz: no such point exists, so the line
+above 2.0 GHz is an extrapolation (section 3). It also cannot separate a PL2 response from a PL1 one at the start
+(both act inside the first interval), and it cannot show what happens without PL1, because PL1 and PL2 are both
+active on every cycle.
+
+**Against the predictions.** Read 56 constants, first 0.3–1.2 s: package 380–420 predicted, 374 measured (miss, just
+below); uncore 1.75–2.20 predicted, 1.57 (miss); ctrl 600–720 predicted, 510 (miss); κ 330–380 predicted, 324 (miss);
+"then decays to ≈ 570 with τ 0.5–1.5 s" (miss: it rises to 544 at 1.7 s). Unclipped 10 ms interval at 56 cores
+(P ≈ 25%): did not occur. Read random first-second 560–670: 502 (miss). Copy NT first-second peak 680–790: 50 ms bin
+peak 642, single-interval peak 730 (miss on the bin median, inside on the single interval). Read 28 constants: clip
+< 50% at the start (hit for the first 2–3 intervals only), uncore 2.4–2.5 (2.30–2.40: miss by a little), ctrl
+380–420 (392: hit), κ 150–175 (164: hit). Kernel against controller within 5%: hit. The central assumption behind
+the burst predictions, that the above-PL1 headroom would raise the uncore clock, is **wrong**: on this node the PCU
+spends it on the core clock.

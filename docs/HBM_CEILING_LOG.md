@@ -72,3 +72,13 @@ campaign ids are the directory names under `data/raw/nocap/`.
   average the whole launch including its above-PL1 start; the comparable values are in HBM_CEILING.md §2.3
   (551.3, 557.2, 1,114.8 ctrl GB/s). Predictions evaluated there: 8 of 10 hit; misses are the 14-core "unclipped"
   (23% clip) and the both-socket sum (+0.1% over the range).
+- 18:47 `burst` (job 6101238, `flat-nocap_burst-20261213T183107Z`) COMPLETED 18:31–18:47; fetched, scrubbed,
+  committed (`98143f3`). Analysis with `burst.py`: alignment spread 5–15 ms per launch, 18 cycles per configuration.
+  Main result, checked on the raw 11.6 ms intervals and not only the bins: the PCU clips the 56-core uncore within
+  the first full interval; the over-PL1 headroom (370–395 W for 1.7 s) goes to the cores at 2.59 GHz while the
+  uncore sits at 1.57 GHz; when PL1 forces the cores down to 2.0 GHz the read rate rises 7%. The burst predictions
+  were built on the opposite assumption and mostly miss (HBM_CEILING.md §2.5). Consequence for the plan: the core
+  clock is a lever on the uncore share of the budget; the `heat` block (idle vs pause vs FMA) and the admin request
+  for a core-clock cap become the most informative items. Uncore readings > 2.5 GHz occur only in onset intervals
+  (timing artefact) and are excluded.
+- 18:48 `mix` submitted: job 6101243, `flat-nocap_mix-20261213T184750Z`.
