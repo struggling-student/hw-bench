@@ -3925,15 +3925,17 @@ def q6_snc4_figure(q6: pd.DataFrame, palette: Mapping[str, str], label: str = "m
     order = {"local": 0, "tile": 1, "remote": 2}
     for col, tier in enumerate(tiers, start=1):
         part = q6[q6.tier.eq(tier)].assign(_o=lambda f: f.locality.map(order)).sort_values(["_o", "neighbours"])
-        x = [f"{r.locality}<br>{int(r.neighbours)} nbrs" for r in part.itertuples()]
+        x = [f"{r.locality}<br>{int(r.neighbours)}" for r in part.itertuples()]
         fig.add_trace(go.Bar(x=x, y=part.latency_ns, name=f"SNC4 {tier.upper()} ({label})",
                              marker_color=palette[tier], error_y=_errors(part, "latency_ns", "latency_low", "latency_high")),
                       row=1, col=col)
         if "quadrant_ref" in part and part.quadrant_ref.notna().any():
             fig.add_trace(go.Scatter(x=x, y=part.quadrant_ref, mode="markers", name="Quadrant reference",
                                      showlegend=col == 1, marker=_ref_marker(palette, 12)), row=1, col=col)
-    return _figure_style(fig, "Q6 · dependent-load latency from the domain's first core", "Target, streaming neighbours",
-                         f"ns per load ({label})")
+    fig = _figure_style(fig, "Q6 · dependent-load latency from the domain's first core",
+                        "Target and number of streaming neighbours", f"ns per load ({label})", height=520)
+    fig.update_xaxes(tickangle=0, tickfont=dict(size=13))
+    return fig
 
 
 def q8_snc4_figure(shares: pd.DataFrame, palette: Mapping[str, str], label: str = "measured"):
@@ -3945,16 +3947,20 @@ def q8_snc4_figure(shares: pd.DataFrame, palette: Mapping[str, str], label: str 
     shares = shares[shares["mode"].eq("snc4")]
     tiers = [t for t in ("hbm", "ddr") if t in set(shares.tier)]
     fig = make_subplots(rows=1, cols=len(tiers), subplot_titles=[f"{t.upper()} boxes" for t in tiers],
-                        column_widths=[0.75, 0.25][:len(tiers)] if len(tiers) == 2 else None, horizontal_spacing=0.12)
+                        column_widths=[0.75, 0.25][:len(tiers)] if len(tiers) == 2 else None, horizontal_spacing=0.2)
     for j, tier in enumerate(tiers, start=1):
         grid = shares[shares.tier.eq(tier)].pivot_table(index="domain", columns="box", values="share")
         fig.add_trace(go.Heatmap(z=grid.values, x=list(grid.columns), y=list(grid.index), zmin=0,
                                  zmax=max(0.25, float(grid.values.max())), showscale=True,
                                  colorscale=[[0, "#FFFFFF"], [1, palette[tier]]],
-                                 colorbar=dict(x=0.7 if j == 1 and len(tiers) == 2 else 1.02, len=0.8, tickformat=".0%")),
+                                 colorbar=dict(x=0.62 if j == 1 and len(tiers) == 2 else 1.02, len=0.8,
+                                               thickness=14, tickformat=".0%")),
                       row=1, col=j)
-    return _figure_style(fig, f"Q8 · share of socket 0's controller bytes per box ({label})", "Box", "Loaded domain",
-                         height=420)
+    fig = _figure_style(fig, f"Q8 · share of socket 0's controller bytes per box ({label})", "Box", "Loaded domain",
+                        height=420)
+    if len(tiers) == 2:
+        fig.update_yaxes(title_text="", row=1, col=2)
+    return fig
 
 
 def hybrid_figure(table: pd.DataFrame, palette: Mapping[str, str], title: str, label: str = "measured",
@@ -4002,11 +4008,13 @@ def hybrid_members_figure(members: pd.DataFrame, palette: Mapping[str, str], lab
             sub = part[part.tier.eq(tier)].sort_values("h")
             x = [f"h = {h} · {tier.upper()} × {k}" for h, k in zip(sub.h, sub.cores_per_domain)]
             fig.add_trace(go.Bar(x=x, y=sub.alone_gbs, name=f"{tier.upper()} cores alone ({label})", legendgroup=f"{tier}a",
-                                 showlegend=col == 1, marker_color=tint(palette[tier], 0.4)), row=1, col=col)
+                                 showlegend=col == 1, marker_color=tint(palette[tier], 0.4), offsetgroup="alone"),
+                          row=1, col=col)
             fig.add_trace(go.Bar(x=x, y=sub.mixed_gbs, name=f"{tier.upper()} cores mixed ({label})", legendgroup=f"{tier}m",
-                                 showlegend=col == 1, marker_color=palette[tier],
+                                 showlegend=col == 1, marker_color=palette[tier], offsetgroup="mixed",
                                  text=[f"{v:.2f} × slower" if v == v and v > 1 + THRESHOLD else "" for v in sub.slowdown],
-                                 textposition="outside"), row=1, col=col)
+                                 textposition="outside", textfont=dict(size=14), constraintext="none", cliponaxis=False),
+                          row=1, col=col)
     fig.update_layout(barmode="group")
     return _figure_style(fig, "Q9 · each tier's cores alone and mixed in one domain", "h HBM cores · tier × cores",
                          f"Useful GB/s ({label})")
@@ -4237,5 +4245,6 @@ def comparison_figure(comparison: pd.DataFrame, palette: Mapping[str, str]):
     fig = _figure_style(fig, "SNC4 against the Quadrant reference (ratio derived from measured values)",
                         "SNC4 ÷ Quadrant reference", "", height=max(420, 160 + 30 * len(rows)))
     fig.update_yaxes(autorange="reversed", type="category", tickmode="array", tickvals=list(rows.name), ticktext=list(rows.name))
-    fig.update_layout(margin=dict(l=330))
+    # The shared style puts the legend at a fraction of the plot height; on a tall figure that lands far below.
+    fig.update_layout(margin=dict(l=330), legend=dict(y=-110 / max(420, 160 + 30 * len(rows)), yanchor="top"))
     return fig
