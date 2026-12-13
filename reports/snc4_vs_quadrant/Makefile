@@ -9,7 +9,7 @@ plots:
 	$(PYTHON) plots.py
 
 pdf:
-	tectonic -X compile main.tex
+	SOURCE_DATE_EPOCH=1797120000 tectonic -X compile -Z deterministic-mode main.tex
 
 render:
 	rm -rf render && mkdir -p render

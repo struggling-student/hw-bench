@@ -137,21 +137,21 @@
   \end{minipage}}
 \newcommand{\DrawPolicies}{%
   \PolicyPanel{\MiniSocket{0}\draw[marr,hbm] (m0) -- (h0);}
-    {membind own HBM}{\M{\VdomRead} GB/s}\hfill
+    {membind own HBM}{\M{\VdomRead} GB/s, 14 cores}\hfill
   \PolicyPanel{\MiniSocket{0}\draw[marr,hbm] (m0) -- (h1);}
     {membind next tile's HBM}{\M{\VqFourTile} GB/s, \R{\VqFourTileRatio}}\hfill
   \PolicyPanel{\MiniSocket{0}\MiniRemote\draw[marr,hbm] (m0.north) to[out=80,in=180] (rh.west);}
     {membind other socket's HBM}{\M{\VqFourRemote} GB/s, \R{\VqFourRemoteRatio}}\hfill
-  \PolicyPanel{\MiniSocket{0}\foreach \j in {0,1,2,3} \draw[marr,hbm,line width=0.6pt] (m0) -- (h\j);}
-    {interleave 4 HBM nodes}{\M{\VqFourIntOn} GB/s; THP off \M{\VqFourIntOff}}\\[5pt]
+  \PolicyPanel{\MiniSocket{0}\draw[marr,hbm] (m0) -- (h0);\draw[marr,hbm,dashed] (m0) -- (h1);}
+    {preferred own HBM, 20 GiB}{\M{\VcapTwenty} GB/s: \M{\VcapTwentyOwn} + \M{\VcapTwentyNext} GiB}\\[5pt]
   \PolicyPanel{\MiniSocket{0,1,2,3}\foreach \j in {0,1,2,3} \draw[marr,hbm] (m\j) -- (h\j);}
-    {4 ranks, own HBM each}{\M{\VqFourFirstTouch} GB/s, 56 cores}\hfill
+    {4 ranks, or 1 process + first touch}{\M{\VplSockAnchor}, \M{\VplSockFt} GB/s, 56 cores}\hfill
   \PolicyPanel{\MiniSocket{0,1,2,3}\foreach \i in {0,1,2,3} \foreach \j in {0,1,2,3} \draw[hbm!70,line width=0.4pt] (m\i) -- (h\j);}
-    {interleave, 56 cores}{\M{\VqFourIntSockOn} GB/s, \R{\VqFourIntSockOnRatio}}\hfill
-  \PolicyPanel{\MiniSocket{0}\draw[marr,ddr,dashed] (m0) -- (d0);}
-    {no policy (OS default)}{\pend{gplace}}\hfill
-  \PolicyPanel{\MiniSocket{0}\draw[marr,hbm] (m0) -- (h0);\draw[marr,hbm,dashed] (m0) -- (h1);\draw[marr,ddr,dashed] (m0) -- (d0);}
-    {preferred own HBM, spill}{\pend{gplace}}%
+    {1 process, interleave 4 HBM}{\M{\VplSockInt} GB/s, \R{\VplSockIntR}}\hfill
+  \PolicyPanel{\MiniSocket{0,1,2,3}\foreach \i in {0,1,2,3} \draw[marr,hbm,line width=0.6pt] (m\i) -- (h0);}
+    {1 process, one HBM node}{\M{\VplSockOne} GB/s, \R{\VplSockOneR}}\hfill
+  \PolicyPanel{\MiniSocket{0,1,2,3}\foreach \i in {0,1,2,3} \draw[marr,ddr] (m\i) -- (d\i);}
+    {1 process, no policy}{\M{\VplSockNone} GB/s on DDR, \R{\VplSockNoneR}}%
 }
 
 % The recipe: one rank per domain, bound to its own HBM node.
