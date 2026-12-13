@@ -6,7 +6,7 @@ campaign ids are the directory names under `data/raw/nocap/`.
 ## 2026-12-13
 
 - 17:30 Base: `develop` at `6c46d3c`; work branch `feat/hbm-ceiling`. `pytest -q`: 497 passed.
-- 17:32 Cluster access checked; `cresco8-hbm14` idle in `cresco8_hbm`, no reservation, no job of mine on it.
+- 17:32 Cluster access checked; `cresco8-hbm14` idle, no reservation, no job of mine on it.
   `cresco8-hbm13` (SNC4) runs the SNC4 campaign; nothing of this campaign goes there before its end.
 - 17:40 Read the SNC4 campaign's accepted results (`feat/snc4-campaign`, log at `0416695`): on hbm13 in SNC4,
   4 domains × 14 cores of local HBM read **705 GB/s** (smoke, 2 runs) and 691–706 GB/s (q3a anchors), uncore
