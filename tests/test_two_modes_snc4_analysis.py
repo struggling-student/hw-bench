@@ -451,21 +451,23 @@ def test_cross_mode_predictions_follow_the_confound_rule():
                           ctrl_gbs=domain_gbs * 0.998, uncore_ghz=domain_uncore, **DOMAIN))
         return tm.CAMPAIGN_CHECKS[pid](cases, _tables(cases, ref), bounds[pid])
 
-    out = run("P2a", 705.0)  # beyond the 9.7% spread and outside the frozen 545–615
+    # P2a is rated on the SNC4 frozen range alone; the ratio over Quadrant is never rated.
+    out = run("P2a", 705.0)
     assert (out.verdict, out.in_range) == ("failed", False)
-    assert out.reason == ("SNC4 705 against the frozen 545–615; the 1.23 × over Quadrant cannot be separated from "
-                          "the node formally (different chips), evidence points to the mode (see node-confound section)")
-    out = run("P2a", 705.0, socket_uncore=1.61 * 705 / 571)  # the same, whichever factor carries it
-    assert out.verdict == "failed" and "attributed" not in out.reason
+    assert out.reason == "SNC4 705 outside the frozen 545–615; the 1.23× over Quadrant is not separable from the node"
+    assert out.miss == "705 GB/s is 90 GB/s above 545–615 GB/s"
     assert run("P2a", 590.0).verdict == "held"
-    out = run("P2a", 620.0)  # +8.6%: beyond 5% but inside the 9.7% campaign spread
-    assert (out.verdict, out.reason) == ("inconclusive", tm.VERDICT_CONFOUNDED)
-    # A cross-node "no difference" is not separable either: P1a rates only its SNC4 half.
+    assert run("P2a", 575.0).reason.startswith("SNC4 575 inside the frozen 545–615")  # a 'no difference' too
+    assert run("P2a", 620.0).verdict == "failed"
+    for text in (run("P2a", 705.0).reason, run("P2a", 575.0).reason):
+        assert "points to the mode" not in text and "attributed" not in text
+    # A cross-node "no difference" is not separable either: P1a rates only its SNC4 half, from its frozen range.
     out = run("P1a", 700.0, 222.0)
     assert (out.verdict, out.snc4_half) == ("inconclusive", "held") and out.reason.endswith(tm.CROSS_NODE)
-    # Lower beyond 5%: not separable from the node, the per-core ratio given.
+    assert out.reason.count("held") == 1
+    # Lower beyond 5%: outside the frozen 215–265, so the SNC4 half fails, the per-core ratio given.
     out = run("P1a", 700.0, 180.0)
-    assert out.verdict == "inconclusive" and "per core 0.80" in out.measured
+    assert (out.verdict, out.snc4_half) == ("failed", "failed") and "per core 0.80" in out.measured
     with pytest.raises(tm._Missing, match="Quadrant-only"):
         run("P3a", 700.0)
 
@@ -523,6 +525,9 @@ def test_gap_predictions_on_handmade_cases():
     assert (g1.verdict, g1.in_range) == ("held", True)
     g2 = tm.CAMPAIGN_CHECKS["G2"](cases, tables, bounds["G2"])
     assert g2.verdict == "held" and "max/min 1.154" in g2.measured  # 150 against 130 GB/s by construction
+    assert tm._misses({"a": 0.53, "b": 0.6, "c": 0.8}, (0.55, 0.75)) == \
+        "a 0.530 is 0.020 below 0.550–0.750; c 0.800 is 0.050 above 0.550–0.750"
+    assert tm._misses({"b": 0.6}, (0.55, 0.75)) is None
     g3 = tm.CAMPAIGN_CHECKS["G3"](cases, tables, bounds["G3"])
     assert g3.verdict == "held"
     g4 = tm.CAMPAIGN_CHECKS["G4"](cases, tables, bounds["G4"])
@@ -895,10 +900,13 @@ def test_p6b_rates_only_its_snc4_half():
                         kind="chase") for r, v in lat.items()))
     bounds = {p.id: p.bounds for p in tm.PREDICTIONS}["P6b"]
     out = tm.CAMPAIGN_CHECKS["P6b"](cases, {}, bounds)
-    # the half's statement holds; the four-level rule makes it "partly held" from the miss
-    assert out.verdict == "inconclusive" and out.snc4_half == "held" and not out.in_range
+    # the half's statement holds and its range is missed: "partly held", named once, the miss beside it
+    assert out.verdict == "inconclusive" and out.snc4_half == "partly held" and not out.in_range
     assert "Quadrant has no cross-tile role" in out.reason
     assert out.miss == "SNC4 HBM cross-socket 121.0 ns is 1.0 ns above 60.0–120.0 ns"
+    assert out.reason.startswith("SNC4 half partly held: local < cross-tile < cross-socket on both tiers; frozen "
+                                 "range missed: SNC4 HBM cross-socket 121.0 ns is 1.0 ns above")
+    assert "SNC4 half held" not in out.reason
 
 
 def test_q7_uses_the_block_anchor_as_its_random_base():
@@ -948,3 +956,43 @@ def test_q1c_context_lists_every_four_reader_ddr_member():
     assert table.loc["q9_read_hybrid_h10_k14_d1_random", "other_active"] == "0–9 (read local hbm)"
     assert tm._cpu_text([0, 1, 2, 3, 7, 9, 10]) == "0–3, 7, 9–10"
     assert "reads 56.1, so the step is not a function of the reader count alone" in tm._neighbour_note(frame(chase))
+
+
+def test_q1c_notes_and_the_loaded_latency_check():
+    q1 = dict(question="Q1", kind="read", mem_role="local_ddr", domains_active=1, domain_set="s0.0", pattern="random",
+              policy="membind", thp="default", sockets="0", tier="ddr", block="q1")
+    cases = frame(row("q1_read_ddr_k01_d1_random", gbs=19.4, total_cores=1, **q1),
+                  row("q1_read_ddr_k02_d1_random", gbs=37.4, total_cores=2, **q1),
+                  row("q1_read_ddr_k04_d1_random", gbs=39.8, total_cores=4, **q1),
+                  row(tm.Q1C_IDLE_CASE, question="Q6", gbs=None, latency_ns=104.0, mem_role="local_ddr", neighbours=0,
+                      kind="chase"),
+                  row(tm.Q1C_LOADED_CASE, question="Q6", gbs=56.1, latency_ns=214.0, mem_role="local_ddr", neighbours=4,
+                      kind="chase", member_gbs={"s0d0_latency_local_ddr": 214.0, "s0d0_read_local_ddr": 56.1},
+                      member_cpus={"s0d0_latency_local_ddr": [0], "s0d0_read_local_ddr": [1, 2, 3, 4]}))
+    q1c = tm.q1c_table(cases).set_index(["k", "thp"])
+    assert q1c.loc[(1, "default"), "note"] == q1c.loc[(2, "default"), "note"] == tm.Q1C_CALIBRATED
+    assert q1c.loc[(4, "default"), "note"] == tm.Q1C_ASSUMED
+    calibrated = q1c.loc[[(1, "default"), (2, "default")], "effective_latency_ns"]
+    assert 1 / calibrated.map(lambda v: 1 / v).mean() == pytest.approx(104.0)  # harmonic mean = idle by construction
+    check = tm.q1c_little_check(cases, q1c.reset_index())
+    lines = q1c.lines_per_core.iloc[0]
+    assert check["readers"] == 4 and check["gbs_per_core"] == pytest.approx(56.1 / 4)
+    assert check["little_latency_ns"] == pytest.approx(lines * 64 / (56.1 / 4))
+    assert check["little_latency_ns"] < 0.8 * check["latency_ns"]  # the measured loaded point does not fit
+
+
+def test_needed_counts_count_distinct_cases():
+    cases = frame(row("gtile_read_hbm_s0d0_tile1_k14_random", block="gtile", mem_role="tile1_hbm"),
+                  row("gplace_read_hbm_a_random", block="gplace"),
+                  row("q6_latency_tile_ddr_n04", question="Q6", block="q6", mem_role="tile_ddr"),
+                  row("q1_read_hbm_k01_d1_random", question="Q1", block="q1"),
+                  row("q1_alias_random", question="Q1", block="q1"))
+    comparison = pd.DataFrame(dict(
+        name=["gtile_read_hbm_s0d0_tile1_k14_random", "gplace_read_hbm_a_random", "q6_latency_tile_ddr_n04",
+              "q1_read_hbm_k01_d1_random", "q1_alias_random"],
+        verdict=[tm.VERDICT_NO_REFERENCE, tm.VERDICT_SAME, tm.VERDICT_NO_REFERENCE, tm.few_reference_verdict(1),
+                 tm.VERDICT_NO_REFERENCE],
+        same_as=[None, None, None, None, "q1_read_hbm_k01_d1_random"]))
+    ref = pd.DataFrame(dict(snc4_case=["gplace_read_hbm_a_random"]))
+    out = tm.needed_counts_table(comparison, cases, ref).set_index("count").cases_needed
+    assert out.to_dict() == dict(no_reference=2, cross_tile_no_reference=2, gap_not_in_reference=1, one_launch_reference=1)
