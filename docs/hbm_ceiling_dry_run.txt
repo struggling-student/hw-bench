@@ -1,0 +1,406 @@
+nocap block anchor (dry run; NUMA ids shown for the synthetic topology, rediscovered on the node)
+  node-state snapshot: ./scripts/nocap_node_state.sh at start and end
+  ~    8s  probes: perf -I 10 FAST_EVENTS 1 s; turbostat --interval 0.01 x 100 (idle node)
+repeat 1
+  ~   13s  anchor_read_hbm_const_r1  [56 cores close, membind 2] stream_gap --kernel read --init const --elements 1073741824 --ntimes 600
+  ~   13s  anchor_read_hbm_random_r1  [56 cores close, membind 2] stream_gap --kernel read --init random --elements 1073741824 --ntimes 600
+repeat 2
+  ~   13s  anchor_read_hbm_random_r2  [56 cores close, membind 2] stream_gap --kernel read --init random --elements 1073741824 --ntimes 600
+  ~   13s  anchor_read_hbm_const_r2  [56 cores close, membind 2] stream_gap --kernel read --init const --elements 1073741824 --ntimes 600
+repeat 3
+  ~   13s  anchor_read_hbm_const_r3  [56 cores close, membind 2] stream_gap --kernel read --init const --elements 1073741824 --ntimes 600
+  ~   13s  anchor_read_hbm_random_r3  [56 cores close, membind 2] stream_gap --kernel read --init random --elements 1073741824 --ntimes 600
+anchor: 7 launches, ~1.4 min of launches + ~1.5 min set-up = ~2.9 min (queue wait not included)
+
+nocap block ustreams (dry run; NUMA ids shown for the synthetic topology, rediscovered on the node)
+  node-state snapshot: ./scripts/nocap_node_state.sh at start and end
+  run_campaign.py --only ustreams (HW_BENCH_FLAT_TURBOSTAT=1): flat ustreams: 36 records, 3.0 min of timed windows (initialisation not included)
+  ~   13s  u1_read-single-s0-read-ddr-m0-t1-g8-n0-k1
+  ~    9s  u1_read-single-s0-read-ddr-m0-t14-g8-n0-k1
+  ~    9s  u1_read-single-s0-read-ddr-m0-t28-g8-n0-k1
+  ~    9s  u1_read-single-s0-read-ddr-m0-t56-g8-n0-k1
+  ~    9s  u1_read_control-single-s0-read-ddr-m0-t56-g8-n0-k1
+  ~   13s  u1_triad-single-s0-triad-ddr-m0-t1-g8-n0-k1
+  ~    9s  u1_triad-single-s0-triad-ddr-m0-t14-g8-n0-k1
+  ~    9s  u1_triad-single-s0-triad-ddr-m0-t28-g8-n0-k1
+  ~    9s  u1_triad-single-s0-triad-ddr-m0-t56-g8-n0-k1
+  ~    9s  u1_triad_control-single-s0-triad-ddr-m0-t56-g8-n0-k1
+  ~   13s  u1_copy_nt-single-s0-copy_nt-ddr-m0-t1-g8-n0-k1
+  ~    9s  u1_copy_nt-single-s0-copy_nt-ddr-m0-t14-g8-n0-k1
+  ~    9s  u1_copy_nt-single-s0-copy_nt-ddr-m0-t28-g8-n0-k1
+  ~    9s  u1_copy_nt-single-s0-copy_nt-ddr-m0-t56-g8-n0-k1
+  ~    9s  u1_copy_nt_control-single-s0-copy_nt-ddr-m0-t56-g8-n0-k1
+  ~   13s  u1_read-single-s0-read-hbm-m0-t1-g8-n0-k1
+  ~    9s  u1_read-single-s0-read-hbm-m0-t14-g8-n0-k1
+  ~    9s  u1_read-single-s0-read-hbm-m0-t28-g8-n0-k1
+  ~    9s  u1_read-single-s0-read-hbm-m0-t56-g8-n0-k1
+  ~    9s  u1_read_control-single-s0-read-hbm-m0-t56-g8-n0-k1
+  ~   13s  u1_triad-single-s0-triad-hbm-m0-t1-g8-n0-k1
+  ~    9s  u1_triad-single-s0-triad-hbm-m0-t14-g8-n0-k1
+  ~    9s  u1_triad-single-s0-triad-hbm-m0-t28-g8-n0-k1
+  ~    9s  u1_triad-single-s0-triad-hbm-m0-t56-g8-n0-k1
+  ~    9s  u1_triad_control-single-s0-triad-hbm-m0-t56-g8-n0-k1
+  ~   13s  u1_copy_nt-single-s0-copy_nt-hbm-m0-t1-g8-n0-k1
+  ~    9s  u1_copy_nt-single-s0-copy_nt-hbm-m0-t14-g8-n0-k1
+  ~    9s  u1_copy_nt-single-s0-copy_nt-hbm-m0-t28-g8-n0-k1
+  ~    9s  u1_copy_nt-single-s0-copy_nt-hbm-m0-t56-g8-n0-k1
+  ~    9s  u1_copy_nt_control-single-s0-copy_nt-hbm-m0-t56-g8-n0-k1
+  ~    9s  u1_isa-single-s0-int8-registers-m0-t56-g0-n0-k1
+  ~    9s  u1_isa-single-s0-vnni-registers-m0-t56-g0-n0-k1
+  ~    9s  u1_isa-single-s0-avx512bf16-registers-m0-t56-g0-n0-k1
+  ~    9s  u1_isa-single-s0-fp32-registers-m0-t56-g0-n0-k1
+  ~    9s  u1_isa-single-s0-fp64-registers-m0-t56-g0-n0-k1
+  ~    9s  u1_isa-single-s0-bf16-registers-m0-t56-g0-n0-k1
+  (the six ISA peaks u1_isa: ~54s of these; HW_BENCH_SKIP_ISA=1 leaves them out)
+ustreams: 36 launches, ~5.7 min of launches + ~2.5 min set-up = ~8.2 min (queue wait not included)
+
+nocap block e7c (dry run; NUMA ids shown for the synthetic topology, rediscovered on the node)
+  node-state snapshot: ./scripts/nocap_node_state.sh at start and end
+repeat 1
+  ~    7s  e7c_hbm_ref_u8_r1  [56 cores close, membind 2] stream_gap --kernel mix --width 512 --store nt --unroll 8 --reads 2 --pad 0 --init const --elements 357913920 --ntimes 300
+  ~    6s  e7c_hbm_reads_1_r1  [56 cores close, membind 2] stream_gap --kernel mix --width 512 --store nt --unroll 8 --reads 1 --pad 0 --init const --elements 357913920 --ntimes 300
+  ~    8s  e7c_hbm_data_varied_u8_r1  [56 cores close, membind 2] stream_gap --kernel mix --width 512 --store nt --unroll 8 --reads 2 --pad 0 --init varied --elements 357913920 --ntimes 300
+  ~    9s  e7c_hbm_cores_28_r1  [28 cores close, membind 2] stream_gap --kernel mix --width 512 --store nt --unroll 8 --reads 2 --pad 0 --init const --elements 357913920 --ntimes 300
+  ~    9s  e7c_ddr_ref_u8_r1  [56 cores close, membind 0] stream_gap --kernel mix --width 512 --store nt --unroll 8 --reads 2 --pad 0 --init const --elements 357913920 --ntimes 150
+  ~    7s  e7c_ddr_reads_1_r1  [56 cores close, membind 0] stream_gap --kernel mix --width 512 --store nt --unroll 8 --reads 1 --pad 0 --init const --elements 357913920 --ntimes 150
+  ~    9s  e7c_ddr_data_varied_u8_r1  [56 cores close, membind 0] stream_gap --kernel mix --width 512 --store nt --unroll 8 --reads 2 --pad 0 --init varied --elements 357913920 --ntimes 150
+  ~    9s  e7c_ddr_cores_28_r1  [28 cores close, membind 0] stream_gap --kernel mix --width 512 --store nt --unroll 8 --reads 2 --pad 0 --init const --elements 357913920 --ntimes 150
+  ~   10s  e7c_hbm_reads_4_r1  [56 cores close, membind 2] stream_gap --kernel mix --width 512 --store nt --unroll 8 --reads 4 --pad 0 --init const --elements 357913920 --ntimes 300
+  ~    8s  e7c_hbm_cores_36_r1  [36 cores close, membind 2] stream_gap --kernel mix --width 512 --store nt --unroll 8 --reads 2 --pad 0 --init const --elements 357913920 --ntimes 300
+  ~    8s  e7c_hbm_cores_42_r1  [42 cores close, membind 2] stream_gap --kernel mix --width 512 --store nt --unroll 8 --reads 2 --pad 0 --init const --elements 357913920 --ntimes 300
+  ~    7s  e7c_hbm_cores_48_r1  [48 cores close, membind 2] stream_gap --kernel mix --width 512 --store nt --unroll 8 --reads 2 --pad 0 --init const --elements 357913920 --ntimes 300
+  ~    7s  e7c_hbm_cores_52_r1  [52 cores close, membind 2] stream_gap --kernel mix --width 512 --store nt --unroll 8 --reads 2 --pad 0 --init const --elements 357913920 --ntimes 300
+  ~    7s  e7c_hbm_width256_u8_r1  [56 cores close, membind 2] stream_gap --kernel mix --width 256 --store nt --unroll 8 --reads 2 --pad 0 --init const --elements 357913920 --ntimes 300
+  ~    7s  e7c_hbm_store_reg_u8_r1  [56 cores close, membind 2] stream_gap --kernel mix --width 512 --store reg --unroll 8 --reads 2 --pad 0 --init const --elements 357913920 --ntimes 300
+  ~    7s  e7c_hbm_pad_67_r1  [56 cores close, membind 2] stream_gap --kernel mix --width 512 --store nt --unroll 8 --reads 2 --pad 67 --init const --elements 357913920 --ntimes 300
+  ~    7s  e7c_hbm_read_const_r1  [56 cores close, membind 2] stream_gap --kernel read --init const --elements 1073741824 --ntimes 300
+  ~    8s  e7c_ddr_read_const_r1  [56 cores close, membind 0] stream_gap --kernel read --init const --elements 1073741824 --ntimes 150
+repeat 2
+  ~    7s  e7c_ddr_reads_1_r2  [56 cores close, membind 0] stream_gap --kernel mix --width 512 --store nt --unroll 8 --reads 1 --pad 0 --init const --elements 357913920 --ntimes 150
+  ~    9s  e7c_ddr_data_varied_u8_r2  [56 cores close, membind 0] stream_gap --kernel mix --width 512 --store nt --unroll 8 --reads 2 --pad 0 --init varied --elements 357913920 --ntimes 150
+  ~    9s  e7c_ddr_cores_28_r2  [28 cores close, membind 0] stream_gap --kernel mix --width 512 --store nt --unroll 8 --reads 2 --pad 0 --init const --elements 357913920 --ntimes 150
+  ~   10s  e7c_hbm_reads_4_r2  [56 cores close, membind 2] stream_gap --kernel mix --width 512 --store nt --unroll 8 --reads 4 --pad 0 --init const --elements 357913920 --ntimes 300
+  ~    8s  e7c_hbm_cores_36_r2  [36 cores close, membind 2] stream_gap --kernel mix --width 512 --store nt --unroll 8 --reads 2 --pad 0 --init const --elements 357913920 --ntimes 300
+  ~    8s  e7c_hbm_cores_42_r2  [42 cores close, membind 2] stream_gap --kernel mix --width 512 --store nt --unroll 8 --reads 2 --pad 0 --init const --elements 357913920 --ntimes 300
+  ~    7s  e7c_hbm_cores_48_r2  [48 cores close, membind 2] stream_gap --kernel mix --width 512 --store nt --unroll 8 --reads 2 --pad 0 --init const --elements 357913920 --ntimes 300
+  ~    7s  e7c_hbm_cores_52_r2  [52 cores close, membind 2] stream_gap --kernel mix --width 512 --store nt --unroll 8 --reads 2 --pad 0 --init const --elements 357913920 --ntimes 300
+  ~    7s  e7c_hbm_width256_u8_r2  [56 cores close, membind 2] stream_gap --kernel mix --width 256 --store nt --unroll 8 --reads 2 --pad 0 --init const --elements 357913920 --ntimes 300
+  ~    7s  e7c_hbm_store_reg_u8_r2  [56 cores close, membind 2] stream_gap --kernel mix --width 512 --store reg --unroll 8 --reads 2 --pad 0 --init const --elements 357913920 --ntimes 300
+  ~    7s  e7c_hbm_pad_67_r2  [56 cores close, membind 2] stream_gap --kernel mix --width 512 --store nt --unroll 8 --reads 2 --pad 67 --init const --elements 357913920 --ntimes 300
+  ~    7s  e7c_hbm_ref_u8_r2  [56 cores close, membind 2] stream_gap --kernel mix --width 512 --store nt --unroll 8 --reads 2 --pad 0 --init const --elements 357913920 --ntimes 300
+  ~    6s  e7c_hbm_reads_1_r2  [56 cores close, membind 2] stream_gap --kernel mix --width 512 --store nt --unroll 8 --reads 1 --pad 0 --init const --elements 357913920 --ntimes 300
+  ~    8s  e7c_hbm_data_varied_u8_r2  [56 cores close, membind 2] stream_gap --kernel mix --width 512 --store nt --unroll 8 --reads 2 --pad 0 --init varied --elements 357913920 --ntimes 300
+  ~    9s  e7c_hbm_cores_28_r2  [28 cores close, membind 2] stream_gap --kernel mix --width 512 --store nt --unroll 8 --reads 2 --pad 0 --init const --elements 357913920 --ntimes 300
+  ~    9s  e7c_ddr_ref_u8_r2  [56 cores close, membind 0] stream_gap --kernel mix --width 512 --store nt --unroll 8 --reads 2 --pad 0 --init const --elements 357913920 --ntimes 150
+  ~    7s  e7c_hbm_read_const_r2  [56 cores close, membind 2] stream_gap --kernel read --init const --elements 1073741824 --ntimes 300
+  ~    8s  e7c_ddr_read_const_r2  [56 cores close, membind 0] stream_gap --kernel read --init const --elements 1073741824 --ntimes 150
+repeat 3
+  ~    8s  e7c_hbm_cores_42_r3  [42 cores close, membind 2] stream_gap --kernel mix --width 512 --store nt --unroll 8 --reads 2 --pad 0 --init const --elements 357913920 --ntimes 300
+  ~    7s  e7c_hbm_cores_48_r3  [48 cores close, membind 2] stream_gap --kernel mix --width 512 --store nt --unroll 8 --reads 2 --pad 0 --init const --elements 357913920 --ntimes 300
+  ~    7s  e7c_hbm_cores_52_r3  [52 cores close, membind 2] stream_gap --kernel mix --width 512 --store nt --unroll 8 --reads 2 --pad 0 --init const --elements 357913920 --ntimes 300
+  ~    7s  e7c_hbm_width256_u8_r3  [56 cores close, membind 2] stream_gap --kernel mix --width 256 --store nt --unroll 8 --reads 2 --pad 0 --init const --elements 357913920 --ntimes 300
+  ~    7s  e7c_hbm_store_reg_u8_r3  [56 cores close, membind 2] stream_gap --kernel mix --width 512 --store reg --unroll 8 --reads 2 --pad 0 --init const --elements 357913920 --ntimes 300
+  ~    7s  e7c_hbm_pad_67_r3  [56 cores close, membind 2] stream_gap --kernel mix --width 512 --store nt --unroll 8 --reads 2 --pad 67 --init const --elements 357913920 --ntimes 300
+  ~    7s  e7c_hbm_ref_u8_r3  [56 cores close, membind 2] stream_gap --kernel mix --width 512 --store nt --unroll 8 --reads 2 --pad 0 --init const --elements 357913920 --ntimes 300
+  ~    6s  e7c_hbm_reads_1_r3  [56 cores close, membind 2] stream_gap --kernel mix --width 512 --store nt --unroll 8 --reads 1 --pad 0 --init const --elements 357913920 --ntimes 300
+  ~    8s  e7c_hbm_data_varied_u8_r3  [56 cores close, membind 2] stream_gap --kernel mix --width 512 --store nt --unroll 8 --reads 2 --pad 0 --init varied --elements 357913920 --ntimes 300
+  ~    9s  e7c_hbm_cores_28_r3  [28 cores close, membind 2] stream_gap --kernel mix --width 512 --store nt --unroll 8 --reads 2 --pad 0 --init const --elements 357913920 --ntimes 300
+  ~    9s  e7c_ddr_ref_u8_r3  [56 cores close, membind 0] stream_gap --kernel mix --width 512 --store nt --unroll 8 --reads 2 --pad 0 --init const --elements 357913920 --ntimes 150
+  ~    7s  e7c_ddr_reads_1_r3  [56 cores close, membind 0] stream_gap --kernel mix --width 512 --store nt --unroll 8 --reads 1 --pad 0 --init const --elements 357913920 --ntimes 150
+  ~    9s  e7c_ddr_data_varied_u8_r3  [56 cores close, membind 0] stream_gap --kernel mix --width 512 --store nt --unroll 8 --reads 2 --pad 0 --init varied --elements 357913920 --ntimes 150
+  ~    9s  e7c_ddr_cores_28_r3  [28 cores close, membind 0] stream_gap --kernel mix --width 512 --store nt --unroll 8 --reads 2 --pad 0 --init const --elements 357913920 --ntimes 150
+  ~   10s  e7c_hbm_reads_4_r3  [56 cores close, membind 2] stream_gap --kernel mix --width 512 --store nt --unroll 8 --reads 4 --pad 0 --init const --elements 357913920 --ntimes 300
+  ~    8s  e7c_hbm_cores_36_r3  [36 cores close, membind 2] stream_gap --kernel mix --width 512 --store nt --unroll 8 --reads 2 --pad 0 --init const --elements 357913920 --ntimes 300
+  ~    7s  e7c_hbm_read_const_r3  [56 cores close, membind 2] stream_gap --kernel read --init const --elements 1073741824 --ntimes 300
+  ~    8s  e7c_ddr_read_const_r3  [56 cores close, membind 0] stream_gap --kernel read --init const --elements 1073741824 --ntimes 150
+e7c: 54 launches, ~7.0 min of launches + ~1.5 min set-up = ~8.5 min (queue wait not included)
+
+nocap block uloaded (dry run; NUMA ids shown for the synthetic topology, rediscovered on the node)
+  node-state snapshot: ./scripts/nocap_node_state.sh at start and end
+  run_campaign.py --only uloaded (HW_BENCH_FLAT_TURBOSTAT=1): flat uloaded: 22 records, 8.5 min of timed windows (initialisation not included)
+  ~   12s  u_loaded_latency_idle-single-s0-latency-ddr-m0-t1-g0-n0-k1-b1073741824
+  ~   33s  u_loaded_latency_n1-concurrent_tier_component-s0-latency-ddr-m0-t1-g0-n0-k1-b1073741824 + u_loaded_stream_n1-concurrent_tier_component-s0-read-ddr-m0-t1-g8-n0-k1
+  ~   33s  u_loaded_latency_n4-concurrent_tier_component-s0-latency-ddr-m0-t1-g0-n0-k1-b1073741824 + u_loaded_stream_n4-concurrent_tier_component-s0-read-ddr-m0-t4-g8-n0-k1
+  ~   33s  u_loaded_latency_n14-concurrent_tier_component-s0-latency-ddr-m0-t1-g0-n0-k1-b1073741824 + u_loaded_stream_n14-concurrent_tier_component-s0-read-ddr-m0-t14-g8-n0-k1
+  ~   33s  u_loaded_latency_n28-concurrent_tier_component-s0-latency-ddr-m0-t1-g0-n0-k1-b1073741824 + u_loaded_stream_n28-concurrent_tier_component-s0-read-ddr-m0-t28-g8-n0-k1
+  ~   33s  u_loaded_latency_n55-concurrent_tier_component-s0-latency-ddr-m0-t1-g0-n0-k1-b1073741824 + u_loaded_stream_n55-concurrent_tier_component-s0-read-ddr-m0-t55-g8-n0-k1
+  ~   12s  u_loaded_latency_idle-single-s0-latency-hbm-m0-t1-g0-n0-k1-b1073741824
+  ~   33s  u_loaded_latency_n1-concurrent_tier_component-s0-latency-hbm-m0-t1-g0-n0-k1-b1073741824 + u_loaded_stream_n1-concurrent_tier_component-s0-read-hbm-m0-t1-g8-n0-k1
+  ~   33s  u_loaded_latency_n4-concurrent_tier_component-s0-latency-hbm-m0-t1-g0-n0-k1-b1073741824 + u_loaded_stream_n4-concurrent_tier_component-s0-read-hbm-m0-t4-g8-n0-k1
+  ~   33s  u_loaded_latency_n14-concurrent_tier_component-s0-latency-hbm-m0-t1-g0-n0-k1-b1073741824 + u_loaded_stream_n14-concurrent_tier_component-s0-read-hbm-m0-t14-g8-n0-k1
+  ~   33s  u_loaded_latency_n28-concurrent_tier_component-s0-latency-hbm-m0-t1-g0-n0-k1-b1073741824 + u_loaded_stream_n28-concurrent_tier_component-s0-read-hbm-m0-t28-g8-n0-k1
+  ~   33s  u_loaded_latency_n55-concurrent_tier_component-s0-latency-hbm-m0-t1-g0-n0-k1-b1073741824 + u_loaded_stream_n55-concurrent_tier_component-s0-read-hbm-m0-t55-g8-n0-k1
+uloaded: 12 launches, ~6.0 min of launches + ~2.5 min set-up = ~8.5 min (queue wait not included)
+
+nocap block sustained (dry run; NUMA ids shown for the synthetic topology, rediscovered on the node)
+  node-state snapshot: ./scripts/nocap_node_state.sh at start and end
+  ~    6s  nocap_sustained_cal_hbm_const  [56 cores close, membind 2] stream_gap --kernel read --init const --elements 1073741824 --ntimes 100
+  ~  125s  nocap_sustained_read_hbm_const  [56 cores close, membind 2] stream_gap --kernel read --init const --elements 1073741824 --ntimes <120s-at-calibrated-rate>
+  ~    6s  nocap_sustained_cal_hbm_random  [56 cores close, membind 2] stream_gap --kernel read --init random --elements 1073741824 --ntimes 100
+  ~  125s  nocap_sustained_read_hbm_random  [56 cores close, membind 2] stream_gap --kernel read --init random --elements 1073741824 --ntimes <120s-at-calibrated-rate>
+sustained: 4 launches, ~4.4 min of launches + ~1.5 min set-up = ~5.9 min (queue wait not included)
+
+nocap block dual (dry run; NUMA ids shown for the synthetic topology, rediscovered on the node)
+  node-state snapshot: ./scripts/nocap_node_state.sh at start and end
+  run_campaign.py --only udual HW_BENCH_UDUAL_READS_ONLY=1 (HW_BENCH_FLAT_TURBOSTAT=1): flat udual: 6 records, 5.0 min of timed windows (initialisation not included)
+  ~   55s  u5_dual_read_ddr-dual_component-s0-read-ddr-m0-t56-g8-n0-k1 + u5_dual_read_ddr-dual_component-s1-read-ddr-m1-t56-g8-n0-k1
+  ~   54s  u5_dual_read_ddr_control-single-s0-read-ddr-m0-t56-g8-n0-k1
+  ~   55s  u5_dual_read_hbm-dual_component-s0-read-hbm-m0-t56-g8-n0-k1 + u5_dual_read_hbm-dual_component-s1-read-hbm-m1-t56-g8-n0-k1
+  ~   54s  u5_dual_read_hbm_control-single-s0-read-hbm-m0-t56-g8-n0-k1
+dual: 4 launches, ~3.6 min of launches + ~2.5 min set-up = ~6.1 min (queue wait not included)
+
+nocap block burst (dry run; NUMA ids shown for the synthetic topology, rediscovered on the node)
+  node-state snapshot: ./scripts/nocap_node_state.sh at start and end
+repeat 1
+  ~   56s  burst_read_const_r1 [fast] {56t close cpus 0-55 membind 2 OMP_WAIT_POLICY=passive: stream_gap --kernel read --init const --elements 1073741824 --burst 2.5,6,6}
+  ~   56s  burst_read_random_r1 [fast] {56t close cpus 0-55 membind 2 OMP_WAIT_POLICY=passive: stream_gap --kernel read --init random --elements 1073741824 --burst 2.5,6,6}
+  ~   56s  burst_copy_const_r1 [fast] {56t close cpus 0-55 membind 2 OMP_WAIT_POLICY=passive: stream_gap --kernel mix --reads 1 --store nt --unroll 8 --width 512 --init const --elements 357913920 --burst 2.5,6,6}
+  ~   56s  burst_read28_const_r1 [fast] {28t close cpus 0-27 membind 2 OMP_WAIT_POLICY=passive: stream_gap --kernel read --init const --elements 1073741824 --burst 2.5,6,6}
+repeat 2
+  ~   56s  burst_read_random_r2 [fast] {56t close cpus 0-55 membind 2 OMP_WAIT_POLICY=passive: stream_gap --kernel read --init random --elements 1073741824 --burst 2.5,6,6}
+  ~   56s  burst_copy_const_r2 [fast] {56t close cpus 0-55 membind 2 OMP_WAIT_POLICY=passive: stream_gap --kernel mix --reads 1 --store nt --unroll 8 --width 512 --init const --elements 357913920 --burst 2.5,6,6}
+  ~   56s  burst_read28_const_r2 [fast] {28t close cpus 0-27 membind 2 OMP_WAIT_POLICY=passive: stream_gap --kernel read --init const --elements 1073741824 --burst 2.5,6,6}
+  ~   56s  burst_read_const_r2 [fast] {56t close cpus 0-55 membind 2 OMP_WAIT_POLICY=passive: stream_gap --kernel read --init const --elements 1073741824 --burst 2.5,6,6}
+repeat 3
+  ~   56s  burst_copy_const_r3 [fast] {56t close cpus 0-55 membind 2 OMP_WAIT_POLICY=passive: stream_gap --kernel mix --reads 1 --store nt --unroll 8 --width 512 --init const --elements 357913920 --burst 2.5,6,6}
+  ~   56s  burst_read28_const_r3 [fast] {28t close cpus 0-27 membind 2 OMP_WAIT_POLICY=passive: stream_gap --kernel read --init const --elements 1073741824 --burst 2.5,6,6}
+  ~   56s  burst_read_const_r3 [fast] {56t close cpus 0-55 membind 2 OMP_WAIT_POLICY=passive: stream_gap --kernel read --init const --elements 1073741824 --burst 2.5,6,6}
+  ~   56s  burst_read_random_r3 [fast] {56t close cpus 0-55 membind 2 OMP_WAIT_POLICY=passive: stream_gap --kernel read --init random --elements 1073741824 --burst 2.5,6,6}
+burst: 12 launches, ~11.2 min of launches + ~1.5 min set-up = ~12.7 min (queue wait not included)
+
+nocap block mix (dry run; NUMA ids shown for the synthetic topology, rediscovered on the node)
+  node-state snapshot: ./scripts/nocap_node_state.sh at start and end
+repeat 1
+  ~   11s  mix_read_random_r1 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 6}
+  ~   11s  mix_read_const_r1 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init const --elements 1073741824 --seconds 6}
+  ~   11s  mix_k4nt_random_r1 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel mix --reads 4 --store nt --unroll 8 --width 512 --init random --elements 357913920 --seconds 6}
+  ~   11s  mix_k4nt_const_r1 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel mix --reads 4 --store nt --unroll 8 --width 512 --init const --elements 357913920 --seconds 6}
+  ~   11s  mix_k3nt_random_r1 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel mix --reads 3 --store nt --unroll 8 --width 512 --init random --elements 357913920 --seconds 6}
+  ~   11s  mix_k3nt_const_r1 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel mix --reads 3 --store nt --unroll 8 --width 512 --init const --elements 357913920 --seconds 6}
+  ~   11s  mix_k2nt_random_r1 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel mix --reads 2 --store nt --unroll 8 --width 512 --init random --elements 357913920 --seconds 6}
+  ~   11s  mix_k2nt_const_r1 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel mix --reads 2 --store nt --unroll 8 --width 512 --init const --elements 357913920 --seconds 6}
+  ~   11s  mix_k1nt_random_r1 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel mix --reads 1 --store nt --unroll 8 --width 512 --init random --elements 357913920 --seconds 6}
+  ~   11s  mix_k1nt_const_r1 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel mix --reads 1 --store nt --unroll 8 --width 512 --init const --elements 357913920 --seconds 6}
+  ~   11s  mix_k0nt_r1 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel mix --reads 0 --store nt --unroll 8 --width 512 --init const --elements 357913920 --seconds 6}
+  ~   11s  mix_k2reg_random_r1 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel mix --reads 2 --store reg --unroll 8 --width 512 --init random --elements 357913920 --seconds 6}
+  ~   11s  mix_k1reg_random_r1 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel mix --reads 1 --store reg --unroll 8 --width 512 --init random --elements 357913920 --seconds 6}
+  ~   11s  mix_k0reg_r1 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel mix --reads 0 --store reg --unroll 8 --width 512 --init const --elements 357913920 --seconds 6}
+repeat 2
+  ~   11s  mix_k3nt_random_r2 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel mix --reads 3 --store nt --unroll 8 --width 512 --init random --elements 357913920 --seconds 6}
+  ~   11s  mix_k3nt_const_r2 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel mix --reads 3 --store nt --unroll 8 --width 512 --init const --elements 357913920 --seconds 6}
+  ~   11s  mix_k2nt_random_r2 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel mix --reads 2 --store nt --unroll 8 --width 512 --init random --elements 357913920 --seconds 6}
+  ~   11s  mix_k2nt_const_r2 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel mix --reads 2 --store nt --unroll 8 --width 512 --init const --elements 357913920 --seconds 6}
+  ~   11s  mix_k1nt_random_r2 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel mix --reads 1 --store nt --unroll 8 --width 512 --init random --elements 357913920 --seconds 6}
+  ~   11s  mix_k1nt_const_r2 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel mix --reads 1 --store nt --unroll 8 --width 512 --init const --elements 357913920 --seconds 6}
+  ~   11s  mix_k0nt_r2 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel mix --reads 0 --store nt --unroll 8 --width 512 --init const --elements 357913920 --seconds 6}
+  ~   11s  mix_k2reg_random_r2 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel mix --reads 2 --store reg --unroll 8 --width 512 --init random --elements 357913920 --seconds 6}
+  ~   11s  mix_k1reg_random_r2 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel mix --reads 1 --store reg --unroll 8 --width 512 --init random --elements 357913920 --seconds 6}
+  ~   11s  mix_k0reg_r2 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel mix --reads 0 --store reg --unroll 8 --width 512 --init const --elements 357913920 --seconds 6}
+  ~   11s  mix_read_random_r2 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 6}
+  ~   11s  mix_read_const_r2 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init const --elements 1073741824 --seconds 6}
+  ~   11s  mix_k4nt_random_r2 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel mix --reads 4 --store nt --unroll 8 --width 512 --init random --elements 357913920 --seconds 6}
+  ~   11s  mix_k4nt_const_r2 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel mix --reads 4 --store nt --unroll 8 --width 512 --init const --elements 357913920 --seconds 6}
+repeat 3
+  ~   11s  mix_k1nt_const_r3 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel mix --reads 1 --store nt --unroll 8 --width 512 --init const --elements 357913920 --seconds 6}
+  ~   11s  mix_k0nt_r3 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel mix --reads 0 --store nt --unroll 8 --width 512 --init const --elements 357913920 --seconds 6}
+  ~   11s  mix_k2reg_random_r3 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel mix --reads 2 --store reg --unroll 8 --width 512 --init random --elements 357913920 --seconds 6}
+  ~   11s  mix_k1reg_random_r3 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel mix --reads 1 --store reg --unroll 8 --width 512 --init random --elements 357913920 --seconds 6}
+  ~   11s  mix_k0reg_r3 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel mix --reads 0 --store reg --unroll 8 --width 512 --init const --elements 357913920 --seconds 6}
+  ~   11s  mix_read_random_r3 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 6}
+  ~   11s  mix_read_const_r3 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init const --elements 1073741824 --seconds 6}
+  ~   11s  mix_k4nt_random_r3 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel mix --reads 4 --store nt --unroll 8 --width 512 --init random --elements 357913920 --seconds 6}
+  ~   11s  mix_k4nt_const_r3 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel mix --reads 4 --store nt --unroll 8 --width 512 --init const --elements 357913920 --seconds 6}
+  ~   11s  mix_k3nt_random_r3 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel mix --reads 3 --store nt --unroll 8 --width 512 --init random --elements 357913920 --seconds 6}
+  ~   11s  mix_k3nt_const_r3 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel mix --reads 3 --store nt --unroll 8 --width 512 --init const --elements 357913920 --seconds 6}
+  ~   11s  mix_k2nt_random_r3 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel mix --reads 2 --store nt --unroll 8 --width 512 --init random --elements 357913920 --seconds 6}
+  ~   11s  mix_k2nt_const_r3 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel mix --reads 2 --store nt --unroll 8 --width 512 --init const --elements 357913920 --seconds 6}
+  ~   11s  mix_k1nt_random_r3 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel mix --reads 1 --store nt --unroll 8 --width 512 --init random --elements 357913920 --seconds 6}
+mix: 42 launches, ~7.7 min of launches + ~1.5 min set-up = ~9.2 min (queue wait not included)
+
+nocap block conc (dry run; NUMA ids shown for the synthetic topology, rediscovered on the node)
+  node-state snapshot: ./scripts/nocap_node_state.sh at start and end
+repeat 1
+  ~   11s  conc_56_s4_r1 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --streams 4 --seconds 6}
+  ~   11s  conc_56_s8_r1 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --streams 8 --seconds 6}
+  ~   11s  conc_56_pf32h1_r1 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --pf 32 --hint 1 --seconds 6}
+  ~   11s  conc_56_s4pf32h1_r1 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --streams 4 --pf 32 --hint 1 --seconds 6}
+  ~   11s  conc_56_w256_r1 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --width 256 --seconds 6}
+  ~   11s  conc_42_s4_r1 [std] {42t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --streams 4 --seconds 6}
+  ~   11s  conc_42_s4pf32h1_r1 [std] {42t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --streams 4 --pf 32 --hint 1 --seconds 6}
+  ~   11s  conc_28_s4_r1 [std] {28t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --streams 4 --seconds 6}
+  ~   11s  conc_28_s8_r1 [std] {28t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --streams 8 --seconds 6}
+  ~   11s  conc_28_pf8h1_r1 [std] {28t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --pf 8 --hint 1 --seconds 6}
+  ~   11s  conc_28_pf16h1_r1 [std] {28t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --pf 16 --hint 1 --seconds 6}
+  ~   11s  conc_28_pf32h1_r1 [std] {28t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --pf 32 --hint 1 --seconds 6}
+  ~   11s  conc_28_pf64h1_r1 [std] {28t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --pf 64 --hint 1 --seconds 6}
+  ~   11s  conc_28_pf32h0_r1 [std] {28t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --pf 32 --hint 0 --seconds 6}
+  ~   11s  conc_28_s4pf32h1_r1 [std] {28t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --streams 4 --pf 32 --hint 1 --seconds 6}
+  ~   11s  conc_28_w256_r1 [std] {28t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --width 256 --seconds 6}
+repeat 2
+  ~   11s  conc_42_s4_r2 [std] {42t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --streams 4 --seconds 6}
+  ~   11s  conc_42_s4pf32h1_r2 [std] {42t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --streams 4 --pf 32 --hint 1 --seconds 6}
+  ~   11s  conc_28_s4_r2 [std] {28t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --streams 4 --seconds 6}
+  ~   11s  conc_28_s8_r2 [std] {28t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --streams 8 --seconds 6}
+  ~   11s  conc_28_pf8h1_r2 [std] {28t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --pf 8 --hint 1 --seconds 6}
+  ~   11s  conc_28_pf16h1_r2 [std] {28t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --pf 16 --hint 1 --seconds 6}
+  ~   11s  conc_28_pf32h1_r2 [std] {28t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --pf 32 --hint 1 --seconds 6}
+  ~   11s  conc_28_pf64h1_r2 [std] {28t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --pf 64 --hint 1 --seconds 6}
+  ~   11s  conc_28_pf32h0_r2 [std] {28t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --pf 32 --hint 0 --seconds 6}
+  ~   11s  conc_28_s4pf32h1_r2 [std] {28t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --streams 4 --pf 32 --hint 1 --seconds 6}
+  ~   11s  conc_28_w256_r2 [std] {28t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --width 256 --seconds 6}
+  ~   11s  conc_56_s4_r2 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --streams 4 --seconds 6}
+  ~   11s  conc_56_s8_r2 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --streams 8 --seconds 6}
+  ~   11s  conc_56_pf32h1_r2 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --pf 32 --hint 1 --seconds 6}
+  ~   11s  conc_56_s4pf32h1_r2 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --streams 4 --pf 32 --hint 1 --seconds 6}
+  ~   11s  conc_56_w256_r2 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --width 256 --seconds 6}
+repeat 3
+  ~   11s  conc_28_pf16h1_r3 [std] {28t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --pf 16 --hint 1 --seconds 6}
+  ~   11s  conc_28_pf32h1_r3 [std] {28t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --pf 32 --hint 1 --seconds 6}
+  ~   11s  conc_28_pf64h1_r3 [std] {28t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --pf 64 --hint 1 --seconds 6}
+  ~   11s  conc_28_pf32h0_r3 [std] {28t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --pf 32 --hint 0 --seconds 6}
+  ~   11s  conc_28_s4pf32h1_r3 [std] {28t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --streams 4 --pf 32 --hint 1 --seconds 6}
+  ~   11s  conc_28_w256_r3 [std] {28t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --width 256 --seconds 6}
+  ~   11s  conc_56_s4_r3 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --streams 4 --seconds 6}
+  ~   11s  conc_56_s8_r3 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --streams 8 --seconds 6}
+  ~   11s  conc_56_pf32h1_r3 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --pf 32 --hint 1 --seconds 6}
+  ~   11s  conc_56_s4pf32h1_r3 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --streams 4 --pf 32 --hint 1 --seconds 6}
+  ~   11s  conc_56_w256_r3 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --width 256 --seconds 6}
+  ~   11s  conc_42_s4_r3 [std] {42t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --streams 4 --seconds 6}
+  ~   11s  conc_42_s4pf32h1_r3 [std] {42t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --streams 4 --pf 32 --hint 1 --seconds 6}
+  ~   11s  conc_28_s4_r3 [std] {28t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --streams 4 --seconds 6}
+  ~   11s  conc_28_s8_r3 [std] {28t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --streams 8 --seconds 6}
+  ~   11s  conc_28_pf8h1_r3 [std] {28t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --pf 8 --hint 1 --seconds 6}
+conc: 48 launches, ~8.8 min of launches + ~1.5 min set-up = ~10.3 min (queue wait not included)
+
+nocap block cores (dry run; NUMA ids shown for the synthetic topology, rediscovered on the node)
+  node-state snapshot: ./scripts/nocap_node_state.sh at start and end
+repeat 1
+  ~   11s  cores_28_close_r1 [std] {28t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 6}
+  ~   11s  cores_36_close_r1 [std] {36t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 6}
+  ~   11s  cores_42_close_r1 [std] {42t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 6}
+  ~   11s  cores_48_close_r1 [std] {48t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 6}
+  ~   11s  cores_56_close_r1 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 6}
+  ~   11s  cores_28_spread_r1 [std] {28t spread cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 6}
+  ~   11s  cores_32_spread_r1 [std] {32t spread cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 6}
+  ~   11s  cores_42_spread_r1 [std] {42t spread cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 6}
+  ~   11s  cores_48_spread_r1 [std] {48t spread cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 6}
+repeat 2
+  ~   11s  cores_48_close_r2 [std] {48t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 6}
+  ~   11s  cores_56_close_r2 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 6}
+  ~   11s  cores_28_spread_r2 [std] {28t spread cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 6}
+  ~   11s  cores_32_spread_r2 [std] {32t spread cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 6}
+  ~   11s  cores_42_spread_r2 [std] {42t spread cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 6}
+  ~   11s  cores_48_spread_r2 [std] {48t spread cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 6}
+  ~   11s  cores_28_close_r2 [std] {28t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 6}
+  ~   11s  cores_36_close_r2 [std] {36t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 6}
+  ~   11s  cores_42_close_r2 [std] {42t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 6}
+repeat 3
+  ~   11s  cores_32_spread_r3 [std] {32t spread cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 6}
+  ~   11s  cores_42_spread_r3 [std] {42t spread cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 6}
+  ~   11s  cores_48_spread_r3 [std] {48t spread cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 6}
+  ~   11s  cores_28_close_r3 [std] {28t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 6}
+  ~   11s  cores_36_close_r3 [std] {36t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 6}
+  ~   11s  cores_42_close_r3 [std] {42t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 6}
+  ~   11s  cores_48_close_r3 [std] {48t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 6}
+  ~   11s  cores_56_close_r3 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 6}
+  ~   11s  cores_28_spread_r3 [std] {28t spread cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 6}
+cores: 27 launches, ~5.0 min of launches + ~1.5 min set-up = ~6.5 min (queue wait not included)
+
+nocap block heat (dry run; NUMA ids shown for the synthetic topology, rediscovered on the node)
+  node-state snapshot: ./scripts/nocap_node_state.sh at start and end
+repeat 1
+  ~   14s  heat_42_idle_r1 [std] {42t close cpus 0-41 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@}
+  ~   14s  heat_42_pause_r1 [std] {42t close cpus 0-41 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@} {14t close cpus 42-55 membind 0: stream_gap --kernel spin --spin pause --seconds 8 --start-at @T@}
+  ~   14s  heat_42_tpause_r1 [std] {42t close cpus 0-41 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@} {14t close cpus 42-55 membind 0: stream_gap --kernel spin --spin tpause --seconds 8 --start-at @T@}
+  ~   14s  heat_42_fma_r1 [std] {42t close cpus 0-41 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@} {14t close cpus 42-55 membind 0: stream_gap --kernel spin --spin fma --seconds 8 --start-at @T@}
+  ~   14s  heat_28_idle_r1 [std] {28t close cpus 0-27 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@}
+  ~   14s  heat_28_fma_r1 [std] {28t close cpus 0-27 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@} {28t close cpus 28-55 membind 0: stream_gap --kernel spin --spin fma --seconds 8 --start-at @T@}
+  ~   14s  heat_56_s1fma_r1 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@} {56t close cpus 56-111 membind 1: stream_gap --kernel spin --spin fma --seconds 8 --start-at @T@}
+repeat 2
+  ~   14s  heat_42_tpause_r2 [std] {42t close cpus 0-41 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@} {14t close cpus 42-55 membind 0: stream_gap --kernel spin --spin tpause --seconds 8 --start-at @T@}
+  ~   14s  heat_42_fma_r2 [std] {42t close cpus 0-41 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@} {14t close cpus 42-55 membind 0: stream_gap --kernel spin --spin fma --seconds 8 --start-at @T@}
+  ~   14s  heat_28_idle_r2 [std] {28t close cpus 0-27 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@}
+  ~   14s  heat_28_fma_r2 [std] {28t close cpus 0-27 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@} {28t close cpus 28-55 membind 0: stream_gap --kernel spin --spin fma --seconds 8 --start-at @T@}
+  ~   14s  heat_56_s1fma_r2 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@} {56t close cpus 56-111 membind 1: stream_gap --kernel spin --spin fma --seconds 8 --start-at @T@}
+  ~   14s  heat_42_idle_r2 [std] {42t close cpus 0-41 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@}
+  ~   14s  heat_42_pause_r2 [std] {42t close cpus 0-41 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@} {14t close cpus 42-55 membind 0: stream_gap --kernel spin --spin pause --seconds 8 --start-at @T@}
+repeat 3
+  ~   14s  heat_28_idle_r3 [std] {28t close cpus 0-27 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@}
+  ~   14s  heat_28_fma_r3 [std] {28t close cpus 0-27 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@} {28t close cpus 28-55 membind 0: stream_gap --kernel spin --spin fma --seconds 8 --start-at @T@}
+  ~   14s  heat_56_s1fma_r3 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@} {56t close cpus 56-111 membind 1: stream_gap --kernel spin --spin fma --seconds 8 --start-at @T@}
+  ~   14s  heat_42_idle_r3 [std] {42t close cpus 0-41 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@}
+  ~   14s  heat_42_pause_r3 [std] {42t close cpus 0-41 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@} {14t close cpus 42-55 membind 0: stream_gap --kernel spin --spin pause --seconds 8 --start-at @T@}
+  ~   14s  heat_42_tpause_r3 [std] {42t close cpus 0-41 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@} {14t close cpus 42-55 membind 0: stream_gap --kernel spin --spin tpause --seconds 8 --start-at @T@}
+  ~   14s  heat_42_fma_r3 [std] {42t close cpus 0-41 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@} {14t close cpus 42-55 membind 0: stream_gap --kernel spin --spin fma --seconds 8 --start-at @T@}
+heat: 21 launches, ~4.9 min of launches + ~1.5 min set-up = ~6.4 min (queue wait not included)
+
+nocap block pages (dry run; NUMA ids shown for the synthetic topology, rediscovered on the node)
+  node-state snapshot: ./scripts/nocap_node_state.sh at start and end
+repeat 1
+  ~   11s  pages_256m_r1 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 33554432 --thp -1 --seconds 6}
+  ~   11s  pages_1g_r1 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 134217728 --thp -1 --seconds 6}
+  ~   11s  pages_4g_r1 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 536870912 --thp -1 --seconds 6}
+  ~   11s  pages_8g_r1 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --thp -1 --seconds 6}
+  ~   11s  pages_16g_r1 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 2147483648 --thp -1 --seconds 6}
+  ~   11s  pages_8g_thp0_r1 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --thp 0 --seconds 6}
+  ~   11s  pages_8g_thp1_r1 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --thp 1 --seconds 6}
+repeat 2
+  ~   11s  pages_4g_r2 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 536870912 --thp -1 --seconds 6}
+  ~   11s  pages_8g_r2 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --thp -1 --seconds 6}
+  ~   11s  pages_16g_r2 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 2147483648 --thp -1 --seconds 6}
+  ~   11s  pages_8g_thp0_r2 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --thp 0 --seconds 6}
+  ~   11s  pages_8g_thp1_r2 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --thp 1 --seconds 6}
+  ~   11s  pages_256m_r2 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 33554432 --thp -1 --seconds 6}
+  ~   11s  pages_1g_r2 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 134217728 --thp -1 --seconds 6}
+repeat 3
+  ~   11s  pages_16g_r3 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 2147483648 --thp -1 --seconds 6}
+  ~   11s  pages_8g_thp0_r3 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --thp 0 --seconds 6}
+  ~   11s  pages_8g_thp1_r3 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --thp 1 --seconds 6}
+  ~   11s  pages_256m_r3 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 33554432 --thp -1 --seconds 6}
+  ~   11s  pages_1g_r3 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 134217728 --thp -1 --seconds 6}
+  ~   11s  pages_4g_r3 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 536870912 --thp -1 --seconds 6}
+  ~   11s  pages_8g_r3 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --thp -1 --seconds 6}
+pages: 21 launches, ~3.9 min of launches + ~1.5 min set-up = ~5.3 min (queue wait not included)
+
+nocap block tiers (dry run; NUMA ids shown for the synthetic topology, rediscovered on the node)
+  node-state snapshot: ./scripts/nocap_node_state.sh at start and end
+repeat 1
+  ~   14s  tiers_split_d4_r1 [std] {52t close cpus 0-51 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@} {4t close cpus 52-55 membind 0: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@}
+  ~   14s  tiers_split_d8_r1 [std] {48t close cpus 0-47 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@} {8t close cpus 48-55 membind 0: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@}
+  ~   14s  tiers_split_d14_r1 [std] {42t close cpus 0-41 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@} {14t close cpus 42-55 membind 0: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@}
+  ~   14s  tiers_ddr_d8_r1 [std] {8t close cpus 48-55 membind 0: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@}
+  ~   14s  tiers_ddr_d14_r1 [std] {14t close cpus 42-55 membind 0: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@}
+  ~   14s  tiers_s01_read_r1 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@} {56t close cpus 56-111 membind 3: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@}
+  ~   14s  tiers_s01_copy_r1 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel mix --reads 1 --store nt --unroll 8 --width 512 --init random --elements 357913920 --seconds 8 --start-at @T@} {56t close cpus 56-111 membind 3: stream_gap --kernel mix --reads 1 --store nt --unroll 8 --width 512 --init random --elements 357913920 --seconds 8 --start-at @T@}
+repeat 2
+  ~   14s  tiers_split_d14_r2 [std] {42t close cpus 0-41 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@} {14t close cpus 42-55 membind 0: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@}
+  ~   14s  tiers_ddr_d8_r2 [std] {8t close cpus 48-55 membind 0: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@}
+  ~   14s  tiers_ddr_d14_r2 [std] {14t close cpus 42-55 membind 0: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@}
+  ~   14s  tiers_s01_read_r2 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@} {56t close cpus 56-111 membind 3: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@}
+  ~   14s  tiers_s01_copy_r2 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel mix --reads 1 --store nt --unroll 8 --width 512 --init random --elements 357913920 --seconds 8 --start-at @T@} {56t close cpus 56-111 membind 3: stream_gap --kernel mix --reads 1 --store nt --unroll 8 --width 512 --init random --elements 357913920 --seconds 8 --start-at @T@}
+  ~   14s  tiers_split_d4_r2 [std] {52t close cpus 0-51 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@} {4t close cpus 52-55 membind 0: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@}
+  ~   14s  tiers_split_d8_r2 [std] {48t close cpus 0-47 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@} {8t close cpus 48-55 membind 0: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@}
+repeat 3
+  ~   14s  tiers_ddr_d14_r3 [std] {14t close cpus 42-55 membind 0: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@}
+  ~   14s  tiers_s01_read_r3 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@} {56t close cpus 56-111 membind 3: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@}
+  ~   14s  tiers_s01_copy_r3 [std] {56t close cpus 0-55 membind 2: stream_gap --kernel mix --reads 1 --store nt --unroll 8 --width 512 --init random --elements 357913920 --seconds 8 --start-at @T@} {56t close cpus 56-111 membind 3: stream_gap --kernel mix --reads 1 --store nt --unroll 8 --width 512 --init random --elements 357913920 --seconds 8 --start-at @T@}
+  ~   14s  tiers_split_d4_r3 [std] {52t close cpus 0-51 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@} {4t close cpus 52-55 membind 0: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@}
+  ~   14s  tiers_split_d8_r3 [std] {48t close cpus 0-47 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@} {8t close cpus 48-55 membind 0: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@}
+  ~   14s  tiers_split_d14_r3 [std] {42t close cpus 0-41 membind 2: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@} {14t close cpus 42-55 membind 0: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@}
+  ~   14s  tiers_ddr_d8_r3 [std] {8t close cpus 48-55 membind 0: stream_gap --kernel read --init random --elements 1073741824 --seconds 8 --start-at @T@}
+tiers: 21 launches, ~4.9 min of launches + ~1.5 min set-up = ~6.4 min (queue wait not included)
+
+################ summary (estimated)
+anchor: 7 launches, ~1.4 min of launches + ~1.5 min set-up = ~2.9 min (queue wait not included)
+ustreams: 36 launches, ~5.7 min of launches + ~2.5 min set-up = ~8.2 min (queue wait not included)
+e7c: 54 launches, ~7.0 min of launches + ~1.5 min set-up = ~8.5 min (queue wait not included)
+uloaded: 12 launches, ~6.0 min of launches + ~2.5 min set-up = ~8.5 min (queue wait not included)
+sustained: 4 launches, ~4.4 min of launches + ~1.5 min set-up = ~5.9 min (queue wait not included)
+dual: 4 launches, ~3.6 min of launches + ~2.5 min set-up = ~6.1 min (queue wait not included)
+burst: 12 launches, ~11.2 min of launches + ~1.5 min set-up = ~12.7 min (queue wait not included)
+mix: 42 launches, ~7.7 min of launches + ~1.5 min set-up = ~9.2 min (queue wait not included)
+conc: 48 launches, ~8.8 min of launches + ~1.5 min set-up = ~10.3 min (queue wait not included)
+cores: 27 launches, ~5.0 min of launches + ~1.5 min set-up = ~6.5 min (queue wait not included)
+heat: 21 launches, ~4.9 min of launches + ~1.5 min set-up = ~6.4 min (queue wait not included)
+pages: 21 launches, ~3.9 min of launches + ~1.5 min set-up = ~5.3 min (queue wait not included)
+tiers: 21 launches, ~4.9 min of launches + ~1.5 min set-up = ~6.4 min (queue wait not included)

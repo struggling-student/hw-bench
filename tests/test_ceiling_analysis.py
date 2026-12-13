@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import os
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -96,3 +99,13 @@ def test_cache_served_launches_are_off_the_memory_line(monkeypatch, tmp_path):
     monkeypatch.setattr(model.launches, "campaign_rows", lambda d: rows)
     names = [p["label"] for p in model.launch_points([tmp_path])]
     assert names == ["big"]
+
+
+def test_committed_nocap_dry_run_is_current():
+    bash = shutil.which("bash")
+    done = subprocess.run([bash, str(ROOT / "scripts" / "nocap_dry_run.sh")], capture_output=True, text=True,
+                          env=dict(os.environ, NOCAP_PYTHON=sys.executable))
+    assert done.returncode == 0, done.stderr
+    assert done.stdout == (ROOT / "docs" / "hbm_ceiling_dry_run.txt").read_text(), (
+        "regenerate with scripts/nocap_dry_run.sh > docs/hbm_ceiling_dry_run.txt")
+    assert str(ROOT) not in done.stdout
