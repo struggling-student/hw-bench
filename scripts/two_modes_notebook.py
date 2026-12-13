@@ -190,7 +190,7 @@ if ready(q1, 'Q1 (block q1)'):
 """),
         md("""### 3b. The one-domain DDR read step (Q1c, labelled diagnostic)
 
-q1 measured the one-domain DDR read at k = 1, 2, 4, 7, 10 and 14 cores; four cores barely beat two. `ghybrid` adds k = 3, 5, 6 and k = 4 with THP off (G16 and G17, §3.2, frozen before it ran). Per core the rate is derived; `lines_per_core` (estimated) is the concurrency of one core by Little's law at k ≤ 2 with §3.2's 116 ns basis; `effective_latency_ns` (derived) is the latency each core would see at that concurrency, so a step in it is the step in the rate. With the measured SNC4 idle local DDR latency (q6, 104 ns) the lines drop to about 31 and every effective latency scales by 104/116."""),
+q1 measured the one-domain DDR read at k = 1, 2, 4, 7, 10 and 14 cores; four cores barely beat two. `ghybrid` adds k = 3, 5, 6 and k = 4 with THP off (G16 and G17, §3.2, frozen before it ran). Per core the rate is derived; `lines_per_core` (estimated) is the concurrency of one core by Little's law at k ≤ 2, with the measured SNC4 idle local DDR latency (`idle_ns`, q6 `q6_latency_local_ddr_n00`, about 104 ns; `idle_basis` names the source). §3.2's 116 ns, and its "about 34 lines", were Quadrant's idle DDR latency. `effective_latency_ns` (derived) is the latency each core would see at that concurrency, so a step in it is the step in the rate."""),
         code("""q1c = tables['q1c']
 if ready(q1c[q1c.status.ne('no data yet')], 'Q1c (blocks q1 and ghybrid)'):
     table(q1c)

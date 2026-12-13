@@ -663,6 +663,13 @@ def test_g16_g17_and_the_q1c_table():
     assert table.lines_per_core.iloc[0] == pytest.approx(lines)  # about 34 lines per core
     assert table.loc[(4, "default"), "effective_latency_ns"] == pytest.approx(lines * 64 / (39.8 / 4))
     assert table.loc[(4, "default"), "added_per_core"] == pytest.approx((39.8 - 37.4) / 2)
+    assert table.idle_ns.iloc[0] == 116.0 and table.idle_basis.iloc[0].startswith("§3.2's Quadrant")
+    # With the SNC4 idle local DDR latency measured (q6), Little's law uses it.
+    idle = row(tm.Q1C_IDLE_CASE, question="Q6", gbs=None, latency_ns=104.0, mem_role="local_ddr", neighbours=0,
+               kind="chase")
+    measured = tm.q1c_table(pd.concat([only_q1, frame(idle)], ignore_index=True)).set_index(["k", "thp"])
+    assert measured.idle_ns.iloc[0] == 104.0 and measured.idle_basis.iloc[0].startswith("measured SNC4")
+    assert measured.lines_per_core.iloc[0] == pytest.approx(lines * 104 / 116)
 
     # The frozen prediction: per core drops from k = 2 to 4, then +10 GB/s per core until saturation.
     held = _q1c_cases({**Q1C_Q1, 3: 40.0, 5: 49.8, 6: 59.5}, thp_off=40.5)

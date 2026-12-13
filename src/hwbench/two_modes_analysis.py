@@ -128,6 +128,7 @@ COLUMN_LABELS.update({
                               "effective_latency_ns", "mixed_per_core", "alone_per_core", "mixed_over_alone",
                               "slowdown")},
     **{k: "estimated" for k in ("confound_bound", "ref_confound_bound", "mechanism", "lines_per_core", "evidence")},
+    "idle_ns": "measured",
     **{k: "measured" for k in ("gbs_min", "gbs_max", "gbs_median", "node_gib", "alone_pcu_clip", "alone_uncore_ghz",
                                "s0_gbs", "s1_gbs", "s0_uncore_ghz", "s1_uncore_ghz", "s0_pcu_clip", "s1_pcu_clip")},
     **{k: "derived" for k in ("gbs_ratio", "uncore_ratio", "s0_ctrl_per_ghz", "s1_ctrl_per_ghz", "per_ghz_ratio")},
@@ -3865,23 +3866,34 @@ Q1C_CASES = {1: "q1_read_ddr_k01_d1_random", 2: "q1_read_ddr_k02_d1_random", 3: 
              4: "q1_read_ddr_k04_d1_random", 5: "ghybrid_read_ddr_k05_d1_random", 6: "ghybrid_read_ddr_k06_d1_random",
              7: "q1_read_ddr_k07_d1_random", 10: "q1_read_ddr_k10_d1_random", 14: "q1_read_ddr_k14_d1_random"}
 Q1C_THP_OFF = "ghybrid_read_ddr_k04_d1_thpoff_random"
-#: The latency behind §3.2's "about 34 lines in flight per core" (18.7 GB/s per core at k ≤ 2, about 116 ns).
+#: §3.2's basis for "about 34 lines in flight per core" (18.7 GB/s per core at k ≤ 2): 116 ns is Quadrant's idle
+#: local DDR latency, used only when the SNC4 one (:data:`Q1C_IDLE_CASE`) is not measured.
 Q1C_IDLE_NS = 116.0
+#: The measured SNC4 idle local DDR latency (one dependent-load chaser on s0d0, no neighbours, block q6).
+Q1C_IDLE_CASE = "q6_latency_local_ddr_n00"
 LINE_BYTES = 64
 Q1C_COLUMNS = ["k", "thp", "name", "block", "launches", "gbs", "low", "high", "gbs_per_core", "added_per_core",
-               "lines_per_core", "effective_latency_ns", "status"]
+               "lines_per_core", "effective_latency_ns", "idle_ns", "idle_basis", "status"]
 
 
-def q1c_table(cases: pd.DataFrame, idle_ns: float = Q1C_IDLE_NS) -> pd.DataFrame:
+def q1c_table(cases: pd.DataFrame, idle_ns: float | None = None) -> pd.DataFrame:
     """Q1c: the one-domain DDR read at k = 1…7, 10, 14 (and k = 4 with THP off), so the step shows.
 
     ``gbs_per_core`` and ``added_per_core`` (GB/s per core added since the previous k) are derived from the
     measured rates. ``lines_per_core`` (estimated) is the concurrency of one core from Little's law at k ≤ 2,
-    rate × ``idle_ns`` / 64 B (§3.2's basis: about 34 lines at 116 ns); ``effective_latency_ns`` (derived) is
-    then lines × 64 B / per-core rate at each k, the latency the cores would see at that concurrency.
-    A case not yet measured shows "no data yet".
+    rate × ``idle_ns`` / 64 B; ``effective_latency_ns`` (derived) is then lines × 64 B / per-core rate at each
+    k, the latency the cores would see at that concurrency. ``idle_ns`` is the measured SNC4 idle local DDR
+    latency (:data:`Q1C_IDLE_CASE`, read from ``cases``) unless given; without it §3.2's Quadrant 116 ns, and
+    ``idle_basis`` says which. A case not yet measured shows "no data yet".
     """
 
+    basis = "given"
+    if idle_ns is None:
+        idle = _snc4(cases, name=Q1C_IDLE_CASE) if cases is not None and len(cases) else pd.DataFrame()
+        if len(idle) and _num(idle.iloc[0].get("latency_ns")):
+            idle_ns, basis = float(idle.iloc[0]["latency_ns"]), f"measured SNC4 idle local DDR ({Q1C_IDLE_CASE})"
+        else:
+            idle_ns, basis = Q1C_IDLE_NS, "§3.2's Quadrant idle local DDR (SNC4 not measured)"
     rows = []
     for k, name in [*Q1C_CASES.items(), (4, Q1C_THP_OFF)]:
         hit = _snc4(cases, name=name)
@@ -3898,6 +3910,7 @@ def q1c_table(cases: pd.DataFrame, idle_ns: float = Q1C_IDLE_NS) -> pd.DataFrame
     lines = float(base.gbs_per_core.astype(float).mean()) * idle_ns / LINE_BYTES if len(base) else math.nan
     frame["lines_per_core"] = lines
     frame["effective_latency_ns"] = lines * LINE_BYTES / frame.gbs_per_core.astype(float)
+    frame["idle_ns"], frame["idle_basis"] = idle_ns, basis
     measured = frame[frame.thp.eq("default") & frame.gbs.notna()].sort_values("k")
     previous = None
     for index, r in measured.iterrows():
