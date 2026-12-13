@@ -158,6 +158,31 @@ def pass_rate(r: dict) -> tuple[float | None, float | None]:
     return r["bytes_per_iter"] / m / 1e9, r["bytes_per_iter"] / rest[0] / 1e9
 
 
+def span(r: dict) -> tuple[float, float] | None:
+    """(start, end) of a process's timed passes on CLOCK_REALTIME, from epoch0 and its pass starts and times."""
+
+    e0 = r.get("epoch0")
+    if e0 is None:
+        return None
+    if r.get("kernel") == "spin":
+        return e0, e0 + float(r.get("seconds", 0.0))
+    starts, times = r.get("starts_s") or [], r.get("times_s") or []
+    if not starts or len(starts) != len(times):
+        return None
+    return e0 + starts[0], e0 + starts[-1] + times[-1]
+
+
+def overlap(recs: list[dict]) -> float | None:
+    """Common span of all processes over the longest one (1.0 = they ran over exactly the same time)."""
+
+    spans = [span(r) for r in recs]
+    if any(s is None for s in spans):
+        return None
+    common = min(e for _, e in spans) - max(s for s, _ in spans)
+    longest = max(e - s for s, e in spans)
+    return max(common, 0.0) / longest if longest > 0 else None
+
+
 LABEL = re.compile(r"^(?P<config>.+?)_r(?P<rep>\d+)$")
 
 
@@ -175,16 +200,30 @@ def summarize(record: Path, campaign: str, one_socket: bool = True) -> dict:
     if not recs:
         reasons.append("no record")
     else:
-        r = recs[0]
-        for key in ("kernel", "variant", "store", "init", "threads", "elements", "anon_huge_kb"):
+        memory = [x for x in recs if x.get("kernel") != "spin"]
+        r = memory[0] if memory else recs[0]
+        for key in ("kernel", "variant", "store", "init", "threads", "elements", "anon_huge_kb", "thp", "streams",
+                    "width", "pf_lines", "pf_hint"):
             row[key] = r.get(key)
-        rates = [pass_rate(x) for x in recs]
-        row["kernel_gbs"] = sum(k for k, _ in rates if k is not None) if all(k for k, _ in rates) else None
-        row["best_gbs"] = sum(b for _, b in rates if b is not None) if all(b for _, b in rates) else None
+        row["processes"] = len(recs)
+        row["spin"] = ",".join(str(x.get("spin")) for x in recs if x.get("kernel") == "spin")
+        rates = [pass_rate(x) for x in memory]
+        ok = bool(rates) and all(k is not None for k, _ in rates)
+        row["kernel_gbs"] = sum(k for k, _ in rates) if ok else None
+        row["best_gbs"] = sum(b for _, b in rates) if ok else None
+        for i, (k, _) in enumerate(rates):
+            row[f"kernel_gbs_p{i}"] = k
         row["wrong"] = sum(int(x.get("wrong", 0)) for x in recs)
-        row["passes"] = sum(len(x.get("times_s") or []) for x in recs)
+        row["passes"] = sum(len(x.get("times_s") or []) for x in memory)
         if row["wrong"]:
             reasons.append(f"wrong elements: {row['wrong']}")
+        if len(recs) > 1:
+            row["overlap"] = overlap(recs)
+            if row["overlap"] is None or row["overlap"] < 0.95:
+                reasons.append(f"processes overlap {row['overlap']}")
+            late = [x.get("late_start_s") for x in recs if x.get("late_start_s")]
+            if late:
+                reasons.append(f"late start {max(late):.3f} s")
     perf = sibling(record, ".perf.csv")
     if perf is None:
         reasons.append("no perf session")
@@ -223,14 +262,14 @@ def summarize(record: Path, campaign: str, one_socket: bool = True) -> dict:
 def campaign_rows(directory: Path) -> list[dict]:
     rows = []
     for record in sorted((directory / "records").glob("*.json")):
-        if ".p" in record.stem.rsplit("_r", 1)[-1]:
-            continue
-        rows.append(summarize(record, directory.name))
+        two = "_s01_" in record.name or "_s1" in record.name
+        rows.append(summarize(record, directory.name, one_socket=not two))
     return rows
 
 
 COLUMNS = ["campaign", "label", "config", "rep", "kernel", "variant", "store", "init", "threads", "elements",
-           "anon_huge_kb", "passes", "wrong", "kernel_gbs", "best_gbs", "ctrl_s0", "hbm_rd_s0", "hbm_wr_s0",
+           "anon_huge_kb", "thp", "streams", "width", "pf_lines", "pf_hint", "processes", "spin", "overlap", "passes",
+           "wrong", "kernel_gbs", "kernel_gbs_p0", "kernel_gbs_p1", "best_gbs", "ctrl_s0", "hbm_rd_s0", "hbm_wr_s0",
            "ddr_rd_s0", "ddr_wr_s0", "ctrl_s1", "uncore_ghz_s0", "uncore_ghz_s1", "ts_uncore_mhz_s0", "bzy_mhz_s0",
            "aperf_mhz_s0", "bzy_mhz_s1", "pkg_w_s0", "pkg_w_s1", "ram_w_s0", "ram_w_s1", "clip_s0", "clip_s1",
            "thermal_cycles", "max_pkg_c", "ctrl_per_uncore_ghz", "pj_per_ctrl_byte_s0", "pj_per_useful_byte_s0",
