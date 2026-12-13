@@ -261,6 +261,17 @@ required. Recorded as a harness gap between launches, not a data issue.
 
 - 19:52 submitted `q6`: job **6101246**, campaign `snc4-twomodes_q6-20261213T185207Z`.
 
+### q6 (job 6101246, 19:52–20:13, `COMPLETED`)
+
+QA: 57 of 57 accepted, no flags; timing ratio 1.01; anchors 705.0 / 701.3 / 698.1 GB/s (0.995–1.008 of every earlier
+block); package ≤ 63 °C. Added to `configs/two_modes.json`. First reading (measured, ns per dependent load, idle /
+4 / 13 streaming neighbours): local HBM 127 / 138 / 161, local DDR 104 / 214 / 410, cross-tile HBM 139 / 150 / 178,
+cross-tile DDR 114 / 222 / 437, cross-socket HBM 248 / 342 / 594, cross-socket DDR 221 / 243 / 388. Idle local is
+about 12 ns below the Quadrant references (HBM 139.5, DDR 116.1) and idle cross-tile matches them, as expected when
+Quadrant hashes each line to any tile. DDR latency doubles with 4 neighbours, consistent with the Q1 DDR step.
+
+- 20:15 submitted `q7q8`: job **6101253**, campaign `snc4-twomodes_q7q8-20261213T191544Z`.
+
 ### Analysis review 1 (19:20): notebook 08 merged (`c7a0416`…`b5c1765`)
 
 Rejected in the first draft and fixed:
@@ -294,4 +305,5 @@ table. Accepted rating choices: P3d is rated on SNC4 alone (its statement names 
 | 6101232 | q1 | `snc4-twomodes_q1-20261213T180300Z` | 19:03 | COMPLETED 19:03–19:31; 102/102 accepted |
 | 6101239 | q2q5 | `snc4-twomodes_q2q5-20261213T183458Z` | 19:35 | COMPLETED 19:35–19:39; 15/15 accepted |
 | 6101240 | q4 | `snc4-twomodes_q4-20261213T184032Z` | 19:40 | COMPLETED 19:41–19:47; 21/21 accepted |
-| 6101246 | q6 | `snc4-twomodes_q6-20261213T185207Z` | 19:52 | running |
+| 6101246 | q6 | `snc4-twomodes_q6-20261213T185207Z` | 19:52 | COMPLETED 19:52–20:13; 57/57 accepted |
+| 6101253 | q7q8 | `snc4-twomodes_q7q8-20261213T191544Z` | 20:15 | running |
