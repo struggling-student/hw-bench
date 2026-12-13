@@ -14,7 +14,7 @@ CAMPAIGN="${1:?campaign id, e.g. flat-nocap_e6-20261210T090000Z}"
 }
 BLOCK="${BASH_REMATCH[1]}"
 case "${BLOCK}" in
-  smoke | ustreams | uloaded | e6 | e7c | sustained | dual | anchor) DEST="${ROOT}/data/raw/nocap/${CAMPAIGN}" ;;
+  smoke | ustreams | uloaded | e6 | e7c | sustained | dual | anchor | mix | cores | conc | heat | pages | burst | tiers) DEST="${ROOT}/data/raw/nocap/${CAMPAIGN}" ;;
   *) echo "unknown block: ${BLOCK}" >&2; exit 2 ;;
 esac
 ssh -O check "${HW_BENCH_LOGIN_ALIAS}"

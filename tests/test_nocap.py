@@ -299,7 +299,9 @@ def launches(text):
 
 
 @pytest.mark.parametrize("block, count", [("smoke", 4), ("e6", 24), ("ustreams", 36), ("e7c", 54),
-                                          ("uloaded", 12), ("sustained", 4), ("dual", 4), ("anchor", 7)])
+                                          ("uloaded", 12), ("sustained", 4), ("dual", 4), ("anchor", 7),
+                                          ("mix", 42), ("cores", 27), ("conc", 48), ("heat", 21),
+                                          ("pages", 21), ("burst", 12), ("tiers", 21)])
 def test_dry_run_lists_every_block(block, count):
     out = dry(block)
     assert len(launches(out)) == count
@@ -384,3 +386,23 @@ def test_only_the_permitted_privileged_commands_are_used():
     assert set(sudo) == {"/usr/bin/perf"}  # turbostat comes from hwbench.turbostat.command()
     for forbidden in ("cpupower", "wrmsr", "> /sys", ">/sys", "tee /sys", "ipmitool"):
         assert forbidden not in text
+
+
+def test_lever_launches_are_time_based_and_groups_start_together():
+    for block in ("mix", "cores", "conc", "heat", "pages", "tiers"):
+        for line in launches(dry(block)):
+            procs = re.findall(r"\{[^}]*\}", line)
+            assert procs and all("--seconds" in p for p in procs), line
+            if len(procs) > 1:
+                assert all("--start-at @T@" in p for p in procs), line
+    for line in launches(dry("burst")):
+        assert "[fast]" in line and "OMP_WAIT_POLICY=passive" in line and "--burst 2.5,6,6" in line
+
+
+def test_heat_and_tiers_bind_every_process_to_its_own_cores():
+    for block in ("heat", "tiers"):
+        for line in launches(dry(block)):
+            cpus = [set(range(int(a), int(b) + 1)) for a, b in re.findall(r"cpus (\d+)-(\d+)", line)]
+            for i, x in enumerate(cpus):
+                for y in cpus[i + 1:]:
+                    assert not x & y, line

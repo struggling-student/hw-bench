@@ -24,6 +24,14 @@
 #   anchor     the drift anchor: 56-core HBM read on socket 0, constants and random mantissas, 600
 #              iterations as E6, 3 rotated repeats; first, the 10 ms sampling probes (perf FAST_EVENTS
 #              and turbostat at 10 ms, 1 s each, on the idle node)
+#   mix        read:write mix at 56 cores (read, 4:1, 3:1, Triad, Copy, write-only; NT and ordinary stores)
+#   cores      read at 28-56 cores, close and spread
+#   conc       streams per thread, software prefetch distance and hint, ymm loads, at 28/42/56 cores
+#   heat       42 or 28 reading cores beside idle, pause, tpause or FMA-heated cores; a heater on socket 1
+#   pages      working set 256 MiB-16 GiB, THP off/on
+#   burst      6 x (6 s idle, 2.5 s of passes) per launch, perf and turbostat at 10 ms
+#   tiers      k = 4/8/14 DDR + (56 - k) HBM reading cores on socket 0, DDR-alone controls, both sockets at once
+# Every lever launch runs a time-based stream_gap (--seconds) or a burst; multi-process launches start together.
 # Every launch: foreign-job check (the allocation's own job excepted), perf (uncore.BASE_EVENTS,
 # 100 ms) and turbostat (hwbench.turbostat's command, 100 ms) ended with the launch, both gzipped,
 # and a thermal watchdog: any package at TjMax - 5 C kills the launch, writes ABORT_THERMAL and
@@ -38,9 +46,9 @@ if [[ "${1:-}" == --dry-run ]]; then
 fi
 STAGE="${1:?staged source tree}"
 OUT="${2:?campaign output directory}"
-BLOCK="${3:?block: smoke|e6|ustreams|e7c|uloaded|sustained|dual|anchor}"
+BLOCK="${3:?block: smoke|e6|ustreams|e7c|uloaded|sustained|dual|anchor|mix|cores|conc|heat|pages|burst|tiers}"
 case "${BLOCK}" in
-  smoke | e6 | ustreams | e7c | uloaded | sustained | dual | anchor) ;;
+  smoke | e6 | ustreams | e7c | uloaded | sustained | dual | anchor | mix | cores | conc | heat | pages | burst | tiers) ;;
   *) echo "unknown block: ${BLOCK}" >&2; exit 2 ;;
 esac
 PY="${NOCAP_PYTHON:-python3}"
@@ -382,6 +390,226 @@ block_anchor() {
   done
 }
 
+# ---------------------------------------------------------------- HBM-ceiling lever blocks
+# group LABEL EST MODE SPEC...: one launch of one or more stream_gap processes started together, with one perf
+# session, one turbostat session and the thermal watchdog over the whole group (EST: dry-run wall time, s).
+#   MODE std:  perf BASE_EVENTS at 100 ms, turbostat at 100 ms in 5 s chunks (as `counted`)
+#   MODE fast: perf FAST_EVENTS at 10 ms, one turbostat run at 10 ms sized to EST + 3 s (the burst test)
+#   SPEC "CPUS|NODE|THREADS|BIND|ENV|ARGS": numactl --physcpubind=CPUS --membind=NODE, OMP_NUM_THREADS=THREADS,
+#   OMP_PROC_BIND=BIND, extra environment ENV (space separated VAR=VALUE, or -), stream_gap ARGS; @T@ in ARGS
+#   becomes a common CLOCK_REALTIME start (now + GROUP_LEAD_S) for the processes of the launch.
+# Each process writes records/LABEL.p<i>.json (--out); they are joined into records/LABEL.json, one line each.
+GROUP_LEAD_S=5
+group() {
+  local label="$1" est="$2" mode="$3" s cpus node threads bind envs args desc="" n=0
+  shift 3
+  if ((DRY)); then
+    for s in "$@"; do
+      IFS='|' read -r cpus node threads bind envs args <<<"${s}"
+      desc+="${n:+ }{${threads}t ${bind} cpus ${cpus} membind ${node}$([[ "${envs}" == - ]] || echo " ${envs}"): stream_gap ${args}}"
+      n=$((n + 1))
+    done
+    plan "${est}" "${label} [${mode}]${desc}"
+    return 0
+  fi
+  check_alone
+  LABEL="${label}"
+  local rec="${OUT}/records/${label}" pid tpid wpid prc=0 rc=0 start i
+  if [[ -e "${rec}.json" ]]; then log "refusing to overwrite ${rec}.json"; exit 1; fi
+  start="$(awk -v now="$(date +%s.%N)" -v lead="${GROUP_LEAD_S}" 'BEGIN {printf "%.3f", now + lead}')"
+  date +%s.%N >"${rec}.launch_epoch"
+  (
+    pids=()
+    i=0
+    for s in "$@"; do
+      IFS='|' read -r cpus node threads bind envs args <<<"${s}"
+      [[ "${envs}" == - ]] && envs=""
+      # shellcheck disable=SC2086 # ENV and ARGS are word lists
+      env ${envs} OMP_NUM_THREADS="${threads}" OMP_PLACES=cores OMP_PROC_BIND="${bind}" \
+        numactl --physcpubind="${cpus}" --membind="${node}" "${BUILD}/stream_gap" --label "${label}" \
+        --out "${rec}.p${i}.json" ${args//@T@/${start}} &
+      pids+=($!)
+      i=$((i + 1))
+    done
+    status=0
+    for p in "${pids[@]}"; do wait "${p}" || status=1; done
+    exit "${status}"
+  ) &
+  pid=$!
+  if [[ "${mode}" == fast ]]; then
+    local -a ts
+    read -ra ts <<<"$("${PY}" "${CHECK}" turbostat-command --cpus "${FIRST_CPUS}" --interval 0.01 \
+      --chunk "$(awk -v e="${est}" 'BEGIN {printf "%d", (e + 3) / 0.01}')")"
+    "${ts[@]}" >"${rec}.turbostat.txt" 2>&1 &
+  else
+    sample_turbostat "${pid}" "${rec}.turbostat.txt" &
+  fi
+  tpid=$!
+  watchdog "${pid}" 0 &
+  wpid=$!
+  if [[ "${mode}" == fast ]]; then
+    sudo -n /usr/bin/perf stat -a --per-socket -I 10 -x, -e "${FAST}" \
+      -- tail -s 0.01 --pid="${pid}" -f /dev/null >"${rec}.perf.csv" 2>&1 || prc=$?
+  else
+    sudo -n /usr/bin/perf stat -a --per-socket -I 100 -x, -e "${EVENTS}" \
+      -- tail -s 0.1 --pid="${pid}" -f /dev/null >"${rec}.perf.csv" 2>&1 || prc=$?
+  fi
+  wait "${pid}" || rc=$?
+  wait "${wpid}" || true
+  wait "${tpid}" || log "turbostat session of ${label} failed: $(tail -n 3 "${rec}.turbostat.txt")"
+  for ((i = 0; i < $#; i++)); do
+    if [[ -e "${rec}.p${i}.json" ]]; then cat "${rec}.p${i}.json" >>"${rec}.json"; rm -f "${rec}.p${i}.json"; fi
+  done
+  gzip -n "${rec}.perf.csv" "${rec}.turbostat.txt"
+  if [[ -e "${OUT}/ABORT_THERMAL" ]]; then log "thermal stop during ${label}: $(cat "${OUT}/ABORT_THERMAL")"; exit 3; fi
+  if ((prc)); then log "perf session of ${label} failed (${prc})"; exit 1; fi
+  check_pcu_thermal "${rec}.perf.csv.gz"
+  "${PY}" "${CHECK}" summary "${rec}.perf.csv.gz" | tee -a "${OUT}/system/nocap_summary.txt" >>"${OUT}/run.log"
+  if ((rc)); then log "${label} exited ${rc}"; exit 1; fi
+}
+
+# rotate NAME...: run the configurations (functions cfg_<name> taking the repeat) in an order rotated per repeat.
+rotate() {
+  local -a names=("$@")
+  local total=${#names[@]} rep shift_by k
+  for rep in $(seq 1 "${REPEATS}"); do
+    log "repeat ${rep}"
+    shift_by=$(((rep - 1) * total / REPEATS))
+    for k in $(seq 0 $((total - 1))); do
+      "cfg_${names[$(((k + shift_by) % total))]}" "${rep}"
+    done
+  done
+}
+
+# cpus_of SOCKET FIRST COUNT: COUNT consecutive CPUs of a socket from its FIRST-th core (0-based)
+cpus_of() {
+  local base
+  base="$([[ "$1" == 0 ]] && echo "${S0_FIRST_CPU}" || echo "${S1_FIRST_CPU}")"
+  echo "$((base + $2))-$((base + $2 + $3 - 1))"
+}
+LEVER_S=6      # seconds of timed passes per launch (--seconds)
+LEVER_EST=11   # wall time of one 6 s launch: about 1.5 s set-up, 6 s, 0.5 s check, 2.5 s turbostat chunk
+# one LABEL CORES BIND NODE ARGS...: one process of CORES threads placed by BIND over socket 0's 56 cores (as
+# `counted`: close = the first CORES cores, spread = spread over the socket), time-based (--seconds LEVER_S)
+one() {
+  local label="$1" cores="$2" bind="$3" node="$4"
+  shift 4
+  group "${label}" "${LEVER_EST}" std "$(cpus_of 0 0 56)|${node}|${cores}|${bind}|-|$* --seconds ${LEVER_S}"
+}
+
+# mix: the read:write mix at 56 cores on socket 0's HBM (A, traffic shape)
+block_mix() {
+  local m
+  for m in read_random read_const k4nt_random k4nt_const k3nt_random k3nt_const k2nt_random k2nt_const \
+    k1nt_random k1nt_const k0nt k2reg_random k1reg_random k0reg; do
+    eval "cfg_mix_${m}() { mix_one ${m} \"\$1\"; }"
+  done
+  rotate mix_read_random mix_read_const mix_k4nt_random mix_k4nt_const mix_k3nt_random mix_k3nt_const \
+    mix_k2nt_random mix_k2nt_const mix_k1nt_random mix_k1nt_const mix_k0nt mix_k2reg_random mix_k1reg_random mix_k0reg
+}
+mix_one() {
+  local m="$1" rep="$2" kind init reads store
+  kind="${m%%_*}"
+  init="${m#*_}"
+  [[ "${init}" == "${m}" ]] && init=const
+  if [[ "${kind}" == read ]]; then
+    one "mix_${m}_r${rep}" 56 close "${S0_HBM}" --kernel read --init "${init}" --elements "${READ_E}"
+    return
+  fi
+  reads="${kind:1:1}"
+  store="${kind:2}"
+  one "mix_${m}_r${rep}" 56 close "${S0_HBM}" --kernel mix --reads "${reads}" --store "${store}" --unroll 8 \
+    --width 512 --init "${init}" --elements "${ARRAY_E}"
+}
+
+# cores: core count and layout at fixed traffic (read, random) (B, power budget)
+block_cores() {
+  local c b
+  local -a names=()
+  for c in 28 36 42 48 56; do eval "cfg_cores_${c}c() { one cores_${c}_close_r\$1 ${c} close \"\${S0_HBM}\" --kernel read --init random --elements \"\${READ_E}\"; }"; names+=("cores_${c}c"); done
+  for c in 28 32 42 48; do eval "cfg_cores_${c}s() { one cores_${c}_spread_r\$1 ${c} spread \"\${S0_HBM}\" --kernel read --init random --elements \"\${READ_E}\"; }"; names+=("cores_${c}s"); done
+  rotate "${names[@]}"
+}
+
+# conc: request concurrency per core (streams, software prefetch) and vector width (A, B)
+block_conc() {
+  local spec c name opts
+  local -a names=()
+  for spec in "56:s4:--streams 4" "56:s8:--streams 8" "56:pf32h1:--pf 32 --hint 1" "56:s4pf32h1:--streams 4 --pf 32 --hint 1" \
+    "56:w256:--width 256" "42:s4:--streams 4" "42:s4pf32h1:--streams 4 --pf 32 --hint 1" "28:s4:--streams 4" \
+    "28:s8:--streams 8" "28:pf8h1:--pf 8 --hint 1" "28:pf16h1:--pf 16 --hint 1" "28:pf32h1:--pf 32 --hint 1" \
+    "28:pf64h1:--pf 64 --hint 1" "28:pf32h0:--pf 32 --hint 0" "28:s4pf32h1:--streams 4 --pf 32 --hint 1" "28:w256:--width 256"; do
+    IFS=: read -r c name opts <<<"${spec}"
+    eval "cfg_conc_${c}_${name}() { one conc_${c}_${name}_r\$1 ${c} close \"\${S0_HBM}\" --kernel read --init random --elements \"\${READ_E}\" ${opts}; }"
+    names+=("conc_${c}_${name}")
+  done
+  rotate "${names[@]}"
+}
+
+# heat: power without traffic on the cores that do not stream (B, the power-sharing hypothesis), and a
+# heater on the other package as the control (PL1 is per package)
+HEAT_S=8
+HEAT_EST=14
+block_heat() {
+  local rd="--kernel read --init random --elements ${READ_E} --seconds ${HEAT_S} --start-at @T@"
+  eval "cfg_heat_42_idle() { group heat_42_idle_r\$1 ${HEAT_EST} std \"\$(cpus_of 0 0 42)|\${S0_HBM}|42|close|-|${rd}\"; }"
+  local sp
+  for sp in pause tpause fma; do
+    eval "cfg_heat_42_${sp}() { group heat_42_${sp}_r\$1 ${HEAT_EST} std \"\$(cpus_of 0 0 42)|\${S0_HBM}|42|close|-|${rd}\" \"\$(cpus_of 0 42 14)|\${S0_DDR}|14|close|-|--kernel spin --spin ${sp} --seconds ${HEAT_S} --start-at @T@\"; }"
+  done
+  eval "cfg_heat_28_idle() { group heat_28_idle_r\$1 ${HEAT_EST} std \"\$(cpus_of 0 0 28)|\${S0_HBM}|28|close|-|${rd}\"; }"
+  eval "cfg_heat_28_fma() { group heat_28_fma_r\$1 ${HEAT_EST} std \"\$(cpus_of 0 0 28)|\${S0_HBM}|28|close|-|${rd}\" \"\$(cpus_of 0 28 28)|\${S0_DDR}|28|close|-|--kernel spin --spin fma --seconds ${HEAT_S} --start-at @T@\"; }"
+  eval "cfg_heat_56_s1fma() { group heat_56_s1fma_r\$1 ${HEAT_EST} std \"\$(cpus_of 0 0 56)|\${S0_HBM}|56|close|-|${rd}\" \"\$(cpus_of 1 0 56)|\${S1_DDR}|56|close|-|--kernel spin --spin fma --seconds ${HEAT_S} --start-at @T@\"; }"
+  rotate heat_42_idle heat_42_pause heat_42_tpause heat_42_fma heat_28_idle heat_28_fma heat_56_s1fma
+}
+
+# pages: working-set size and transparent huge pages (A)
+block_pages() {
+  local spec name elements thp
+  local -a names=()
+  for spec in "256m:33554432:-1" "1g:134217728:-1" "4g:536870912:-1" "8g:1073741824:-1" "16g:2147483648:-1" \
+    "8g_thp0:1073741824:0" "8g_thp1:1073741824:1"; do
+    IFS=: read -r name elements thp <<<"${spec}"
+    eval "cfg_pages_${name}() { one pages_${name}_r\$1 56 close \"\${S0_HBM}\" --kernel read --init random --elements ${elements} --thp ${thp}; }"
+    names+=("pages_${name}")
+  done
+  rotate "${names[@]}"
+}
+
+# burst: bandwidth per pass from an idle start, 6 cycles of 2.5 s on / 6 s idle, perf and turbostat at 10 ms (C)
+BURST="2.5,6,6"
+BURST_EST=56
+block_burst() {
+  local env="OMP_WAIT_POLICY=passive"
+  eval "cfg_burst_read_const() { group burst_read_const_r\$1 ${BURST_EST} fast \"\$(cpus_of 0 0 56)|\${S0_HBM}|56|close|${env}|--kernel read --init const --elements \${READ_E} --burst ${BURST}\"; }"
+  eval "cfg_burst_read_random() { group burst_read_random_r\$1 ${BURST_EST} fast \"\$(cpus_of 0 0 56)|\${S0_HBM}|56|close|${env}|--kernel read --init random --elements \${READ_E} --burst ${BURST}\"; }"
+  eval "cfg_burst_copy_const() { group burst_copy_const_r\$1 ${BURST_EST} fast \"\$(cpus_of 0 0 56)|\${S0_HBM}|56|close|${env}|--kernel mix --reads 1 --store nt --unroll 8 --width 512 --init const --elements \${ARRAY_E} --burst ${BURST}\"; }"
+  eval "cfg_burst_read28_const() { group burst_read28_const_r\$1 ${BURST_EST} fast \"\$(cpus_of 0 0 28)|\${S0_HBM}|28|close|${env}|--kernel read --init const --elements \${READ_E} --burst ${BURST}\"; }"
+  rotate burst_read_const burst_read_random burst_copy_const burst_read28_const
+}
+
+# tiers: HBM and DDR read together on socket 0 (k cores on DDR, 56 - k on HBM), DDR-alone controls, and both
+# sockets at once (D)
+TIER_S=8
+TIER_EST=14
+block_tiers() {
+  local rd="--kernel read --init random --elements ${READ_E} --seconds ${TIER_S} --start-at @T@" k
+  local -a names=()
+  for k in 4 8 14; do
+    eval "cfg_tiers_split_${k}() { group tiers_split_d${k}_r\$1 ${TIER_EST} std \"\$(cpus_of 0 0 $((56 - k)))|\${S0_HBM}|$((56 - k))|close|-|${rd}\" \"\$(cpus_of 0 $((56 - k)) ${k})|\${S0_DDR}|${k}|close|-|${rd}\"; }"
+    names+=("tiers_split_${k}")
+  done
+  for k in 8 14; do
+    eval "cfg_tiers_ddr_${k}() { group tiers_ddr_d${k}_r\$1 ${TIER_EST} std \"\$(cpus_of 0 $((56 - k)) ${k})|\${S0_DDR}|${k}|close|-|${rd}\"; }"
+    names+=("tiers_ddr_${k}")
+  done
+  eval "cfg_tiers_s01_read() { group tiers_s01_read_r\$1 ${TIER_EST} std \"\$(cpus_of 0 0 56)|\${S0_HBM}|56|close|-|${rd}\" \"\$(cpus_of 1 0 56)|\${S1_HBM}|56|close|-|${rd}\"; }"
+  local cp="--kernel mix --reads 1 --store nt --unroll 8 --width 512 --init random --elements ${ARRAY_E} --seconds ${TIER_S} --start-at @T@"
+  eval "cfg_tiers_s01_copy() { group tiers_s01_copy_r\$1 ${TIER_EST} std \"\$(cpus_of 0 0 56)|\${S0_HBM}|56|close|-|${cp}\" \"\$(cpus_of 1 0 56)|\${S1_HBM}|56|close|-|${cp}\"; }"
+  names+=(tiers_s01_read tiers_s01_copy)
+  rotate "${names[@]}"
+}
+
 run_block() {
   case "${BLOCK}" in
     smoke) block_smoke ;;
@@ -392,13 +620,21 @@ run_block() {
     sustained) block_sustained ;;
     dual) run_part udual HW_BENCH_UDUAL_READS_ONLY=1 ;;
     anchor) block_anchor ;;
+    mix) block_mix ;;
+    cores) block_cores ;;
+    conc) block_conc ;;
+    heat) block_heat ;;
+    pages) block_pages ;;
+    burst) block_burst ;;
+    tiers) block_tiers ;;
   esac
 }
 
 # ---------------------------------------------------------------- dry run
 if ((DRY)); then
   # A synthetic Flat-quadrant topology; on the node every id comes from hwbench.topology.
-  S0_CPUS=0-55 S0_CORES=56 S0_HBM=2 S0_DDR=0
+  S0_CPUS=0-55 S0_CORES=56 S0_HBM=2 S0_DDR=0 S0_FIRST_CPU=0
+  S1_CPUS=56-111 S1_HBM=3 S1_DDR=1 S1_FIRST_CPU=56 FIRST_CPUS=0,56
   echo "nocap block ${BLOCK} (dry run; NUMA ids shown for the synthetic topology, rediscovered on the node)"
   if [[ -f "${SNAPSHOT_SCRIPT}" ]]; then
     echo "  node-state snapshot: ${SNAPSHOT_SCRIPT} at start and end"
@@ -487,6 +723,7 @@ log "thermal stop at ${LIMIT_MC} mC: TjMax ${TJMAX_C} C from ${TJMAX_SOURCE} (${
 read -ra TURBOSTAT <<<"$("${PY}" "${CHECK}" turbostat-command --cpus "${FIRST_CPUS}")"
 EVENTS="$("${PY}" -c "import sys; sys.path.insert(0, '${STAGE}/src'); from hwbench import uncore; print(','.join(uncore.BASE_EVENTS.values()))")"
 echo "${EVENTS}" >"${OUT}/system/perf_events.txt"
+FAST="$("${PY}" "${CHECK}" events --set fast)"
 echo "${TURBOSTAT[*]}" >"${OUT}/system/turbostat_command.txt"
 
 meta schema_version 1 campaign_id "\"$(basename "${OUT}")\"" block "\"${BLOCK}\"" \
@@ -502,7 +739,7 @@ meta schema_version 1 campaign_id "\"$(basename "${OUT}")\"" block "\"${BLOCK}\"
     scripts/nocap_campaign.sh scripts/nocap_check.py benchmarks/streamgap/stream_gap.c scripts/run_campaign.py src/hwbench/execution.py)"
 
 case "${BLOCK}" in
-  smoke | e6 | e7c | sustained | anchor)
+  smoke | e6 | e7c | sustained | anchor | mix | cores | conc | heat | pages | burst | tiers)
     gcc -O3 -march=sapphirerapids -fopenmp -std=gnu11 -Wall -Wextra -o "${BUILD}/stream_gap" \
       "${STAGE}/benchmarks/streamgap/stream_gap.c"
     ;;
