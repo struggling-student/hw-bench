@@ -224,13 +224,28 @@ def test_triad_against_read_in_both_modes(tmp_path):
 
 
 def test_limitation_row_for_package_power_above_pl1():
-    runs = pd.DataFrame([dict(mode="snc4", pcu_clip=c, pkg_w=w) for c, w in ((1.0, 362.7), (0.95, 364.8), (0.2, 340.0))])
+    runs = pd.DataFrame([dict(mode="snc4", question="Q3", sockets=k, pcu_clip=c, pkg_w=w, pkg_w_s0=s0, pkg_w_s1=s1)
+                         for k, c, w, s0, s1 in (("0", 1.0, 362.7, 362.7, 170.0), ("0", 0.95, 364.8, 364.8, 171.0),
+                                                 ("0", 0.2, 340.0, 340.0, 160.0), ("1", 0.99, 363.1, 180.0, 363.1),
+                                                 ("0,1", 0.99, 725.1, 362.0, 363.1))])
     comparison = pd.DataFrame([dict(quadrant_pcu_clip=0.988, quadrant_pkg_w=362.3, quadrant_campaign="search"),
                                dict(quadrant_pcu_clip=0.0, quadrant_pkg_w=342.9, quadrant_campaign="search")])
-    out = tm.limitations_table(runs, comparison).iloc[0]
-    assert out.snc4 == "362.7–364.8 W over 2 clipped launches" and out.quadrant == "362.3–362.3 W (search)"
-    assert out.label.startswith("measured") and "No verdict changes" in out.effect
+    out = tm.limitations_table(runs, comparison)
+    first, second = out.iloc[0], out.iloc[1]
+    # One-socket launches only, each counted on its streaming socket's package; never the two-package sum.
+    assert first.snc4 == "362.7–364.8 W over 3 clipped one-socket launches" and first.quadrant == "362.3–362.3 W (search)"
+    assert first.label.startswith("measured") and "No verdict changes" in first.effect
+    assert second.snc4 == "package 0 362.0–362.0 W; package 1 363.1–363.1 W over 1 clipped two-socket launches"
     assert tm.limitations_table(pd.DataFrame(), pd.DataFrame()).empty
+
+
+def test_two_socket_power_figure_has_one_bar_per_package():
+    runs = pd.DataFrame([dict(mode="snc4", question="Q5", name=n, pkg_w_s0=a, pkg_w_s1=b)
+                         for n, a, b in (("q5_read_hbm_k14_d8_random", 362.0, 363.0),
+                                         ("q5_read_hbm_k14_s1_random", 180.0, 363.0))])
+    fig = tm.two_socket_power_figure(runs, PALETTE)
+    assert [t.name for t in fig.data] == ["package 0", "package 1"] and len(fig.data[0].x) == 2
+    assert not tm.two_socket_power_figure(pd.DataFrame(), PALETTE).data
 
 
 def test_repository_reference_loads_and_every_row_has_a_known_quality():

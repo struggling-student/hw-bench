@@ -256,6 +256,13 @@ if ready(q5, 'Q5 (block q2q5)'):
               for k, c in zip(tidy.kind, tidy.case)]
     figure(tm.bar_reference_figure(tidy.assign(low=tidy.gbs, high=tidy.gbs, tier='hbm'), PALETTE,
                                    'Q5 · two sockets against each alone, local HBM', labels, label=LABEL), 'q5_two_sockets')
+    say('Package power per package (measured). A two-socket launch has two packages, each on its own limit; the '
+        'one-socket limitation row of section 1 counts only the streaming socket.')
+    figure(tm.two_socket_power_figure(tables['runs'], PALETTE, label=LABEL), 'q5_packages')
+    per_package = (tables['runs'].query("mode == 'snc4' and question == 'Q5'")
+                   .groupby('name')[['pkg_w_s0', 'pkg_w_s1', 'pcu_clip']].median().reset_index())
+    export(per_package, 'q5_packages')
+    table(per_package)
 """),
         md("""## 8. Latency (Q6)
 

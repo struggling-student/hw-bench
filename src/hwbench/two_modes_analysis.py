@@ -89,7 +89,7 @@ COLUMN_LABELS: dict[str, str] = {
 
 #: The per-launch telemetry columns (medians over the steady windows, then over launches).
 TELEMETRY = ("pkg_w", "pcu_clip", "uncore_ghz", "bzy_mhz", "ctrl_gbs", "ctrl_per_ghz", "pj_per_useful_byte",
-             "pj_per_useful_byte_node", "pkg_temp_c")
+             "pj_per_useful_byte_node", "pkg_temp_c", "pkg_w_s0", "pkg_w_s1")
 #: Columns of the core table, each shown for both modes with the ratio SNC4 / Quadrant.
 CORE_METRICS = ("gbs", "pkg_w", "pcu_clip", "uncore_ghz", "bzy_mhz", "ctrl_per_ghz", "pj_per_useful_byte")
 DESCRIPTORS = ("question", "block", "pattern", "scope", "domains_active", "cores_per_domain", "total_cores",
@@ -113,8 +113,14 @@ COLUMN_LABELS.update({
         "quadrant_uncore_ghz", "quadrant_pkg_w", "quadrant_pcu_clip", "snc4_value", "snc4_low", "snc4_high",
         "hbm_gbs", "ddr_gbs", "both_gbs", "both_low", "both_high", "s0_gbs", "s1_gbs", "anchor_gbs", "base_gbs",
         "idle_pkg_w", "uncore_ghz_at_rest", "other_hbm_share", "ddr_page_share", "quadrant_ref_both",
-        "quadrant_ref_s1", "both_socket_gbs")},
-    **{k: "derived" for k in ("per_domain_over_one", "ratio_previous", "within_5pct")},
+        "quadrant_ref_s1", "both_socket_gbs", "pkg_w_s0", "pkg_w_s1", "snc4_ctrl_gbs", "quadrant_ctrl_gbs",
+        "decomposition_quadrant_value", "decomposition_quadrant_uncore", "read_gbs", "triad_gbs", "read_uncore_ghz",
+        "triad_uncore_ghz")},
+    **{k: "derived" for k in ("per_domain_over_one", "ratio_previous", "within_5pct", "per_core_ratio",
+                              "decomposition_ratio", "clock_factor", "per_ghz_factor", "bytes_factor", "factor_product",
+                              "residual", "mode_share", "node_share", "bytes_share", "uncore_diff_ghz",
+                              "snc4_ctrl_over_useful", "quadrant_ctrl_over_useful", "triad_over_read",
+                              "read_ctrl_over_useful", "triad_ctrl_over_useful")},
     **{k: "estimated" for k in ("confound_bound", "ref_confound_bound")},
 })
 
@@ -250,6 +256,8 @@ def launch_telemetry(summary: Mapping[str, Any], sockets: Sequence[int],
     if power and summary.get("gbs"):
         out["pj_per_useful_byte"] = sum(power) / summary["gbs"] * 1e3
     node = _per_socket(summary, [0, 1], "pkg_power_w", "ts_pkg_power_w")
+    if node:
+        out["pkg_w_s0"], out["pkg_w_s1"] = node
     if node and summary.get("gbs"):
         out["pj_per_useful_byte_node"] = sum(node) / summary["gbs"] * 1e3
     elif summary.get("pj_per_useful_byte") is not None:
@@ -2560,16 +2568,27 @@ def build_snc4_tables(runs: pd.DataFrame, reference: pd.DataFrame | None = None,
 LIMITATION_COLUMNS = ["limitation", "snc4", "quadrant", "label", "effect"]
 
 
+def _streaming_package_w(runs: pd.DataFrame) -> pd.Series:
+    """The package W of the one streaming socket of each one-socket launch (``pkg_w_s0`` or ``pkg_w_s1``)."""
+
+    one = runs[runs.sockets.astype(str).isin(["0", "1"])]
+    return pd.Series([r[f"pkg_w_s{r['sockets']}"] for _, r in one.iterrows()], index=one.index, dtype=float)
+
+
 def limitations_table(runs: pd.DataFrame, comparison: pd.DataFrame) -> pd.DataFrame:
     """Measurement limitations that hold in both modes and change no verdict.
 
-    Package power above PL1: socket-0 package W of the clipped launches (PCU clipping ≥ 90%), SNC4 per launch
-    and Quadrant per reference campaign (measured).
+    Package power above PL1 while the PCU clips (clipping ≥ 90%), measured: the package of the streaming socket
+    of every one-socket launch (a launch whose memory sits on the other socket still counts only its CPU
+    socket's package here), and, separately, each package of the two-socket launches. Quadrant per reference
+    campaign.
     """
 
     rows = []
-    snc4 = runs[runs["mode"].eq("snc4") & runs.pcu_clip.ge(CLIPPED)].pkg_w.dropna() \
-        if runs is not None and len(runs) and "pcu_clip" in runs else pd.Series(dtype=float)
+    usable = runs is not None and len(runs) and "pcu_clip" in runs and "pkg_w_s0" in runs
+    clipped = runs[runs["mode"].eq("snc4") & runs.pcu_clip.ge(CLIPPED)] if usable else pd.DataFrame()
+    snc4 = _streaming_package_w(clipped).dropna() if len(clipped) else pd.Series(dtype=float)
+    both = clipped[clipped.sockets.astype(str).eq("0,1")] if len(clipped) else pd.DataFrame()
     quadrant = []
     if comparison is not None and len(comparison):
         clipped = comparison[comparison.quadrant_pcu_clip.astype(float).ge(CLIPPED) & comparison.quadrant_pkg_w.notna()]
@@ -2578,11 +2597,20 @@ def limitations_table(runs: pd.DataFrame, comparison: pd.DataFrame) -> pd.DataFr
             quadrant.append(f"{w.min():.1f}–{w.max():.1f} W ({campaign})")
     if len(snc4) or quadrant:
         rows.append(dict(
-            limitation=f"socket-0 package power reads above PL1 = {PL1_W:.0f} W while the PCU clips",
-            snc4=f"{snc4.min():.1f}–{snc4.max():.1f} W over {len(snc4)} clipped launches" if len(snc4) else "—",
+            limitation=f"package power of the streaming socket reads above PL1 = {PL1_W:.0f} W while the PCU clips "
+                       "(one-socket launches)",
+            snc4=f"{snc4.min():.1f}–{snc4.max():.1f} W over {len(snc4)} clipped one-socket launches" if len(snc4) else "—",
             quadrant="; ".join(quadrant) or "—", label="measured (RAPL package energy over the windows)",
             effect="the same in both modes on the Slurm campaigns (the SSH stream_gap campaign reads 350–352 W); "
                    "cause not identified; not a mode effect. No verdict changes."))
+    if len(both):
+        rows.append(dict(
+            limitation="each package of a two-socket launch reads above PL1 while the PCU clips",
+            snc4="; ".join(f"package {k} {both[f'pkg_w_s{k}'].min():.1f}–{both[f'pkg_w_s{k}'].max():.1f} W" for k in (0, 1))
+                 + f" over {len(both)} clipped two-socket launches",
+            quadrant="—", label="measured (RAPL package energy over the windows, per package)",
+            effect="each package on its own limit, as in the one-socket launches; figure q5_packages. "
+                   "No verdict changes."))
     return pd.DataFrame(rows, columns=LIMITATION_COLUMNS)
 
 
@@ -3713,6 +3741,33 @@ def q11_figure(q11: pd.DataFrame, palette: Mapping[str, str], label: str = "meas
     fig = _figure_style(fig, "Q11 · capacity beyond one HBM node", "", "", height=200 + 60 * len(q11))
     fig.update_yaxes(autorange="reversed")
     fig.update_layout(margin=dict(l=330))
+    return fig
+
+
+def two_socket_power_figure(runs: pd.DataFrame, palette: Mapping[str, str], label: str = "measured"):
+    """Q5: package W per package (socket 0, socket 1) of every Q5 case, median and [min–max] of the launches."""
+
+    import plotly.graph_objects as go
+
+    q5 = runs[runs["mode"].eq("snc4") & runs.question.eq("Q5")].dropna(subset=["pkg_w_s0", "pkg_w_s1"]) \
+        if runs is not None and len(runs) else pd.DataFrame()
+    fig = go.Figure()
+    if q5.empty:
+        return fig
+    order = sorted(q5.name.unique(), key=lambda n: (n.split("_")[1], {"s0": 0, "s1": 1, "d8": 2}.get(n.split("_")[-2], 3)))
+    names = {n: f"{n.split('_')[1]} · " + {"s0": "socket 0 alone", "s1": "socket 1 alone", "d8": "both sockets"}.get(
+        n.split("_")[-2], n) for n in order}
+    for k, color in ((0, palette["hbm"]), (1, tint(palette["hbm"], 0.5))):
+        g = q5.groupby("name")[f"pkg_w_s{k}"]
+        med, lo, hi = g.median().reindex(order), g.min().reindex(order), g.max().reindex(order)
+        fig.add_trace(go.Bar(x=[names[n] for n in order], y=med, name=f"package {k}", marker_color=color,
+                             error_y=dict(type="data", symmetric=False, array=hi - med, arrayminus=med - lo,
+                                          color="#555555", thickness=1)))
+    fig.add_hline(y=PL1_W, line_dash="dot", line_color=palette["quadrant"], annotation_text="PL1 350 W",
+                  annotation_position="top left")
+    fig = _figure_style(fig, f"Q5 · package power per package, HBM on 14 cores per domain ({label})", "",
+                        "package W", height=460)
+    fig.update_layout(barmode="group")
     return fig
 
 
