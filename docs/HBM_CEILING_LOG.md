@@ -113,3 +113,8 @@ campaign ids are the directory names under `data/raw/nocap/`.
   scrubbed, committed. Page and array size are not levers (≤ 1.7% from 1 GiB up). Controller < useful at 1 GiB
   (0.90) checked as L3 residency (112.5 MB of 1.07 GB), not a counting gap.
 - 19:37 `tiers` submitted: job 6101258, `flat-nocap_tiers-20261213T193743Z`; then the closing anchor.
+- 19:47 `tiers` (job 6101258, `flat-nocap_tiers-20261213T193743Z`) COMPLETED 19:37–19:47, 21/21 accepted. No HBM+DDR
+  split beats HBM alone (best 48 + 8 = 539.2, equal); node totals 1,092.0 read and 1,237.4 Copy-shaped (useful).
+- 19:53 Closing anchor (job 6101261, `flat-nocap_anchor-20261213T194728Z`) COMPLETED 19:47–19:53, 6/6 accepted. Drift
+  against the opening anchor +1.3% (constants) and +0.6% (random): pass. PL1 still 350 W, locked, at the end.
+  Lever chain finished: 8 blocks, 8 jobs, all COMPLETED, nothing rerun, no foreign job seen.

@@ -302,7 +302,7 @@ window (see the reduction note below), `ctrl` the controller bytes of socket 0 i
 PCU power clipping 100% in every configuration. Decision rule (more than 5% over the same-block reference, launch
 ranges apart, consistent with controller bytes): **Copy-shaped traffic (1 : 1, NT or ordinary) passes** (+12.4% and
 +10.4% useful, +10.9% and +8.7% controller); 2 : 1 NT passes narrowly (+5.3% useful, but only +3.9% controller: not
-consistent, so not counted); constants against random are a data-pattern effect (section 2.10), not a traffic lever.
+consistent, so not counted); constants against random are a data-pattern effect (section 2.11), not a traffic lever.
 The gain of the Copy shape has two parts: κ is 6% higher than for the read (369 against 349: a read and a write per
 line pair keep the controllers busier per uncore cycle) and the uncore runs 5% faster at the same 350 W. Write-only
 traffic shows the opposite: the uncore runs at 1.9–2.1 GHz but κ falls to 240, so the controllers, not the uncore
@@ -435,3 +435,47 @@ not a lever**, and the admin request for 1 GiB pages is ranked last.
 **Against the predictions.** 1 / 4 / 8 / 16 GiB within ±3% of each other (hit; 8 GiB 543.9 = `mix` read 543.1).
 256 MiB kernel 480–600 (481.6, hit at the edge); controller 0.70–1.00 × kernel (0.43, **miss**: more L3 reuse than
 predicted). THP off −3% to −12% (−1.5%, **miss**: smaller); THP requested ±2% (−1.0%, hit).
+
+### 2.10 `tiers` (job 6101258, `flat-nocap_tiers-20261213T193743Z`, 19:37–19:47)
+
+21 of 21 launches accepted (processes started together, overlap ≥ 0.95, 0 thermal-limit cycles, max package 59 °C).
+Socket 0 split between HBM and DDR readers, the DDR readers alone, and both sockets at once. Per-process rates are
+bytes over time in the steady window; sums are over the processes.
+
+| Configuration (read, random unless stated) | HBM part | DDR part | sum, useful GB/s | Δ vs `cores` 56 (539.2) | uncore GHz | pkg W |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 52 HBM + 4 DDR | 499.5 | 36.6 | 536.1 | −0.6% | 1.61 | 370 |
+| 48 HBM + 8 DDR | 469.2 | 70.2 | 539.2 | 0.0% | 1.63 | 368 |
+| 42 HBM + 14 DDR | 418.0 | 108.3 | 526.2 | −2.4% | 1.65 | 373 |
+| 8 DDR alone / 14 DDR alone | | 130.2 / 212.5 | | | 2.50 / 2.50 | 308 / 339 (0% clip) |
+| **both sockets, read** | 542.3 + 550.9 | | **1,092.0** | per socket +0.6% / +2.2% | 1.59 / 1.62 | 356 / 355 |
+| **both sockets, Copy NT** | 618.2 + 619.2 | | **1,237.4** | vs `mix` Copy 610.7: +1.2% / +1.4% | 1.64 / 1.70 | 351 / 351 |
+
+**What this shows.** Adding DDR traffic to the same 350 W socket does not add bandwidth: every DDR byte gained is
+an HBM byte lost, because the DDR readers share the clipped uncore (the 14 DDR readers deliver 108 GB/s in the split
+against 212 alone, 0.51 ×). The best split is 48 + 8 at 539.2, equal to HBM alone. Two sockets are two independent
+350 W budgets: the node delivers twice one socket within 2%, **1,092 GB/s read and 1,237 GB/s Copy-shaped** (useful;
+controller 1,107 and 1,225).
+
+**Against the predictions.** Splits within −3% to +3% of the 56-core HBM read (hit ×3). DDR inside the split against
+alone 0.55–0.80 → 0.54 / 0.51 (**miss**, both slightly lower). Both sockets read 1,030–1,090 → 1,092.0 (**miss**, +0.2%);
+Copy NT 1,150–1,260 → 1,237.4 (hit); each socket within 3% of its one-socket value (hit, read and Copy).
+
+### 2.11 Closing anchor (job 6101261, `flat-nocap_anchor-20261213T194728Z`, 19:47–19:53) and the data pattern
+
+6 of 6 launches accepted. The same configurations as the opening anchor, 2 h 8 min later, after every other block.
+
+| 56-core HBM read | opening useful / ctrl | closing useful / ctrl | Δ useful | uncore GHz open / close |
+| --- | ---: | ---: | ---: | ---: |
+| constants | 573.1 / 572.4 | 580.6 / 575.3 | +1.3% | 1.63 / 1.64 |
+| random | 534.9 / 521.2 | 538.2 / 534.1 | +0.6% | 1.51 / 1.53 |
+
+**Drift over the session: pass** (≤ 1.3% useful, ≤ 2.5% controller). `MSR_PKG_POWER_LIMIT` reads
+`0x80878d2000158af0` (locked) on both packages at the end, as at the start. Against the phase-1 anchor rows, the
+closing values miss the constants ranges by under 1% on the high side (controller 575.3 against 540–570, uncore 1.64
+against 1.55–1.63) and the random controller range by 0.8% (534.1 against 505–530); random uncore 1.53 is a hit.
+
+**Data pattern.** Constants against random data, same kernel and day: read +7.1% (anchor), +7.5% (`mix`); Copy NT
++6.8%; Triad-shaped +10.0%; 3 : 1 +8.7%; 4 : 1 +8.5%. With constants the uncore runs 0.06–0.14 GHz faster at the same
+350 W, i.e. moving constant data costs less uncore power, which the clipped PCU turns into clock. Random mantissas are
+the default here because real data are not constant; every lever comparison above is made within one data pattern.
