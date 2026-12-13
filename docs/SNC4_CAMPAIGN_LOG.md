@@ -214,6 +214,24 @@ since ctrl/useful is 0.994–0.996 for every Triad launch, so the controllers ca
 - 19:03 submitted `q1`: job **6101232**, campaign `snc4-twomodes_q1-20261213T180300Z`, `--time 01:39:00`, from
   `hw-bench-stage` (`6c5eced`).
 
+### q1 (job 6101232, 19:03–19:31, `COMPLETED`)
+
+QA: 102 of 102 accepted, no flags; launch time 26.8 min against 26.7 (ratio 1.00); two launches 4 s over the ±25%
+band (`anchor_q1…_r2` 19.8 s, `q1_read_hbm_k02_d1_random_r3` 20.2 s against 16), isolated, no rule applies outside
+smoke; anchors 705.1 / 698.3 / 693.0 GB/s (1.000 of q3b); package ≤ 64 °C. Added to `configs/two_modes.json`.
+
+Surprise examined: the one-domain DDR read goes 19.4 / 37.4 / **39.8** / 68.2 / 67.7 / 67.3 GB/s at k = 1 / 2 / **4** /
+7 / 10 / 14 (3 repeats each, spread under 1%). Four cores barely beat two, while Copy (24.2 → 45.6) and Triad
+(30.5 → 52.0) scale from k = 2 to 4. Checked: all pages on node 0, CPUs 0–3, the four cores busy at 2.53 GHz the whole
+window (cycles), ctrl/useful 1.01, so the controllers moved 40 GB/s; not a harness fault. q3b shows the same 39.7 GB/s
+per domain at k = 4 on all four domains (158.9 / 4), so it is not one domain's DIMMs. Saturation matches Quadrant per
+channel (SNC4 68 per domain against Quadrant 268 / 4 = 67). Little's law (derived, 34 lines in flight per core at
+k ≤ 2) puts the effective DDR latency near 220 ns from k = 4 on, a step rather than a queueing curve. Mechanism not
+identified (prefetch throttling or controller page policy are candidates). Accepted as measured. A small labelled
+diagnostic over k = 3, 5, 6 is considered for the gap blocks, see below.
+
+- 19:35 submitted `q2q5`: job **6101239**, campaign `snc4-twomodes_q2q5-20261213T183458Z`.
+
 ### Analysis review 1 (19:20): notebook 08 merged (`c7a0416`…`b5c1765`)
 
 Rejected in the first draft and fixed:
@@ -244,4 +262,5 @@ table. Accepted rating choices: P3d is rated on SNC4 alone (its statement names 
 | 6098016 | smoke (rerun after the fix) | `snc4-twomodes_smoke-20261213T170256Z` | 18:03 | COMPLETED 18:03–18:05; 6/6 accepted; timing ratio 1.01; **gate passed** |
 | 6098426 | q3a | `snc4-twomodes_q3a-20261213T170631Z` | 18:06 | COMPLETED 18:06–18:31; 90/90 accepted |
 | 6101223 | q3b | `snc4-twomodes_q3b-20261213T173312Z` | 18:33 | COMPLETED 18:33–19:01; 99/99 accepted |
-| 6101232 | q1 | `snc4-twomodes_q1-20261213T180300Z` | 19:03 | running |
+| 6101232 | q1 | `snc4-twomodes_q1-20261213T180300Z` | 19:03 | COMPLETED 19:03–19:31; 102/102 accepted |
+| 6101239 | q2q5 | `snc4-twomodes_q2q5-20261213T183458Z` | 19:35 | running |
