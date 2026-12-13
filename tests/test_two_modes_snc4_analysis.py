@@ -180,6 +180,8 @@ def test_comparison_splits_a_difference_when_both_sides_have_counters():
     pytest.importorskip("plotly")
     fig = tm.decomposition_figure(decomposition, PALETTE)
     assert len(fig.data) == 4 and fig.layout.barmode == "relative"
+    assert not any("attributed" in (trace.name or "") for trace in fig.data)
+    assert fig.layout.annotations[0].text == "SNC4 socket 0 ÷ Quadrant socket 0"
 
 
 def test_counter_references_take_the_steady_windows(tmp_path):

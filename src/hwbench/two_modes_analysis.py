@@ -3088,10 +3088,15 @@ DECOMPOSITION_COLUMNS = [
     "snc4_ctrl_over_useful", "quadrant_ctrl_over_useful", "confounds", "verdict"]
 #: The two-socket read whose per-socket halves are matched against the Quadrant two-socket halves.
 TWO_SOCKET_READ = "q5_read_hbm_k14_d8_random"
-#: The cases of the factor figure: the 56-core read and Triad, and the packed 40 and 48 cores.
+#: The cases of the factor figure, socket-matched: socket 0 (the q2q5 anchor, the 56-core read and Triad, the
+#: packed 40 and 48 cores, its half of the two-socket read) and socket 1 (alone, and its half).
 DECOMPOSITION_FIGURE_CASES = (
-    "q3_read_hbm_k14_d4_spread_random", "q3_triad_hbm_k14_d4_spread_random", "q3_read_hbm_t40_packed_random",
-    "q3_read_hbm_t48_packed_random", "q3_triad_hbm_t40_packed_random", "q3_triad_hbm_t48_packed_random")
+    "anchor_q2q5_read_hbm_k14_d4_random", "q3_read_hbm_k14_d4_spread_random", "q5_read_hbm_k14_d8_random · socket 0 half",
+    "q3_triad_hbm_k14_d4_spread_random", "q3_read_hbm_t40_packed_random", "q3_read_hbm_t48_packed_random",
+    "q3_triad_hbm_t40_packed_random", "q3_triad_hbm_t48_packed_random",
+    "q5_read_hbm_k14_s1_random", "q5_read_hbm_k14_d8_random · socket 1 half")
+#: Neutral tones for the three factors: a description, so no mode or node colour.
+FACTOR_COLORS = {"clock_factor": "#A6A6A6", "per_ghz_factor": "#4A4A4A", "bytes_factor": "#DCDCDC"}
 
 
 def decomposition_table(comparison: pd.DataFrame, cases: pd.DataFrame | None = None,
@@ -4486,38 +4491,55 @@ def two_socket_power_figure(runs: pd.DataFrame, palette: Mapping[str, str], labe
 
 def decomposition_figure(decomposition: pd.DataFrame, palette: Mapping[str, str],
                          cases: Sequence[str] = DECOMPOSITION_FIGURE_CASES):
-    """Log bars: ln of each factor stacked, so the segments add up to ln(ratio) (marked by a diamond)."""
+    """Log bars per socket: ln of each factor stacked, so the segments add up to ln(ratio) (a diamond). Each
+    SNC4 socket against the same Quadrant socket; the factors describe the ratio and are attributed to nothing."""
 
     import plotly.graph_objects as go
+    from plotly.subplots import make_subplots
 
     rows = decomposition[decomposition.name.isin(cases)] if len(decomposition) else decomposition
     rows = rows.set_index("name").reindex([c for c in cases if c in set(rows.name)]).reset_index()
-    def note(r):
-        ref = str(r.decomposition_reference)
-        return (" · Quadrant: stream_gap kernel" if "streamgap" in ref else
-                " · Quadrant: ustreams, same kernel" if "ustreams" in ref else "")
 
-    labels = [f"{r.kind} {r.total_cores:.0f} cores {'packed' if 'packed' in r.name else 'spread'}{note(r)}"
-              for r in rows.itertuples()]
-    fig = go.Figure()
-    for key, name, color in (("per_ghz_factor", "controller GB/s per uncore GHz (attributed to the mode)", palette["hbm"]),
-                             ("clock_factor", "uncore clock (can't separate mode from node)", palette["quadrant"]),
-                             ("bytes_factor", "useful / controller bytes (byte accounting)", palette["range"])):
-        values = [math.log(v) for v in rows[key].astype(float)]
-        fig.add_trace(go.Bar(y=labels, x=values, orientation="h", name=name, marker_color=color,
-                             customdata=rows[key].astype(float),
-                             hovertemplate="%{y}: × %{customdata:.3f}<extra>" + name + "</extra>"))
-    fig.add_trace(go.Scatter(y=labels, x=[math.log(v) for v in rows.decomposition_ratio.astype(float)], mode="markers",
-                             name="measured useful-GB/s ratio", marker=dict(symbol="diamond", size=11, color="#222222"),
-                             customdata=rows.decomposition_ratio.astype(float),
-                             hovertemplate="%{y}: SNC4 ÷ Quadrant %{customdata:.3f}<extra></extra>"))
-    ticks = [0.85, 0.9, 1.0, 1.1, 1.2, 1.3, 1.4]
-    fig = _figure_style(fig, "SNC4 ÷ Quadrant useful GB/s split into factors (derived; log scale)",
-                        "factor (log scale; segments multiply)", "", height=160 + 60 * max(len(rows), 1))
-    fig.update_layout(barmode="relative", margin=dict(l=380))
-    fig.update_xaxes(tickvals=[math.log(t) for t in ticks], ticktext=[f"{t:.2f}×" for t in ticks],
+    def label(r):
+        if " half" in r.name:
+            return f"read 56 per socket, both sockets at once (socket {r.socket} half)"
+        if r.name.startswith("anchor"):
+            return "read 56 cores, q2q5 anchor"
+        ref = str(r.decomposition_reference)
+        note = (" · Quadrant: stream_gap kernel" if "streamgap" in ref else
+                " · Quadrant: ustreams, same kernel" if "ustreams" in ref else "")
+        where = "packed" if "packed" in r.name else "socket 1 alone" if str(r.socket) == "1" else "spread"
+        return f"{r.kind} {r.total_cores:.0f} cores {where}{note}"
+
+    rows["label"] = [label(r) for r in rows.itertuples()]
+    sockets = [k for k in ("0", "1") if rows.socket.astype(str).eq(k).any()] or ["0"]
+    counts = [max(int(rows.socket.astype(str).eq(k).sum()), 1) for k in sockets]
+    fig = make_subplots(rows=len(sockets), cols=1, shared_xaxes=True, vertical_spacing=0.12,
+                        row_heights=[c / sum(counts) for c in counts],
+                        subplot_titles=[f"SNC4 socket {k} ÷ Quadrant socket {k}" for k in sockets])
+    names = {"per_ghz_factor": "controller GB/s per uncore GHz", "clock_factor": "uncore clock",
+             "bytes_factor": "useful / controller bytes"}
+    for i, k in enumerate(sockets, start=1):
+        part = rows[rows.socket.astype(str).eq(k)]
+        for key in ("per_ghz_factor", "clock_factor", "bytes_factor"):
+            fig.add_trace(go.Bar(y=part.label, x=[math.log(v) for v in part[key].astype(float)], orientation="h",
+                                 name=names[key], marker_color=FACTOR_COLORS[key], legendgroup=key, showlegend=i == 1,
+                                 customdata=part[key].astype(float),
+                                 hovertemplate="%{y}: × %{customdata:.3f}<extra>" + names[key] + "</extra>"),
+                          row=i, col=1)
+        fig.add_trace(go.Scatter(y=part.label, x=[math.log(v) for v in part.decomposition_ratio.astype(float)],
+                                 mode="markers", name="measured useful-GB/s ratio", legendgroup="ratio", showlegend=i == 1,
+                                 marker=dict(symbol="diamond", size=11, color="#222222"),
+                                 customdata=part.decomposition_ratio.astype(float),
+                                 hovertemplate="%{y}: SNC4 ÷ Quadrant %{customdata:.3f}<extra></extra>"), row=i, col=1)
+        fig.update_yaxes(autorange="reversed", row=i, col=1)
+    ticks = [0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.4]
+    fig = _figure_style(fig, "SNC4 ÷ Quadrant split into clock, bytes per cycle and accounting, socket-matched "
+                        "(derived; log scale)", "", "", height=220 + 48 * len(rows))
+    fig.update_layout(barmode="relative", margin=dict(l=420))
+    fig.update_xaxes(tickvals=[math.log(t) for t in ticks], ticktext=[f"{t:.1f}×" for t in ticks],
                      zeroline=True, zerolinecolor="#555555")
-    fig.update_yaxes(autorange="reversed")
+    fig.update_xaxes(title_text="factor (log scale; segments multiply)", row=len(sockets), col=1)
     return fig
 
 
