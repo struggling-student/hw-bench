@@ -107,7 +107,8 @@ else:
     assert not audit_all.synthetic.any(), 'configs/two_modes.json lists synthetic records'
 reference = tm.load_reference(ROOT)
 quadrant_states = tm.load_node_states(ROOT)
-tables = tm.build_snc4_tables(runs, reference, check_runs, counters=tm.counter_references(ROOT))
+tables = tm.build_snc4_tables(runs, reference, check_runs, counters=tm.counter_references(ROOT),
+                              quadrant_pairs=tm.quadrant_triad_read(ROOT))
 tables['audit_blocks'] = tm.audit_by_block(audit_all)
 tables['node_state'] = tm.node_state_table(DATA, [c for ids in (MANIFEST['campaigns'].get('snc4') or [],
                                                                   checks['campaigns'].get('snc4') or []) for c in ids])
@@ -120,7 +121,7 @@ if not listed:
         'to analyse. List the fetched block campaigns there, by mode, and rebuild this notebook.')
 SECTION_TABLES = ['cases', 'comparison', 'drift', 'audit_blocks', 'node_state', 'snc4_q1', 'snc4_q2', 'snc4_q3', 'rank_q3',
                   'snc4_q4', 'q4_thp', 'snc4_q5', 'snc4_q6', 'snc4_q7', 'snc4_q8', 'q8_shares', 'q9', 'q1b', 'q4b',
-                  'q4b_all', 'q6b', 'q9b', 'q10', 'q11', 'decomposition', 'node_confound']
+                  'q4b_all', 'q6b', 'q9b', 'q10', 'q11', 'decomposition', 'node_confound', 'triad_read']
 if listed:
     for name, frame in dict(launches=runs, acceptance=audit_all, predictions=predictions,
                             labels=tm.label_table(*tables.values(), predictions, synthetic=SYNTHETIC),
@@ -210,6 +211,22 @@ if ready(q3, 'Q3'):
         say(text + f"; {int(part.tied_gbs.sum())} point(s) within 5% of the best rate.")
     figure(tm.q3_snc4_figure(q3, PALETTE, LABEL), 'q3_operating_points')
     figure(tm.q3_energy_figure(q3, PALETTE, LABEL), 'q3_energy')
+"""),
+        md("""### Triad against the read at 56 cores
+
+On SNC4 the 4 × 14-core Triad moves more useful GB/s than the 56-core read; the Quadrant reference pair has the Triad below the read. Both modes run the same `hardware.cpp` Triad (`stream_triad`, `native_avx512`, ordinary stores) and count its useful bytes the same way: 24 B per element, two reads and one write, **no write-allocate**. The controller ÷ useful ratio tests that model: a full write-allocate would put it near 4/3. The reference pair takes its Triad (`flat-thesis-20261011T183750Z`, one launch, thesis data pattern, unchunked loop, no controller counters) and its read (`flat-bandwidth-search-20261101T112108Z`) from two campaigns three weeks apart, so the Quadrant campaigns that ran both kernels are listed too."""),
+        code("""pairs = tables['triad_read']
+if ready(pairs, 'the 56-core Triad and read'):
+    table(pairs, 3)
+    snc4, quad = pairs[pairs['mode'].eq('snc4')], pairs[pairs['mode'].eq('quadrant')]
+    same = quad[quad.source.str.contains('all windows|steady')]
+    text = (f"**Triad ÷ read (derived):** SNC4 {snc4.triad_over_read.min():.3f}–{snc4.triad_over_read.max():.3f}; "
+            f"Quadrant reference pair {quad.triad_over_read.iloc[0]:.3f}")
+    if len(same):
+        text += f"; Quadrant campaigns that ran both {same.triad_over_read.min():.3f}–{same.triad_over_read.max():.3f}"
+    ctrl = pd.concat([snc4.triad_ctrl_over_useful, same.triad_ctrl_over_useful]).dropna()
+    say(text + f". Triad controller ÷ useful bytes {ctrl.min():.3f}–{ctrl.max():.3f} wherever counters exist (derived): "
+        "no write-allocate reaches the controllers in either mode, so the byte models agree.")
 """),
         md("""## 6. Locality (Q4)
 

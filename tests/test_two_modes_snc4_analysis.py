@@ -187,6 +187,38 @@ def test_counter_references_take_the_steady_windows(tmp_path):
     assert tm.counter_references(tmp_path, {"t": ("c", "triad", 56)}, tmp_path / "absent.csv") == {}
 
 
+def test_triad_against_read_in_both_modes(tmp_path):
+    path = tmp_path / "m.csv"
+    base = dict(memory_target="hbm", threads=56, socket_scope="single", locality="local", timestamp="2026-10-20T20:00:00Z")
+    rows = [dict(base, campaign_id="both", kernel="read", bandwidth_gbs=555.0, ctrl_bandwidth_gbs=557.0),
+            dict(base, campaign_id="both", kernel="triad", bandwidth_gbs=552.7, ctrl_bandwidth_gbs=548.3),
+            dict(base, campaign_id="triad-only", kernel="triad", bandwidth_gbs=554.0, ctrl_bandwidth_gbs=None),
+            dict(base, campaign_id="both", kernel="read", bandwidth_gbs=999.0, ctrl_bandwidth_gbs=None, threads=14)]
+    pd.DataFrame(rows).to_csv(path, index=False)
+    pairs = tm.quadrant_triad_read(tmp_path, path)
+    assert list(pairs.campaign) == ["both"] and pairs.triad_over_read.iloc[0] == pytest.approx(552.7 / 555.0)
+    assert pairs.triad_ctrl_over_useful.iloc[0] == pytest.approx(548.3 / 552.7)
+    cases = frame(row("q3_triad_hbm_k14_d4_spread_random", gbs=725.3, ctrl_gbs=720.4, uncore_ghz=1.52, block="q3b",
+                      **{**SOCKET, "kind": "triad"}),
+                  row("anchor_q3b_read_hbm_k14_d4_random", question="anchor", gbs=698.6, ctrl_gbs=693.7, uncore_ghz=1.72,
+                      block="q3b", **SOCKET),
+                  row("q3_read_hbm_k14_d4_spread_random", gbs=691.4, ctrl_gbs=687.1, uncore_ghz=1.74, block="q3a", **SOCKET))
+    ref = reference(q3_read_hbm_k14_d4_spread_random=dict(quadrant_value=571.19, quadrant_controller_gbs=568.51,
+                                                          quadrant_uncore_ghz=1.61),
+                    q3_triad_hbm_k14_d4_spread_random=dict(quadrant_value=554.21, kind="triad", quadrant_campaign="thesis"))
+    counters = {"q3_triad_hbm_k14_d4_spread_random": dict(value=553.1, ctrl_gbs=547.2, uncore_ghz=1.47, campaign="u",
+                                                          date="2026-10-19"),
+                "_read": dict(value=539.0, ctrl_gbs=538.5, uncore_ghz=1.52, campaign="u", date="2026-10-19")}
+    table = tm.triad_read_table(cases, tm.reference_comparison(cases, ref), pairs, counters)
+    assert list(table["mode"]) == ["snc4", "snc4", "quadrant", "quadrant", "quadrant"]
+    assert table.triad_over_read.iloc[0] == pytest.approx(725.3 / 698.6)
+    assert table.triad_over_read.iloc[2] == pytest.approx(554.21 / 571.19)
+    assert math.isnan(table.triad_ctrl_over_useful.iloc[2])  # the reference Triad record has no counters
+    assert table.triad_over_read.iloc[3] == pytest.approx(553.1 / 539.0)
+    assert table.triad_ctrl_over_useful.iloc[0] == pytest.approx(720.4 / 725.3)
+    assert tm.triad_read_table(pd.DataFrame(), pd.DataFrame()).empty
+
+
 def test_repository_reference_loads_and_every_row_has_a_known_quality():
     ref = tm.load_reference(ROOT)
     assert len(ref) and set(ref.match_quality) <= {"close", "none", "exact"}

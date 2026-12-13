@@ -1824,6 +1824,95 @@ def counter_references(root: str | Path, refs: Mapping[str, tuple[str, str, int]
     return out
 
 
+def quadrant_triad_read(root: str | Path, path: str | Path | None = None, threads: int = 56) -> pd.DataFrame:
+    """Quadrant campaigns that ran the 56-core HBM read and Triad of hardware.cpp on one socket (local HBM).
+
+    Per campaign the median useful and controller GB/s over its windows (measured), the Triad / read ratio
+    and the controller / useful ratio of each kernel (derived). From data/processed/measurements.csv.
+    """
+
+    path = Path(path) if path is not None else Path(root) / MEASUREMENTS_CSV
+    columns = ["campaign", "date", "read_gbs", "triad_gbs", "triad_over_read", "read_ctrl_over_useful",
+               "triad_ctrl_over_useful", "windows"]
+    if not path.exists():
+        return pd.DataFrame(columns=columns)
+    frame = pd.read_csv(path, low_memory=False)
+    frame = frame[frame.memory_target.eq("hbm") & frame.threads.eq(threads) & frame.socket_scope.eq("single")
+                  & frame.locality.eq("local") & frame.kernel.isin(["read", "triad"])]
+    rows = []
+    for campaign, group in frame.groupby("campaign_id"):
+        kernels = {k: g for k, g in group.groupby("kernel")}
+        if set(kernels) != {"read", "triad"}:
+            continue
+        read, triad = kernels["read"], kernels["triad"]
+        ctrl = {k: (g.ctrl_bandwidth_gbs / g.bandwidth_gbs).median() for k, g in kernels.items()}
+        rows.append(dict(campaign=campaign, date=str(group.timestamp.iloc[0])[:10],
+                         read_gbs=read.bandwidth_gbs.median(), triad_gbs=triad.bandwidth_gbs.median(),
+                         triad_over_read=triad.bandwidth_gbs.median() / read.bandwidth_gbs.median(),
+                         read_ctrl_over_useful=ctrl["read"], triad_ctrl_over_useful=ctrl["triad"],
+                         windows=f"{len(read)} / {len(triad)}"))
+    return pd.DataFrame(rows, columns=columns).sort_values("date").reset_index(drop=True)
+
+
+TRIAD_READ_COLUMNS = ["mode", "source", "date", "read_gbs", "triad_gbs", "triad_over_read", "read_ctrl_over_useful",
+                      "triad_ctrl_over_useful", "read_uncore_ghz", "triad_uncore_ghz", "note"]
+
+
+def triad_read_table(cases: pd.DataFrame, comparison: pd.DataFrame, quadrant_pairs: pd.DataFrame | None = None,
+                     counters: Mapping[str, Mapping[str, Any]] | None = None) -> pd.DataFrame:
+    """56-core HBM Triad against the 56-core HBM read, SNC4 and Quadrant (GB/s measured, ratios derived).
+
+    Both modes count Triad useful bytes as hardware.cpp does, 24 B per element (two reads and one write, no
+    write-allocate); ``*_ctrl_over_useful`` shows whether the controllers carry more (4/3 would mean a full
+    write-allocate). The Quadrant rows are the reference pair (two different campaigns), the counter reference
+    (steady windows) and every Quadrant campaign that ran both kernels.
+    """
+
+    rows = []
+    triad = _snc4(cases, name="q3_triad_hbm_k14_d4_spread_random") if cases is not None and len(cases) else pd.DataFrame()
+    if len(triad):
+        t = triad.iloc[0]
+        for read_name, source, note in (
+                (f"anchor_{t['block']}_read_hbm_k14_d4_random", f"{t['block']} block", "same block"),
+                ("q3_read_hbm_k14_d4_spread_random", "q3b Triad / q3a read", "two blocks, same day")):
+            read = _snc4(cases, name=read_name)
+            if read.empty:
+                continue
+            r = read.iloc[0]
+            rows.append(dict(mode="snc4", source=source, date="2026-12-13", read_gbs=r.gbs, triad_gbs=t.gbs,
+                             triad_over_read=t.gbs / r.gbs, read_ctrl_over_useful=r.ctrl_gbs / r.gbs,
+                             triad_ctrl_over_useful=t.ctrl_gbs / t.gbs, read_uncore_ghz=r.uncore_ghz,
+                             triad_uncore_ghz=t.uncore_ghz, note=f"{note}; medians of 3 launches"))
+    if comparison is not None and len(comparison):
+        hit = comparison.set_index("name")
+        if {"q3_triad_hbm_k14_d4_spread_random", "q3_read_hbm_k14_d4_spread_random"} <= set(hit.index):
+            t, r = hit.loc["q3_triad_hbm_k14_d4_spread_random"], hit.loc["q3_read_hbm_k14_d4_spread_random"]
+            if _num(t.quadrant_value) and _num(r.quadrant_value):
+                rows.append(dict(mode="quadrant", source=f"reference pair: Triad {t.quadrant_campaign} / read "
+                                 f"{r.quadrant_campaign}", date=f"{t.quadrant_date} / {r.quadrant_date}",
+                                 read_gbs=r.quadrant_value, triad_gbs=t.quadrant_value,
+                                 triad_over_read=t.quadrant_value / r.quadrant_value,
+                                 read_ctrl_over_useful=(_num(r.quadrant_ctrl_gbs) or math.nan) / r.quadrant_value,
+                                 triad_ctrl_over_useful=math.nan, read_uncore_ghz=r.quadrant_uncore_ghz,
+                                 triad_uncore_ghz=t.quadrant_uncore_ghz,
+                                 note="two campaigns three weeks apart; the Triad record has no controller counters"))
+    if counters and "_read" in counters and "q3_triad_hbm_k14_d4_spread_random" in counters:
+        t, r = counters["q3_triad_hbm_k14_d4_spread_random"], counters["_read"]
+        rows.append(dict(mode="quadrant", source=f"{t['campaign']} steady windows", date=t["date"], read_gbs=r["value"],
+                         triad_gbs=t["value"], triad_over_read=t["value"] / r["value"],
+                         read_ctrl_over_useful=r["ctrl_gbs"] / r["value"], triad_ctrl_over_useful=t["ctrl_gbs"] / t["value"],
+                         read_uncore_ghz=r["uncore_ghz"], triad_uncore_ghz=t["uncore_ghz"],
+                         note=f"the counter reference of the factor split; package ≤ {STEADY_PKG_W:.0f} W"))
+    if quadrant_pairs is not None:
+        for q in quadrant_pairs.itertuples():
+            rows.append(dict(mode="quadrant", source=f"{q.campaign} all windows", date=q.date, read_gbs=q.read_gbs,
+                             triad_gbs=q.triad_gbs, triad_over_read=q.triad_over_read,
+                             read_ctrl_over_useful=q.read_ctrl_over_useful, triad_ctrl_over_useful=q.triad_ctrl_over_useful,
+                             read_uncore_ghz=math.nan, triad_uncore_ghz=math.nan,
+                             note=f"same campaign; windows read / Triad {q.windows}"))
+    return pd.DataFrame(rows, columns=TRIAD_READ_COLUMNS)
+
+
 def compare_verdict(ratio: float | None, bound: float, launches: Any = MINIMUM_LAUNCHES,
                     threshold: float = THRESHOLD) -> str:
     """The cross-mode rule: a difference is real only beyond the threshold and beyond every confound."""
@@ -2426,7 +2515,8 @@ def capacity_table(cases: pd.DataFrame) -> pd.DataFrame:
 
 def build_snc4_tables(runs: pd.DataFrame, reference: pd.DataFrame | None = None,
                       check_runs: pd.DataFrame | None = None,
-                      counters: Mapping[str, Mapping[str, Any]] | None = None) -> dict[str, pd.DataFrame]:
+                      counters: Mapping[str, Mapping[str, Any]] | None = None,
+                      quadrant_pairs: pd.DataFrame | None = None) -> dict[str, pd.DataFrame]:
     """Every table of notebook 08 for the SNC4-only campaign against the Quadrant reference."""
 
     tables = build_tables(runs)
@@ -2456,6 +2546,7 @@ def build_snc4_tables(runs: pd.DataFrame, reference: pd.DataFrame | None = None,
         q1b=q1b_table(cases), q4b=q4b_matrix(cases), q4b_all=q4b_all_table(cases), q6b=q6b_table(cases),
         q10=placement_table(cases), q11=capacity_table(cases),
         decomposition=decomposition_table(comparison), node_confound=node_confound_table(comparison),
+        triad_read=triad_read_table(cases, comparison, quadrant_pairs, counters),
     )
     if len(tables["snc4_q5"]):
         tables["snc4_q5"] = _q5_reference(tables["snc4_q5"], comparison)
