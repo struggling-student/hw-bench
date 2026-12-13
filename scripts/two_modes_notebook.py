@@ -122,7 +122,7 @@ if not listed:
 SECTION_TABLES = ['cases', 'comparison', 'drift', 'audit_blocks', 'node_state', 'snc4_q1', 'snc4_q2', 'snc4_q3', 'rank_q3',
                   'snc4_q4', 'q4_thp', 'snc4_q5', 'snc4_q6', 'snc4_q7', 'snc4_q8', 'q8_shares', 'q9', 'q1b', 'q4b',
                   'q4b_all', 'q6b', 'q9b', 'q10', 'q11', 'decomposition', 'node_confound', 'triad_read', 'limitations',
-                  'ctrl_useful']
+                  'ctrl_useful', 'q1c']
 if listed:
     for name, frame in dict(launches=runs, acceptance=audit_all, predictions=predictions,
                             labels=tm.label_table(*tables.values(), predictions, synthetic=SYNTHETIC),
@@ -141,7 +141,7 @@ def cells(params: dict | None = None) -> list:
     return [
         md("""# 08 — Two memory modes: SNC4 measured, Quadrant from the reference
 
-**Question.** Does the clustering mode change what one socket of the Xeon Max 9480 delivers from HBM, and where the 350 W package limit puts the best operating point? The questions and the predictions frozen before any data are in [TWO_MODES.md](../docs/TWO_MODES.md) (§3: Q1–Q9, P1a–P8; §3.1: the gap questions Q1b, Q4b, Q6b, Q9b, Q10, Q11 and G1–G15).
+**Question.** Does the clustering mode change what one socket of the Xeon Max 9480 delivers from HBM, and where the 350 W package limit puts the best operating point? The questions and the predictions frozen before any data are in [TWO_MODES.md](../docs/TWO_MODES.md) (§3: Q1–Q9, P1a–P8; §3.1: the gap questions Q1b, Q4b, Q6b, Q9b, Q10, Q11 and G1–G15; §3.2: the Q1c diagnostic, G16 and G17).
 
 **What ran.** Only the SNC4 side ran the protocol (node hbm13, Flat/SNC4, 13 December 2026; [SNC4_CAMPAIGN_LOG.md](../docs/SNC4_CAMPAIGN_LOG.md), deviation D1). The Quadrant side of every comparison is a historical campaign of the Quadrant node hbm14 (October–December 2026) chosen per case in [`analysis/two_modes/quadrant_reference.csv`](../analysis/two_modes/QUADRANT_REFERENCE.md): match quality *close* or *none*, never *exact*. Smoke blocks (`smoke`, `gsmoke`) never enter a result table; they enter the audit and the drift anchor.
 
@@ -186,6 +186,14 @@ Read, Triad and Copy from local HBM and local DDR, 1–14 cores on s0d0 and 56 c
 if ready(q1, 'Q1 (block q1)'):
     table(q1)
     figure(tm.q1_snc4_figure(q1, PALETTE, LABEL), 'q1_ceilings')
+"""),
+        md("""### 3b. The one-domain DDR read step (Q1c, labelled diagnostic)
+
+q1 measured the one-domain DDR read at k = 1, 2, 4, 7, 10 and 14 cores; four cores barely beat two. `ghybrid` adds k = 3, 5, 6 and k = 4 with THP off (G16 and G17, §3.2, frozen before it ran). Per core the rate is derived; `lines_per_core` (estimated) is the concurrency of one core by Little's law at k ≤ 2 with §3.2's 116 ns basis; `effective_latency_ns` (derived) is the latency each core would see at that concurrency, so a step in it is the step in the rate. With the measured SNC4 idle local DDR latency (q6, 104 ns) the lines drop to about 31 and every effective latency scales by 104/116."""),
+        code("""q1c = tables['q1c']
+if ready(q1c[q1c.status.ne('no data yet')], 'Q1c (blocks q1 and ghybrid)'):
+    table(q1c)
+    say('Cases not measured yet: ' + (', '.join(f"`{n}`" for n in q1c[q1c.status.eq('no data yet')].name) or 'none') + '.')
 """),
         md("""## 4. Domains streaming at once (Q2)
 
@@ -411,7 +419,7 @@ if ready(ctrl, 'controller over useful bytes (blocks q4 and q7q8)'):
         md("""**Same-node evidence (cited, not measured here).** TinyLlama.c ran on one machine before and after its 4 December 2026 change from Flat/Quadrant to Flat/SNC4 (`~/University/TinyLlama.c-snc4/docs/results/snc4-quadrant.md`; that file calls the machine node B in Quadrant and node E in SNC4 and does not name the host; the campaign coordinator identifies it as hbm13). Its headline cell, 8B HBM on one socket, 128 × 512 tokens, decode: Quadrant 49.22 [49.08–49.26] tok/s (5 launches, measured), SNC4 domain ranks 57.81 [57.70–57.89] tok/s (measured), ratio 1.175 [1.171–1.180] (derived); SNC4 socket ranks decode 0.68–0.88 × Quadrant (derived, the file's summary over its cells). There the node is the same and the gain needs domain-aware ranks, consistent with a part of the bandwidth gain belonging to the mode. Its own confounds: engine tree `b227bf5` against `3391d46`, firmware before the maintenance unrecorded, mostly single-launch Quadrant references."""),
         md("""## 14. The predictions
 
-P1a–P8 (§3, frozen before any two-mode data) and G1–G15 (§3.1, frozen before the gap blocks) against the data. `measured` gives the values (labels in `label`), `in_range` whether the frozen (estimated) range held, `verdict` on four levels with a one-line reason: **held** (the statement and the frozen range both hold), **partly held** (the statement holds, the frozen range is missed; the reason gives the miss), **failed** (the statement fails), **inconclusive** (the data cannot decide). A cross-mode statement inside a confound is inconclusive; a both-modes statement whose Quadrant half needs a Quadrant block is failed when its SNC4 half fails, else inconclusive (`snc4_half` keeps the SNC4 half's verdict). A failed prediction is a valid answer."""),
+P1a–P8 (§3, frozen before any two-mode data), G1–G15 (§3.1, frozen before the gap blocks) and G16–G17 (§3.2, the Q1c diagnostic, frozen before `ghybrid`) against the data. `measured` gives the values (labels in `label`), `in_range` whether the frozen (estimated) range held, `verdict` on four levels with a one-line reason: **held** (the statement and the frozen range both hold), **partly held** (the statement holds, the frozen range is missed; the reason gives the miss), **failed** (the statement fails), **inconclusive** (the data cannot decide). A cross-mode statement inside a confound is inconclusive; a both-modes statement whose Quadrant half needs a Quadrant block is failed when its SNC4 half fails, else inconclusive (`snc4_half` keeps the SNC4 half's verdict). A failed prediction is a valid answer."""),
         code("""table(predictions)
 if listed:
     say('**Verdicts:** ' + ', '.join(f'{v} {n}' for v, n in predictions.verdict.value_counts().items()) + '.')

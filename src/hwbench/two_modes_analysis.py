@@ -125,8 +125,9 @@ COLUMN_LABELS.update({
                               "residual", "mode_share", "node_share", "bytes_share", "uncore_diff_ghz",
                               "snc4_ctrl_over_useful", "quadrant_ctrl_over_useful", "triad_over_read",
                               "read_ctrl_over_useful", "triad_ctrl_over_useful", "ctrl_over_useful",
-                              "ctrl_over_useful_low", "ctrl_over_useful_high")},
-    **{k: "estimated" for k in ("confound_bound", "ref_confound_bound", "mechanism")},
+                              "ctrl_over_useful_low", "ctrl_over_useful_high", "added_per_core",
+                              "effective_latency_ns")},
+    **{k: "estimated" for k in ("confound_bound", "ref_confound_bound", "mechanism", "lines_per_core")},
 })
 
 
@@ -2698,6 +2699,7 @@ def build_snc4_tables(runs: pd.DataFrame, reference: pd.DataFrame | None = None,
         triad_read=triad_read_table(cases, comparison, quadrant_pairs, counters),
         limitations=limitations_table(runs, comparison),
         ctrl_useful=ctrl_useful_table(runs),
+        q1c=q1c_table(cases),
     )
     if len(tables["snc4_q5"]):
         tables["snc4_q5"] = _q5_reference(tables["snc4_q5"], comparison)
@@ -2927,6 +2929,13 @@ GAP_PREDICTIONS: tuple[Prediction, ...] = (
     Prediction("G14", "Hybrid, one domain, h = 12 and 13", "0.90–1.00 × the HBM-only domain", dict(ratio=(0.90, 1.00))),
     Prediction("G15", "Hybrid on the whole socket: no split beats the HBM-only anchor by ≥ 5%",
                "best of h = 7, 10, 12, 13: 0.90–1.05 × anchor; h = 7 below 0.85 ×", dict(best=(0.90, 1.05), h7=0.85)),
+    # docs/TWO_MODES.md section 3.2 (Q1c diagnostic, frozen 2026-12-13 19:45 before ghybrid runs).
+    Prediction("G16", "The per-core rate drops between k = 2 and k = 4, and from k = 4 each core adds about 10 GB/s "
+                      "until the domain's 2 channels saturate",
+               "k = 3: 37–45 GB/s; k = 5: 45–56; k = 6: 54–66",
+               dict(k3=(37, 45), k5=(45, 56), k6=(54, 66), step=(8.0, 12.0), saturated=0.95)),
+    Prediction("G17", "The step does not depend on the page size",
+               "k = 4 with THP off within 5% of q1's 39.8 GB/s", dict(rate=0.05)),
 )
 
 HELD, PARTLY, FAILED = "held", "partly held", "failed"
@@ -3453,6 +3462,94 @@ def _g15(c, t, b):
                     or None)
 
 
+#: Q1c: the one-domain local DDR read, k cores, from q1 (k = 1, 2, 4, 7, 10, 14) and ghybrid (k = 3, 5, 6, and
+#: k = 4 with THP off).
+Q1C_CASES = {1: "q1_read_ddr_k01_d1_random", 2: "q1_read_ddr_k02_d1_random", 3: "ghybrid_read_ddr_k03_d1_random",
+             4: "q1_read_ddr_k04_d1_random", 5: "ghybrid_read_ddr_k05_d1_random", 6: "ghybrid_read_ddr_k06_d1_random",
+             7: "q1_read_ddr_k07_d1_random", 10: "q1_read_ddr_k10_d1_random", 14: "q1_read_ddr_k14_d1_random"}
+Q1C_THP_OFF = "ghybrid_read_ddr_k04_d1_thpoff_random"
+#: The latency behind §3.2's "about 34 lines in flight per core" (18.7 GB/s per core at k ≤ 2, about 116 ns).
+Q1C_IDLE_NS = 116.0
+LINE_BYTES = 64
+Q1C_COLUMNS = ["k", "thp", "name", "block", "launches", "gbs", "low", "high", "gbs_per_core", "added_per_core",
+               "lines_per_core", "effective_latency_ns", "status"]
+
+
+def q1c_table(cases: pd.DataFrame, idle_ns: float = Q1C_IDLE_NS) -> pd.DataFrame:
+    """Q1c: the one-domain DDR read at k = 1…7, 10, 14 (and k = 4 with THP off), so the step shows.
+
+    ``gbs_per_core`` and ``added_per_core`` (GB/s per core added since the previous k) are derived from the
+    measured rates. ``lines_per_core`` (estimated) is the concurrency of one core from Little's law at k ≤ 2,
+    rate × ``idle_ns`` / 64 B (§3.2's basis: about 34 lines at 116 ns); ``effective_latency_ns`` (derived) is
+    then lines × 64 B / per-core rate at each k, the latency the cores would see at that concurrency.
+    A case not yet measured shows "no data yet".
+    """
+
+    rows = []
+    for k, name in [*Q1C_CASES.items(), (4, Q1C_THP_OFF)]:
+        hit = _snc4(cases, name=name)
+        thp = "off" if name == Q1C_THP_OFF else "default"
+        if hit.empty or not _present(hit.iloc[0].gbs):
+            rows.append(dict(k=k, thp=thp, name=name, block=name.split("_")[0], status="no data yet"))
+            continue
+        r = hit.iloc[0]
+        rows.append(dict(k=k, thp=thp, name=name, block=r.get("block"), launches=r["launches"], gbs=r["gbs"],
+                         low=r["low"], high=r["high"], gbs_per_core=r["gbs"] / k,
+                         status="measured" if r["rankable"] else f"{r['launches']} launches (3 needed)"))
+    frame = pd.DataFrame(rows, columns=Q1C_COLUMNS)
+    base = frame[frame.k.le(2) & frame.thp.eq("default") & frame.gbs_per_core.notna()]
+    lines = float(base.gbs_per_core.astype(float).mean()) * idle_ns / LINE_BYTES if len(base) else math.nan
+    frame["lines_per_core"] = lines
+    frame["effective_latency_ns"] = lines * LINE_BYTES / frame.gbs_per_core.astype(float)
+    measured = frame[frame.thp.eq("default") & frame.gbs.notna()].sort_values("k")
+    previous = None
+    for index, r in measured.iterrows():
+        if previous is not None:
+            frame.loc[index, "added_per_core"] = (r.gbs - previous.gbs) / (r.k - previous.k)
+        previous = r
+    return frame
+
+
+def _g16(c, t, b):
+    def gbs(k):
+        return float(_gname(c, Q1C_CASES[k])["gbs"])
+
+    rates = {k: gbs(k) for k in (2, 3, 4, 5, 6, 7, 10, 14)}
+    per_core = {k: v / k for k, v in rates.items()}
+    saturation = max(rates[7], rates[10], rates[14])
+    drop = per_core[4] < (1 - THRESHOLD) * per_core[2]
+    steps = []
+    for k0, k1 in ((4, 5), (5, 6), (6, 7)):
+        if rates[k0] >= b["saturated"] * saturation:
+            break
+        steps.append((k1, rates[k1] - rates[k0]))
+    about = all(_within(d, b["step"]) for _, d in steps) and bool(steps)
+    holds = drop and about
+    in_range = all(_within(rates[k], b[f"k{k}"]) for k in (3, 5, 6))
+    measured = (", ".join(f"k = {k}: {rates[k]:.1f}" for k in (2, 3, 4, 5, 6, 7)) + f" GB/s (saturation "
+                f"{saturation:.1f}); per core k = 2 {per_core[2]:.1f}, k = 4 {per_core[4]:.1f}; added per core "
+                + ", ".join(f"to k = {k} {d:+.1f}" for k, d in steps) + " GB/s")
+    if holds:
+        reason = "per-core rate drops from k = 2 to 4 and each core adds 8–12 GB/s from k = 4 until saturation"
+    elif not drop:
+        reason = "the per-core rate does not drop by 5% between k = 2 and k = 4"
+    else:
+        reason = "an added core does not give about 10 GB/s (8–12) from k = 4 until saturation"
+    misses = [f"k = {k} {m}" for k in (3, 5, 6) if (m := _miss(rates[k], b[f"k{k}"], "GB/s", 1))]
+    return _Outcome(measured, HELD if holds else FAILED, in_range, reason, miss="; ".join(misses) or None)
+
+
+def _g17(c, t, b):
+    off = _gname(c, Q1C_THP_OFF)
+    on = _gname(c, Q1C_CASES[4])
+    ratio = float(off["gbs"]) / float(on["gbs"])
+    holds = abs(ratio - 1) < b["rate"]
+    return _Outcome(f"k = 4 THP off {_fmt(off)} against q1's {_fmt(on)}; ratio {ratio:.3f}",
+                    HELD if holds else FAILED, holds,
+                    "within 5%: the step does not depend on the page size" if holds
+                    else "THP off moves the k = 4 rate by 5% or more")
+
+
 CAMPAIGN_CHECKS: dict[str, Callable] = {
     "P1a": _g_p1a,
     "P1b": _g_p1b,
@@ -3470,14 +3567,14 @@ CAMPAIGN_CHECKS: dict[str, Callable] = {
     "P4f": _g_p4f, "P5": _g_p5, "P6a": _g_p6a, "P6b": _g_p6b, "P6c": _g_p6c, "P7": _g_p7,
     "P8": _legacy(_p8, "≥ 90% in disjoint groups", "below 90% or overlapping groups"),
     "G1": _g1, "G2": _g2, "G3": _g3, "G4": _g4, "G5": _g5, "G6": _g6, "G7": _g7, "G8": _g8, "G9": _g9, "G10": _g10,
-    "G11": _g11, "G12": _g12, "G13": _g13, "G14": _g14, "G15": _g15,
+    "G11": _g11, "G12": _g12, "G13": _g13, "G14": _g14, "G15": _g15, "G16": _g16, "G17": _g17,
 }
 CAMPAIGN_PREDICTION_COLUMNS = ["id", "prediction", "range", "measured", "in_range", "verdict", "reason", "snc4_half",
                                "label"]
 
 
 def evaluate_campaign_predictions(tables: Mapping[str, pd.DataFrame]) -> pd.DataFrame:
-    """P1a-P8 and G1-G15 against the SNC4 data and the Quadrant reference.
+    """P1a-P8 and G1-G17 against the SNC4 data and the Quadrant reference.
 
     ``measured`` gives the values (labelled in ``label``); ``in_range`` "inside" / "outside" the estimated
     range ("—" without data); ``verdict`` one of :data:`VERDICT_LEVELS` with a one-line ``reason``: held

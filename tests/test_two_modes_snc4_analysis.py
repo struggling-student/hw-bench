@@ -434,7 +434,7 @@ def test_gap_predictions_are_verbatim_in_the_frozen_doc():
 
 def test_campaign_predictions_without_data_are_inconclusive_with_a_reason():
     out = tm.evaluate_campaign_predictions(dict(cases=pd.DataFrame()))
-    assert list(out.columns) == tm.CAMPAIGN_PREDICTION_COLUMNS and len(out) == 38
+    assert list(out.columns) == tm.CAMPAIGN_PREDICTION_COLUMNS and len(out) == 40
     assert set(out.verdict) == {"inconclusive"} and out.reason.str.contains(tm.NO_DATA).all()
 
 
@@ -641,3 +641,43 @@ def test_mechanisms_are_estimated_and_leave_the_verdict_alone():
     assert "one stack" in remote and "4 stacks" in remote and "UPI routing per SNC domain" in remote and "34–40" in remote
     assert "2 of the socket's 8 DDR channels" in out["q1_read_ddr_k14_d1_random"]
     assert out["q1_read_ddr_k04_d1_random"] == ""  # below its channels' saturation: the Q1c step, no mechanism
+
+
+def _q1c_cases(rates, thp_off=None):
+    ddr = dict(DOMAIN, mem_role="local_ddr", tier="ddr")
+    out = [row(tm.Q1C_CASES[k], question="Q1" if k in (1, 2, 4, 7, 10, 14) else "Q1c", gbs=g,
+               **dict(ddr, total_cores=k)) for k, g in rates.items()]
+    if thp_off is not None:
+        out.append(row(tm.Q1C_THP_OFF, question="Q1c", gbs=thp_off, **dict(ddr, total_cores=4, thp="off")))
+    return frame(*out)
+
+
+Q1C_Q1 = {1: 19.4, 2: 37.4, 4: 39.8, 7: 68.2, 10: 67.7, 14: 67.3}
+
+
+def test_g16_g17_and_the_q1c_table():
+    bounds = {p.id: p.bounds for p in tm.GAP_PREDICTIONS}
+    g16, g17 = tm.CAMPAIGN_CHECKS["G16"], tm.CAMPAIGN_CHECKS["G17"]
+    only_q1 = _q1c_cases(Q1C_Q1)
+    with pytest.raises(tm._Missing, match="ghybrid_read_ddr_k03_d1_random: not measured yet"):
+        g16(only_q1, {}, bounds["G16"])
+    with pytest.raises(tm._Missing, match="not measured yet"):
+        g17(only_q1, {}, bounds["G17"])
+    table = tm.q1c_table(only_q1).set_index(["k", "thp"])
+    assert table.loc[(3, "default"), "status"] == "no data yet" and table.loc[(4, "off"), "status"] == "no data yet"
+    lines = (19.4 + 37.4 / 2) / 2 * 116 / 64
+    assert table.lines_per_core.iloc[0] == pytest.approx(lines)  # about 34 lines per core
+    assert table.loc[(4, "default"), "effective_latency_ns"] == pytest.approx(lines * 64 / (39.8 / 4))
+    assert table.loc[(4, "default"), "added_per_core"] == pytest.approx((39.8 - 37.4) / 2)
+
+    # The frozen prediction: per core drops from k = 2 to 4, then +10 GB/s per core until saturation.
+    held = _q1c_cases({**Q1C_Q1, 3: 40.0, 5: 49.8, 6: 59.5}, thp_off=40.5)
+    out = g16(held, {}, bounds["G16"])
+    assert (out.verdict, out.in_range) == ("held", True) and "to k = 5 +10.0" in out.measured
+    partly = g16(_q1c_cases({**Q1C_Q1, 3: 48.0, 5: 49.8, 6: 59.5}), {}, bounds["G16"])
+    assert (partly.verdict, partly.in_range) == ("held", False) and partly.miss.startswith("k = 3 48.0 GB/s is 3.0")
+    failed = g16(_q1c_cases({**Q1C_Q1, 3: 40.0, 5: 66.0, 6: 67.0}), {}, bounds["G16"])
+    assert failed.verdict == "failed" and "about 10 GB/s" in failed.reason
+    out = g17(held, {}, bounds["G17"])
+    assert (out.verdict, out.in_range) == ("held", True) and "ratio 1.018" in out.measured
+    assert g17(_q1c_cases(Q1C_Q1, thp_off=45.0), {}, bounds["G17"]).verdict == "failed"
