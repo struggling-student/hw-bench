@@ -158,124 +158,139 @@ packed 56 & 56 & 691 & 363 & 100 & 1.74 & 1.43 & 395 & 526 & 571 \\
 }
 \source{snc4\_q3.csv; \cQthreeA. GB/s, W, clip, GHz: measured (medians of 3 launches); ctrl/GHz, pJ/B (socket-0 package): derived; Quadrant: \rSearch, measured.}
 \end{frame}
-\begin{frame}{Frozen predictions P (TWO\_MODES.md section 3), P1a--P2b: 2 held, 1 partly held, 1 failed, 1 inconclusive}
-\framesubtitle{Backup · predictions in full (1/5)}
+\begin{frame}{Frozen predictions P (TWO\_MODES.md section 3), P1a--P2a: 2 held, 1 failed, 1 inconclusive}
+\framesubtitle{Backup · predictions in full (1/7)}
 \label{sl:predP}
 \predtable{%
-P1a & One SNC4 domain, 14 cores, local HBM read is at least the Quadrant read with the same CPUs 0–13 & SNC4 215–265 GB/s against Quadrant 225 & SNC4 222 GB/s vs Quadrant reference 225 GB/s (flat-bandwidth-search-20261101T112108Z, 2026-11-01); ratio 0.989; no difference (within 5\%); factors (a description, none attributed) clock 0.979 $\times$ per GHz 1.012 $\times$ bytes 0.998 & \vInconcl\,inconclusive \\
+P1a & One SNC4 domain, 14 cores, local HBM read is at least the Quadrant read with the same CPUs 0–13 & SNC4 215–265 GB/s against Quadrant 225 & SNC4 222 GB/s vs Quadrant reference 225 GB/s (flat-bandwidth-search-20261101T112108Z, 2026-11-01); ratio 0.989; no difference (within 5\%); factors (a description, none attributed) clock 0.979 $\times$ per GHz 1.012 $\times$ bytes 0.998 & \vInconcl\,\textbf{inconclusive}\newline{\color{black!60}SNC4 half held: SNC4 222 GB/s inside the frozen 215–265; can't separate mode from node: Quadrant on hbm14, SNC4 on hbm13, so neither a difference nor a 'no difference' across the nodes is separable from the node} \\
 \midrule
-P1b & The engine-derived 172–178 GB/s per domain is below the raw read rate & raw read $\geq$ 1.15 $\times$ the derived value & SNC4 raw read 222 [219–225] GB/s = 1.27 $\times$ 175 (derived 172–178) & \vHeld\,held \\
+P1b & The engine-derived 172–178 GB/s per domain is below the raw read rate & raw read $\geq$ 1.15 $\times$ the derived value & SNC4 raw read 222 [219–225] GB/s = 1.27 $\times$ 175 (derived 172–178) & \vHeld\,\textbf{held}\newline{\color{black!60}the raw rate exceeds the derived 172–178 by more than 5\%} \\
 \midrule
-P1c & One SNC4 domain, local DDR read, 14 cores & 55–75 GB/s; Quadrant socket DDR 14 cores 212 & SNC4 67 [66–67] GB/s & \vHeld\,held \\
+P1c & One SNC4 domain, local DDR read, 14 cores & 55–75 GB/s; Quadrant socket DDR 14 cores 212 & SNC4 67 [66–67] GB/s & \vHeld\,\textbf{held}\newline{\color{black!60}inside 55–75 GB/s} \\
 \midrule
-P2a & Per-socket HBM read with 4 domains $\times$ 14 cores on local HBM $\approx$ Quadrant 56 cores (no difference at 5\%) & SNC4 545–615 GB/s against Quadrant 571 & SNC4 691 GB/s vs Quadrant reference 571 GB/s (flat-bandwidth-search-20261101T112108Z, 2026-11-01); ratio 1.210; SNC4 higher ($\times$ 1.210, beyond the 9.7\% Quadrant campaign spread); can't separate mode from node; factors (a description, none attributed) clock 1.079 $\times$ per GHz 1.119 $\times$ bytes 1.002 & \vFailed\,failed \\
-\midrule
-P2b & Per-domain rate falls as domains are added (power-shared clock) & 4 domains at once: 0.55–0.75 $\times$ one domain alone & per domain 173 GB/s with 4 domains vs 222 alone; ratio 0.777 & \vPartly\,partly held \\
+P2a & Per-socket HBM read with 4 domains $\times$ 14 cores on local HBM $\approx$ Quadrant 56 cores (no difference at 5\%) & SNC4 545–615 GB/s against Quadrant 571 & SNC4 691 GB/s vs Quadrant reference 571 GB/s (flat-bandwidth-search-20261101T112108Z, 2026-11-01); ratio 1.210; SNC4 higher ($\times$ 1.210, beyond the 9.7\% Quadrant campaign spread); can't separate mode from node; factors (a description, none attributed) clock 1.079 $\times$ per GHz 1.119 $\times$ bytes 1.002 & \vFailed\,\textbf{failed}\newline{\color{black!60}SNC4 691 outside the frozen 545–615; the 1.21$\times$ over Quadrant is not separable from the node} \\
 }
 \source{predictions.csv (notebook 08); measured: GB/s, ns, W; derived: ratios, pJ/B; ranges: estimated.}
 \end{frame}
-\begin{frame}{Frozen predictions P (TWO\_MODES.md section 3), P3a--P3e: 3 partly held, 2 inconclusive}
-\framesubtitle{Backup · predictions in full (2/5)}
+\begin{frame}{Frozen predictions P (TWO\_MODES.md section 3), P2b--P3c: 3 partly held, 1 inconclusive}
+\framesubtitle{Backup · predictions in full (2/7)}
 \predtable{%
-P3a & Quadrant: no reduced core count beats the plateau. No point with 16–48 streaming cores gives more GB/s than 56 cores by $\geq$ 5\%, spread or packed & best of 16–48 $\leq$ 1.0 $\times$ the 56-core rate; 48–52 within 5\% & Quadrant-only: needs a Quadrant Q3 block on the same protocol (the reference rows are the November search and E7c values this prediction was built from) & \vInconcl\,inconclusive \\
+P2b & Per-domain rate falls as domains are added (power-shared clock) & 4 domains at once: 0.55–0.75 $\times$ one domain alone & per domain 173 GB/s with 4 domains vs 222 alone; ratio 0.777 & \vPartly\,\textbf{partly held}\newline{\color{black!60}the per-domain rate falls by more than 5\%; frozen range missed: 0.777 is 0.027 above 0.550–0.750} \\
 \midrule
-P3b & SNC4: no reduced k beats k = 14 on 4 domains by $\geq$ 5\% & k = 12 within 5\% of k = 14; k $\leq$ 8 lower by > 15\% & ratio to k = 14 (691 GB/s): k=4: 0.428, k=6: 0.609, k=8: 0.749, k=10: 0.830, k=12: 0.921 & \vPartly\,partly held \\
+P3a & Quadrant: no reduced core count beats the plateau. No point with 16–48 streaming cores gives more GB/s than 56 cores by $\geq$ 5\%, spread or packed & best of 16–48 $\leq$ 1.0 $\times$ the 56-core rate; 48–52 within 5\% &  & \vInconcl\,\textbf{inconclusive}\newline{\color{black!60}Quadrant-only: needs a Quadrant Q3 block on the same protocol (the reference rows are the November search and E7c values this prediction was built from)} \\
 \midrule
-P3c & While the package is clipped, the lowest pJ per byte coincides with the highest GB/s, because the package power is pinned near 350 W & minimum pJ/B at the GB/s maximum; HBM read at 56 cores, random data, 600–700 pJ per useful byte (socket package energy) & SNC4: max GB/s q3\_read\_hbm\_k14\_d4\_spread\_random at 526 pJ/B, min pJ/B q3\_read\_hbm\_k14\_d4\_spread\_random 526; 56 cores 526 pJ/B (socket-0 package) & \vPartly\,partly held \\
+P3b & SNC4: no reduced k beats k = 14 on 4 domains by $\geq$ 5\% & k = 12 within 5\% of k = 14; k $\leq$ 8 lower by > 15\% & ratio to k = 14 (691 GB/s): k=4: 0.428, k=6: 0.609, k=8: 0.749, k=10: 0.830, k=12: 0.921 & \vPartly\,\textbf{partly held}\newline{\color{black!60}no reduced k beats k = 14 by 5\%; frozen range missed: k = 12 at 0.921, 0.029 beyond the $\pm$5\% band} \\
 \midrule
-P3d & The package sits at about 350 W at every tested core count, but clipping is partial at the low end: the operating point moves from "power-limited with the uncore near its 2.5 GHz maximum" (16 cores) to "power-limited with the uncore pulled down" ($\geq$ 32 cores) & clipping $\leq$ 30\% and uncore $\geq$ 2.3 GHz at 16 cores; clipping $\geq$ 90\% from 32 cores & SNC4 read: package 339–363 W at 16–56 cores; 16 cores clip 1\%, uncore 2.47 GHz; $\geq$ 32 cores uncore 1.74–2.03 GHz, clip $\geq$ 86\%. Clipping at 32 cores: read packed 32 86\% [83\%–88\%], read spread 4 $\times$ 8 94\% [91\%–95\%], triad packed 32 96\% [95\%–97\%], triad spread 4 $\times$ 8 98\% [96\%–98\%] & \vPartly\,partly held \\
+P3c & While the package is clipped, the lowest pJ per byte coincides with the highest GB/s, because the package power is pinned near 350 W & minimum pJ/B at the GB/s maximum; HBM read at 56 cores, random data, 600–700 pJ per useful byte (socket package energy) & SNC4: max GB/s q3\_read\_hbm\_k14\_d4\_spread\_random at 526 pJ/B, min pJ/B q3\_read\_hbm\_k14\_d4\_spread\_random 526; 56 cores 526 pJ/B (socket-0 package) & \vPartly\,\textbf{partly held}\newline{\color{black!60}SNC4 only (the statement names no mode); minimum pJ/B at the GB/s maximum; frozen range missed: 526 pJ/B is 74 pJ/B below 600–700 pJ/B} \\
+}
+\source{predictions.csv (notebook 08); measured: GB/s, ns, W; derived: ratios, pJ/B; ranges: estimated.}
+\end{frame}
+\begin{frame}{Frozen predictions P (TWO\_MODES.md section 3), P3d--P3e: 1 partly held, 1 inconclusive}
+\framesubtitle{Backup · predictions in full (3/7)}
+\predtable{%
+P3d & The package sits at about 350 W at every tested core count, but clipping is partial at the low end: the operating point moves from "power-limited with the uncore near its 2.5 GHz maximum" (16 cores) to "power-limited with the uncore pulled down" ($\geq$ 32 cores) & clipping $\leq$ 30\% and uncore $\geq$ 2.3 GHz at 16 cores; clipping $\geq$ 90\% from 32 cores & SNC4 read: package 339–363 W at 16–56 cores; 16 cores clip 1\%, uncore 2.47 GHz; $\geq$ 32 cores uncore 1.74–2.03 GHz, clip $\geq$ 86\%. Clipping at 32 cores: read packed 32 86\% [83\%–88\%], read spread 4 $\times$ 8 94\% [91\%–95\%], triad packed 32 96\% [95\%–97\%], triad spread 4 $\times$ 8 98\% [96\%–98\%] & \vPartly\,\textbf{partly held}\newline{\color{black!60}rated on the read, SNC4 only (the statement names no mode): package near 350 W, uncore near its maximum at 16 cores and pulled down from 32; frozen range missed: read t32\_packed (32 cores) clips 86\%, 4.5\% short of 90\%} \\
 \midrule
-P3e & Controller GB/s per uncore GHz falls as cores are removed, in both modes & Quadrant 350–375 at 52–56 cores, $\leq$ 260 at 28–32 & SNC4: 395 at 56 cores, 30 at 4 & \vInconcl\,inconclusive \\
+P3e & Controller GB/s per uncore GHz falls as cores are removed, in both modes & Quadrant 350–375 at 52–56 cores, $\leq$ 260 at 28–32 & SNC4: 395 at 56 cores, 30 at 4 & \vInconcl\,\textbf{inconclusive}\newline{\color{black!60}SNC4 half held: falls by more than 5\%; but it compares the clipped 56-core point (clip 100\%) with the unclipped 4-core point (clip 0\%), so the fall mixes the core count with the power limit; the Quadrant half needs a Quadrant block (the reference holds only the prior it was built from)} \\
 }
 \source{predictions.csv (notebook 08); measured: GB/s, ns, W; derived: ratios, pJ/B; ranges: estimated.}
 \end{frame}
 \begin{frame}{Frozen predictions P (TWO\_MODES.md section 3), P3f--P4d: 3 held, 1 failed, 1 inconclusive}
-\framesubtitle{Backup · predictions in full (3/5)}
+\framesubtitle{Backup · predictions in full (4/7)}
 \predtable{%
-P3f & At equal streaming cores per socket and full clipping, SNC4's uncore clock is at least Quadrant's & SNC4 -- Quadrant uncore clock 0 to +0.15 GHz & q3\_read\_hbm\_k14\_d3\_spread\_random: 1.93 vs 1.81 GHz (+0.12); q3\_read\_hbm\_k14\_d4\_spread\_random: 1.74 vs 1.61 GHz (+0.13); q3\_read\_hbm\_t40\_packed\_random: 1.96 vs 1.81 GHz (+0.15); q4\_read\_hbm\_interleave\_k56\_s0\_thpon\_random: 1.80 vs 1.61 GHz (+0.19); q5\_read\_hbm\_k14\_d8\_random: 1.74 vs 1.64 GHz (+0.10); q5\_read\_hbm\_k14\_s1\_random: 1.82 vs 1.65 GHz (+0.17) & \vInconcl\,inconclusive \\
+P3f & At equal streaming cores per socket and full clipping, SNC4's uncore clock is at least Quadrant's & SNC4 -- Quadrant uncore clock 0 to +0.15 GHz & q3\_read\_hbm\_k14\_d3\_spread\_random: 1.93 vs 1.81 GHz (+0.12); q3\_read\_hbm\_k14\_d4\_spread\_random: 1.74 vs 1.61 GHz (+0.13); q3\_read\_hbm\_t40\_packed\_random: 1.96 vs 1.81 GHz (+0.15); q4\_read\_hbm\_interleave\_k56\_s0\_thpon\_random: 1.80 vs 1.61 GHz (+0.19); q5\_read\_hbm\_k14\_d8\_random: 1.74 vs 1.64 GHz (+0.10); q5\_read\_hbm\_k14\_s1\_random: 1.82 vs 1.65 GHz (+0.17) & \vInconcl\,\textbf{inconclusive}\newline{\color{black!60}can't separate mode from node: the SNC4 -- Quadrant uncore clock is the clock factor of the node confound (Quadrant on hbm14, SNC4 on hbm13), and now neither can the per-GHz factor be separated from the node: the two sockets of hbm13 differ by up to 11\% in controller GB/s per uncore GHz (socket\_spread)} \\
 \midrule
-P4a & Cross-tile HBM read, one domain's 14 cores & 0.60–0.85 $\times$ local & cross-tile 143 [142–144] GB/s vs local 222 [219–225] GB/s; ratio 0.643 & \vHeld\,held \\
+P4a & Cross-tile HBM read, one domain's 14 cores & 0.60–0.85 $\times$ local & cross-tile 143 [142–144] GB/s vs local 222 [219–225] GB/s; ratio 0.643 & \vHeld\,\textbf{held}\newline{\color{black!60}inside the range} \\
 \midrule
-P4b & Cross-socket HBM read, one domain's 14 cores & 0.15–0.35 $\times$ local & cross-socket 40 [40–41] GB/s vs local 222 [219–225] GB/s; ratio 0.182 & \vHeld\,held \\
+P4b & Cross-socket HBM read, one domain's 14 cores & 0.15–0.35 $\times$ local & cross-socket 40 [40–41] GB/s vs local 222 [219–225] GB/s; ratio 0.182 & \vHeld\,\textbf{held}\newline{\color{black!60}inside the range} \\
 \midrule
-P4c & One domain reading the 4 HBM nodes of its socket page-interleaved & between cross-tile and local: 0.70–0.95 $\times$ local & interleaved 191 [189–192] GB/s = 0.860 $\times$ local, cross-tile 0.643 $\times$ local & \vHeld\,held \\
+P4c & One domain reading the 4 HBM nodes of its socket page-interleaved & between cross-tile and local: 0.70–0.95 $\times$ local & interleaved 191 [189–192] GB/s = 0.860 $\times$ local, cross-tile 0.643 $\times$ local & \vHeld\,\textbf{held}\newline{\color{black!60}between cross-tile and local, inside the range} \\
 \midrule
-P4d & THP on vs off for page-interleaved reads & no difference (< 5\%) & THP on / off: 14 cores 0.872, 56 cores 0.883 & \vFailed\,failed \\
+P4d & THP on vs off for page-interleaved reads & no difference (< 5\%) & THP on / off: 14 cores 0.872, 56 cores 0.883 & \vFailed\,\textbf{failed}\newline{\color{black!60}THP changes the rate by 5\% or more} \\
 }
 \source{predictions.csv (notebook 08); measured: GB/s, ns, W; derived: ratios, pJ/B; ranges: estimated.}
 \end{frame}
-\begin{frame}{Frozen predictions P (TWO\_MODES.md section 3), P4e--P6b: 1 partly held, 4 inconclusive}
-\framesubtitle{Backup · predictions in full (4/5)}
+\begin{frame}{Frozen predictions P (TWO\_MODES.md section 3), P4e--P5: 1 partly held, 2 inconclusive}
+\framesubtitle{Backup · predictions in full (5/7)}
 \predtable{%
-P4e & 56 cores per-domain first touch $\geq$ 56 cores OS interleave over the 4 HBM nodes & first touch 1.05–1.25 $\times$ interleave & first touch 691 [687–693] GB/s over interleave: THP off: 1.600, THP on: 1.813 & \vPartly\,partly held \\
+P4e & 56 cores per-domain first touch $\geq$ 56 cores OS interleave over the 4 HBM nodes & first touch 1.05–1.25 $\times$ interleave & first touch 691 [687–693] GB/s over interleave: THP off: 1.600, THP on: 1.813 & \vPartly\,\textbf{partly held}\newline{\color{black!60}first touch at least the interleave; frozen range missed: THP off 1.600 is 0.350 above 1.050–1.250; THP on 1.813 is 0.563 above 1.050–1.250} \\
 \midrule
-P4f & SNC4 OS page interleave (56 cores) is below Quadrant's hardware interleave (56 cores) & 0.80–0.97 $\times$ Quadrant & SNC4 381 GB/s vs Quadrant reference 571 GB/s (flat-bandwidth-search-20261101T112108Z, 2026-11-01); ratio 0.668; SNC4 lower ($\times$ 0.668, beyond the 9.7\% Quadrant campaign spread); can't separate mode from node & \vInconcl\,inconclusive \\
+P4f & SNC4 OS page interleave (56 cores) is below Quadrant's hardware interleave (56 cores) & 0.80–0.97 $\times$ Quadrant & SNC4 381 GB/s vs Quadrant reference 571 GB/s (flat-bandwidth-search-20261101T112108Z, 2026-11-01); ratio 0.668; SNC4 lower ($\times$ 0.668, beyond the 9.7\% Quadrant campaign spread); can't separate mode from node & \vInconcl\,\textbf{inconclusive}\newline{\color{black!60}can't separate mode from node: Quadrant on hbm14, SNC4 on hbm13, so neither a difference nor a 'no difference' across the nodes is separable from the node} \\
 \midrule
-P5 & Two sockets = 2 $\times$ one socket within 5\%, in both modes & SNC4 8 domains 1,080–1,230 GB/s; Quadrant 1,100–1,200 & read: both 1381 GB/s = 1.007 $\times$ the sum; triad: both 1461 GB/s = 1.000 $\times$ the sum & \vInconcl\,inconclusive \\
+P5 & Two sockets = 2 $\times$ one socket within 5\%, in both modes & SNC4 8 domains 1,080–1,230 GB/s; Quadrant 1,100–1,200 & read: both 1381 GB/s = 1.007 $\times$ the sum; triad: both 1461 GB/s = 1.000 $\times$ the sum & \vInconcl\,\textbf{inconclusive}\newline{\color{black!60}SNC4 half partly held: within 5\% of the sum; frozen range missed: read 1381 GB/s is 151 GB/s above 1080–1230 GB/s; the Quadrant half needs a Quadrant block (the reference holds only the prior it was built from, and its two-socket and socket-1 Triad references have 1 launch each)} \\
+}
+\source{predictions.csv (notebook 08); measured: GB/s, ns, W; derived: ratios, pJ/B; ranges: estimated.}
+\end{frame}
+\begin{frame}{Frozen predictions P (TWO\_MODES.md section 3), P6a--P6b: 2 inconclusive}
+\framesubtitle{Backup · predictions in full (6/7)}
+\predtable{%
+P6a & Idle dependent-load latency, SNC4 local HBM below Quadrant local HBM & SNC4 5–20 ns lower & SNC4 127 ns vs Quadrant reference 140 ns (flat-thesis-20261011T182357Z, 2026-10-11); ratio 0.910; reference has 1 launch; can't separate mode from node; Quadrant -- SNC4 +12.5 ns & \vInconcl\,\textbf{inconclusive}\newline{\color{black!60}the Quadrant reference has 1 launch(es) (3 needed); can't separate mode from node} \\
 \midrule
-P6a & Idle dependent-load latency, SNC4 local HBM below Quadrant local HBM & SNC4 5–20 ns lower & SNC4 127 ns vs Quadrant reference 140 ns (flat-thesis-20261011T182357Z, 2026-10-11); ratio 0.910; reference has 1 launch; can't separate mode from node; Quadrant -- SNC4 +12.5 ns & \vInconcl\,inconclusive \\
-\midrule
-P6b & Latency order local < cross-tile < cross-socket, HBM and DDR & cross-tile +5–25 ns over local; cross-socket +60–120 ns & SNC4 HBM local 127 ns, tile +12, remote +121; Quadrant reference HBM local 140 ns, remote +111 (1 launch each, not rated); SNC4 DDR local 104 ns, tile +10, remote +117; Quadrant reference DDR local 116 ns, remote +106 (1 launch each, not rated) & \vInconcl\,inconclusive \\
+P6b & Latency order local < cross-tile < cross-socket, HBM and DDR & cross-tile +5–25 ns over local; cross-socket +60–120 ns & SNC4 HBM local 127 ns, tile +12, remote +121; Quadrant reference HBM local 140 ns, remote +111 (1 launch each, not rated); SNC4 DDR local 104 ns, tile +10, remote +117; Quadrant reference DDR local 116 ns, remote +106 (1 launch each, not rated) & \vInconcl\,\textbf{inconclusive}\newline{\color{black!60}SNC4 half partly held: local < cross-tile < cross-socket on both tiers; frozen range missed: SNC4 HBM cross-socket 121.0 ns is 1.0 ns above 60.0–120.0 ns; the Quadrant half needs a Quadrant block on the same protocol (the Quadrant reference latencies have 1 launch each and Quadrant has no cross-tile role)} \\
 }
 \source{predictions.csv (notebook 08); measured: GB/s, ns, W; derived: ratios, pJ/B; ranges: estimated.}
 \end{frame}
 \begin{frame}{Frozen predictions P (TWO\_MODES.md section 3), P6c--P8: 1 held, 2 failed}
-\framesubtitle{Backup · predictions in full (5/5)}
+\framesubtitle{Backup · predictions in full (7/7)}
 \predtable{%
-P6c & 13 streaming neighbours raise local HBM latency by 1.3–2.0 $\times$ idle in both modes & 1.3–2.0 $\times$ idle & SNC4 127 $\rightarrow$ 161 ns (1.27 $\times$); Quadrant reference 139.5 $\rightarrow$ 152.2 ns (1.09 $\times$; flat-uloaded-20261019T211812Z, 1 launch(es), not the 56-core prior) & \vFailed\,failed \\
+P6c & 13 streaming neighbours raise local HBM latency by 1.3–2.0 $\times$ idle in both modes & 1.3–2.0 $\times$ idle & SNC4 127 $\rightarrow$ 161 ns (1.27 $\times$); Quadrant reference 139.5 $\rightarrow$ 152.2 ns (1.09 $\times$; flat-uloaded-20261019T211812Z, 1 launch(es), not the 56-core prior) & \vFailed\,\textbf{failed}\newline{\color{black!60}SNC4 half failed: outside 1.3–2.0 $\times$ (1.27 $\times$ is 0.03 $\times$ below 1.30–2.00 $\times$); the Quadrant half needs a Quadrant block on the same protocol (the 13-neighbour reference is one SSH launch, and a prediction needs three)} \\
 \midrule
-P7 & Random data delivers less than constants, in both modes & 3–12\% lower & random below constants: q7\_read\_hbm\_k08\_d4\_spread\_const +2.6\%, q7\_read\_hbm\_k14\_d1\_const +0.4\%, q7\_read\_hbm\_k14\_d4\_const +4.9\% & \vFailed\,failed \\
+P7 & Random data delivers less than constants, in both modes & 3–12\% lower & random below constants: q7\_read\_hbm\_k08\_d4\_spread\_const +2.6\%, q7\_read\_hbm\_k14\_d1\_const +0.4\%, q7\_read\_hbm\_k14\_d4\_const +4.9\% & \vFailed\,\textbf{failed}\newline{\color{black!60}SNC4 half failed: no difference (within 5\%, random lower by less) in q7\_read\_hbm\_k08\_d4\_spread\_const, q7\_read\_hbm\_k14\_d1\_const, q7\_read\_hbm\_k14\_d4\_const; the Quadrant half needs a Quadrant block (the reference holds only the prior it was built from)} \\
 \midrule
-P8 & Each SNC4 domain's HBM traffic lands on its own group of 8 of the socket's 32 HBM boxes, and its DDR traffic on 2 of the 8 IMCs & $\geq$ 90\% of the domain's controller bytes in its group & top-group share s0.0 DDR 100\%, s0.1 DDR 100\%, s0.2 DDR 100\%, s0.3 DDR 100\%, s0.0 HBM 100\%, s0.1 HBM 100\%, s0.2 HBM 100\%, s0.3 HBM 100\%; groups disjoint & \vHeld\,held \\
+P8 & Each SNC4 domain's HBM traffic lands on its own group of 8 of the socket's 32 HBM boxes, and its DDR traffic on 2 of the 8 IMCs & $\geq$ 90\% of the domain's controller bytes in its group & top-group share s0.0 DDR 100\%, s0.1 DDR 100\%, s0.2 DDR 100\%, s0.3 DDR 100\%, s0.0 HBM 100\%, s0.1 HBM 100\%, s0.2 HBM 100\%, s0.3 HBM 100\%; groups disjoint & \vHeld\,\textbf{held}\newline{\color{black!60}$\geq$ 90\% in disjoint groups} \\
 }
 \source{predictions.csv (notebook 08); measured: GB/s, ns, W; derived: ratios, pJ/B; ranges: estimated.}
 \end{frame}
-\begin{frame}{Gap-block predictions G (TWO\_MODES.md section 3.1), G1--G6: 3 held, 1 partly held, 2 failed}
-\framesubtitle{Backup · predictions in full (1/3)}
+\begin{frame}{Gap-block predictions G (TWO\_MODES.md section 3.1), G1--G4: 1 held, 1 partly held, 2 failed}
+\framesubtitle{Backup · predictions in full (1/4)}
 \predtable{%
-G1 & Socket-1 domains read like socket-0 domains & each within 5\% of s0d0 (223 GB/s) & s1d0 223 (1.004), s1d1 220 (0.991), s1d2 227 (1.021), s1d3 227 (1.020) GB/s against s0d0 & \vHeld\,held \\
+G1 & Socket-1 domains read like socket-0 domains & each within 5\% of s0d0 (223 GB/s) & s1d0 223 (1.004), s1d1 220 (0.991), s1d2 227 (1.021), s1d3 227 (1.020) GB/s against s0d0 & \vHeld\,\textbf{held}\newline{\color{black!60}every domain within 5\%} \\
 \midrule
-G2 & The cross-tile read rate depends on the pair of tiles: max / min over the 12 ordered pairs $\geq$ 1.10 & 0.55–0.75 $\times$ local for each pair & max/min 1.185 (121–143 GB/s); ratios to local 0.53–0.65 & \vPartly\,partly held \\
+G2 & The cross-tile read rate depends on the pair of tiles: max / min over the 12 ordered pairs $\geq$ 1.10 & 0.55–0.75 $\times$ local for each pair & max/min 1.185 (121–143 GB/s); ratios to local 0.53–0.65 & \vPartly\,\textbf{partly held}\newline{\color{black!60}the pair matters; frozen range missed: s0d0 $\rightarrow$ tile 3 0.545 is 0.005 below 0.550–0.750; s0d1 $\rightarrow$ tile 2 0.549 is 0.001 below 0.550–0.750; s0d2 $\rightarrow$ tile 1 0.530 is 0.020 below 0.550–0.750; s0d3 $\rightarrow$ tile 0 0.534 is 0.016 below 0.550–0.750} \\
 \midrule
-G3 & Cross-tile idle latency (tiles + 2, + 3) & +5–25 ns over local HBM for every tile, the tiles within 10 ns of each other & tile + 2 HBM +16.6 ns; tile + 3 HBM +28.3 ns; tile + 2 DDR +17.5 ns; tile + 3 DDR +28.2 ns; tile spread DDR 17.9 ns, HBM 16.1 ns & \vFailed\,failed \\
+G3 & Cross-tile idle latency (tiles + 2, + 3) & +5–25 ns over local HBM for every tile, the tiles within 10 ns of each other & tile + 2 HBM +16.6 ns; tile + 3 HBM +28.3 ns; tile + 2 DDR +17.5 ns; tile + 3 DDR +28.2 ns; tile spread DDR 17.9 ns, HBM 16.1 ns & \vFailed\,\textbf{failed}\newline{\color{black!60}a tile outside +5–25 ns} \\
 \midrule
-G4 & 4 domains $\times$ 14 cores all reading a cross tile at once & 0.55–0.80 $\times$ the all-local anchor ($\approx$ 390–565 GB/s) & tile + 1: 268 GB/s = 0.384 $\times$ 697; tile + 2: 326 GB/s = 0.467 $\times$ 697 & \vFailed\,failed \\
-\midrule
-G5 & membind over the domain's own DDR + HBM nodes puts the pages on DDR & $\geq$ 95\% of pages on the DDR node; rate within 5\% of the local DDR read & 100.0\% of pages on DDR; 67 GB/s = 1.000 $\times$ local DDR 67 & \vHeld\,held \\
-\midrule
-G6 & Page interleave over the domain's HBM + DDR & 0.45–0.65 $\times$ local HBM & 135 GB/s vs local HBM 222; ratio 0.605 & \vHeld\,held \\
+G4 & 4 domains $\times$ 14 cores all reading a cross tile at once & 0.55–0.80 $\times$ the all-local anchor ($\approx$ 390–565 GB/s) & tile + 1: 268 GB/s = 0.384 $\times$ 697; tile + 2: 326 GB/s = 0.467 $\times$ 697 & \vFailed\,\textbf{failed}\newline{\color{black!60}outside 0.55–0.80} \\
 }
 \source{predictions.csv (notebook 08); measured: GB/s, ns, W; derived: ratios, pJ/B; ranges: estimated.}
 \end{frame}
-\begin{frame}{Gap-block predictions G (TWO\_MODES.md section 3.1), G7--G12: 3 held, 3 failed}
-\framesubtitle{Backup · predictions in full (2/3)}
+\begin{frame}{Gap-block predictions G (TWO\_MODES.md section 3.1), G5--G9: 3 held, 2 failed}
+\framesubtitle{Backup · predictions in full (2/4)}
 \predtable{%
-G7 & Capacity spill, one domain: 12 GiB fits; 20 and 28 GiB spill to DDR & 12 GiB within 5\% of local; 20 GiB 0.80–0.95 $\times$; 28 GiB 0.65–0.85 $\times$ & 12 GiB 223 GB/s = 1.003 $\times$ local; pages N8 12.00 GiB; 20 GiB 233 GB/s = 1.048 $\times$ local; pages N8 15.97 GiB, N9 4.03 GiB; 28 GiB 232 GB/s = 1.041 $\times$ local; pages N8 15.97 GiB, N9 12.03 GiB & \vFailed\,failed \\
+G5 & membind over the domain's own DDR + HBM nodes puts the pages on DDR & $\geq$ 95\% of pages on the DDR node; rate within 5\% of the local DDR read & 100.0\% of pages on DDR; 67 GB/s = 1.000 $\times$ local DDR 67 & \vHeld\,\textbf{held}\newline{\color{black!60}pages on DDR, DDR rate} \\
 \midrule
-G8 & membind over local + next-tile HBM, 20 GiB & 0.85–0.97 $\times$ local & 233 GB/s vs local 222; ratio 1.049 & \vFailed\,failed \\
+G6 & Page interleave over the domain's HBM + DDR & 0.45–0.65 $\times$ local HBM & 135 GB/s vs local HBM 222; ratio 0.605 & \vHeld\,\textbf{held}\newline{\color{black!60}inside the range} \\
 \midrule
-G9 & One 56-thread process, first touch over the socket's 4 HBM nodes & within 5\% of the 4-process anchor; pages within 5\% of a quarter per node & 692 GB/s = 0.997 $\times$ anchor 694; pages N8 25.0\%, N9 25.0\%, N10 25.0\%, N11 25.0\% & \vHeld\,held \\
+G7 & Capacity spill, one domain: 12 GiB fits; 20 and 28 GiB spill to DDR & 12 GiB within 5\% of local; 20 GiB 0.80–0.95 $\times$; 28 GiB 0.65–0.85 $\times$ & 12 GiB 223 GB/s = 1.003 $\times$ local; pages N8 12.00 GiB; 20 GiB 233 GB/s = 1.048 $\times$ local; pages N8 15.97 GiB, N9 4.03 GiB; 28 GiB 232 GB/s = 1.041 $\times$ local; pages N8 15.97 GiB, N9 12.03 GiB & \vFailed\,\textbf{failed}\newline{\color{black!60}20 and 28 GiB spill to the next tile's HBM, not to DDR (20 GiB 0\% on DDR, 28 GiB 0\% on DDR)} \\
 \midrule
-G10 & One 56-thread process bound to one HBM node & 250–400 GB/s & 123 [121–126] GB/s & \vFailed\,failed \\
+G8 & membind over local + next-tile HBM, 20 GiB & 0.85–0.97 $\times$ local & 233 GB/s vs local 222; ratio 1.049 & \vFailed\,\textbf{failed}\newline{\color{black!60}outside 0.85–0.97} \\
 \midrule
-G11 & One 56-thread process with the OS default (no memory policy): the pages land on DDR & 0.30–0.40 $\times$ the anchor & 267 GB/s vs anchor 694; 100\% of pages on DDR; ratio 0.384 & \vHeld\,held \\
-\midrule
-G12 & One 112-thread process, first touch over all 8 HBM nodes & 1.90–2.05 $\times$ the 56-thread one (G9) & 1368 GB/s vs 56-thread 692; ratio 1.976 & \vHeld\,held \\
+G9 & One 56-thread process, first touch over the socket's 4 HBM nodes & within 5\% of the 4-process anchor; pages within 5\% of a quarter per node & 692 GB/s = 0.997 $\times$ anchor 694; pages N8 25.0\%, N9 25.0\%, N10 25.0\%, N11 25.0\% & \vHeld\,\textbf{held}\newline{\color{black!60}rate and spread as stated} \\
 }
 \source{predictions.csv (notebook 08); measured: GB/s, ns, W; derived: ratios, pJ/B; ranges: estimated.}
 \end{frame}
-\begin{frame}{Gap-block predictions G (TWO\_MODES.md section 3.1), G13--G17: 3 held, 2 failed}
-\framesubtitle{Backup · predictions in full (3/3)}
+\begin{frame}{Gap-block predictions G (TWO\_MODES.md section 3.1), G10--G14: 3 held, 2 failed}
+\framesubtitle{Backup · predictions in full (3/4)}
 \predtable{%
-G13 & 56-thread first touch at 48 GiB (12 GiB per HBM node) & within 5\% of the 8 GiB case & 48 GiB 692 GB/s vs 8 GiB 692; ratio 1.000 & \vHeld\,held \\
+G10 & One 56-thread process bound to one HBM node & 250–400 GB/s & 123 [121–126] GB/s & \vFailed\,\textbf{failed}\newline{\color{black!60}outside 250–400} \\
 \midrule
-G14 & Hybrid, one domain, h = 12 and 13 & 0.90–1.00 $\times$ the HBM-only domain & h = 12: 237 GB/s = 1.066 $\times$, h = 13: 231 GB/s = 1.041 $\times$ HBM-only 222 & \vFailed\,failed \\
+G11 & One 56-thread process with the OS default (no memory policy): the pages land on DDR & 0.30–0.40 $\times$ the anchor & 267 GB/s vs anchor 694; 100\% of pages on DDR; ratio 0.384 & \vHeld\,\textbf{held}\newline{\color{black!60}inside the range} \\
 \midrule
-G15 & Hybrid on the whole socket: no split beats the HBM-only anchor by $\geq$ 5\% & best of h = 7, 10, 12, 13: 0.90–1.05 $\times$ anchor; h = 7 below 0.85 $\times$ & h = 7: 0.749, h = 10: 0.764, h = 12: 0.960, h = 13: 0.997 $\times$ anchor 696 GB/s & \vHeld\,held \\
+G12 & One 112-thread process, first touch over all 8 HBM nodes & 1.90–2.05 $\times$ the 56-thread one (G9) & 1368 GB/s vs 56-thread 692; ratio 1.976 & \vHeld\,\textbf{held}\newline{\color{black!60}inside the range} \\
 \midrule
-G16 & The per-core rate drops between k = 2 and k = 4, and from k = 4 each core adds about 10 GB/s until the domain's 2 channels saturate & k = 3: 37–45 GB/s; k = 5: 45–56; k = 6: 54–66 & k = 2: 37.4, k = 3: 39.8, k = 4: 39.8, k = 5: 52.4, k = 6: 64.6, k = 7: 68.2 GB/s (saturation 68.2); per core k = 2 18.7, k = 4 9.9; added per core to k = 5 +12.6, to k = 6 +12.2 GB/s; the q6 neighbour set (4 readers on CPUs 1–4 plus a chaser on CPU 0) reads 56.1, so the step is not a function of the reader count alone; mechanism and harness role unexplained & \vFailed\,failed \\
+G13 & 56-thread first touch at 48 GiB (12 GiB per HBM node) & within 5\% of the 8 GiB case & 48 GiB 692 GB/s vs 8 GiB 692; ratio 1.000 & \vHeld\,\textbf{held}\newline{\color{black!60}inside the range} \\
 \midrule
-G17 & The step does not depend on the page size & k = 4 with THP off within 5\% of q1's 39.8 GB/s & k = 4 THP off 40 [39–40] GB/s against q1's 40 [40–40] GB/s; ratio 0.997; the q6 neighbour set (4 readers on CPUs 1–4 plus a chaser on CPU 0) reads 56.1, so the step is not a function of the reader count alone; mechanism and harness role unexplained & \vHeld\,held \\
+G14 & Hybrid, one domain, h = 12 and 13 & 0.90–1.00 $\times$ the HBM-only domain & h = 12: 237 GB/s = 1.066 $\times$, h = 13: 231 GB/s = 1.041 $\times$ HBM-only 222 & \vFailed\,\textbf{failed}\newline{\color{black!60}outside 0.90–1.00} \\
+}
+\source{predictions.csv (notebook 08); measured: GB/s, ns, W; derived: ratios, pJ/B; ranges: estimated.}
+\end{frame}
+\begin{frame}{Gap-block predictions G (TWO\_MODES.md section 3.1), G15--G17: 2 held, 1 failed}
+\framesubtitle{Backup · predictions in full (4/4)}
+\predtable{%
+G15 & Hybrid on the whole socket: no split beats the HBM-only anchor by $\geq$ 5\% & best of h = 7, 10, 12, 13: 0.90–1.05 $\times$ anchor; h = 7 below 0.85 $\times$ & h = 7: 0.749, h = 10: 0.764, h = 12: 0.960, h = 13: 0.997 $\times$ anchor 696 GB/s & \vHeld\,\textbf{held}\newline{\color{black!60}no split beats the anchor by 5\%} \\
+\midrule
+G16 & The per-core rate drops between k = 2 and k = 4, and from k = 4 each core adds about 10 GB/s until the domain's 2 channels saturate & k = 3: 37–45 GB/s; k = 5: 45–56; k = 6: 54–66 & k = 2: 37.4, k = 3: 39.8, k = 4: 39.8, k = 5: 52.4, k = 6: 64.6, k = 7: 68.2 GB/s (saturation 68.2); per core k = 2 18.7, k = 4 9.9; added per core to k = 5 +12.6, to k = 6 +12.2 GB/s; the q6 neighbour set (4 readers on CPUs 1–4 plus a chaser on CPU 0) reads 56.1, so the step is not a function of the reader count alone; mechanism and harness role unexplained & \vFailed\,\textbf{failed}\newline{\color{black!60}per-core step +12.6/+12.2 against about 10 (8–12, set before ghybrid)} \\
+\midrule
+G17 & The step does not depend on the page size & k = 4 with THP off within 5\% of q1's 39.8 GB/s & k = 4 THP off 40 [39–40] GB/s against q1's 40 [40–40] GB/s; ratio 0.997; the q6 neighbour set (4 readers on CPUs 1–4 plus a chaser on CPU 0) reads 56.1, so the step is not a function of the reader count alone; mechanism and harness role unexplained & \vHeld\,\textbf{held}\newline{\color{black!60}within 5\%: the step does not depend on the page size} \\
 }
 \source{predictions.csv (notebook 08); measured: GB/s, ns, W; derived: ratios, pJ/B; ranges: estimated.}
 \end{frame}

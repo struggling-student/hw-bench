@@ -365,10 +365,28 @@ DECOMPOSITION_CASES = (  # socket-matched: each SNC4 socket against the same soc
     ("q5_read_hbm_k14_s1_random", "socket 1, 56"),
     ("q5_read_hbm_k14_d8_random · socket 0 half", "both, socket 0"),
     ("q5_read_hbm_k14_d8_random · socket 1 half", "both, socket 1"),
-    ("q3_triad_hbm_k14_d4_spread_random", "Triad, socket 0"),
-)
+)  # the 56-core Triad is left out: its Quadrant reference has one launch, so its ratio is not rated
 SOCKET_CASES = ("anchor_q2q5_read_hbm_k14_d4_random", "q3_read_hbm_k14_d4_spread_random", "q5_read_hbm_k14_s1_random",
                 "q5_read_hbm_k14_d8_random · socket 0 half", "q5_read_hbm_k14_d8_random · socket 1 half")
+
+
+def needed_counts(comp: pd.DataFrame, ref: pd.DataFrame) -> dict:
+    """Counts of SNC4 cases that need a Quadrant run: from needed_counts.csv when present, else from comparison.csv."""
+
+    path = TABLES / "needed_counts.csv"
+    if path.exists():
+        f = pd.read_csv(path).set_index("count").cases_needed
+        aliases = int(comp.drop_duplicates("name").verdict.astype(str).eq("no reference").sum()) - int(f["no_reference"])
+        return {"noRefDistinct": int(f["no_reference"]), "noRefAliases": aliases,
+                "noRefCrossTile": int(f["cross_tile_no_reference"]),
+                "noRefGapNotListed": int(f["gap_not_in_reference"]), "oneLaunchRef": int(f["one_launch_reference"])}
+    rows = comp.drop_duplicates("name")
+    distinct = rows[rows.verdict.astype(str).eq("no reference") & rows.same_as.isna()]
+    return {"noRefDistinct": len(distinct),
+            "noRefAliases": int(rows.verdict.astype(str).eq("no reference").sum()) - len(distinct),
+            "noRefCrossTile": int(distinct.mem_role.astype(str).str.contains("tile").sum()),
+            "noRefGapNotListed": int((~distinct.name.isin(ref.snc4_case)).sum()),
+            "oneLaunchRef": int(rows.verdict.astype(str).str.startswith("reference has 1 launch").sum())}
 
 
 def fig_decomposition() -> None:
@@ -908,7 +926,7 @@ def numbers() -> None:
     t = row(q5, kind="triad")
     if s is not None:
         N.add("sZero", s.s0_gbs); N.add("sOne", s.s1_gbs); N.add("sBoth", s.both_gbs)
-        N.add("sOneOverZero", s.s1_gbs / s.s0_gbs, "{:.2f}"); N.add("sBothOverSum", s.both_over_sum, "{:.3f}")
+        N.add("sOneOverZero", s.s1_gbs / s.s0_gbs, "{:.2f}"); N.add("sBothOverSum", s.both_over_sum, "{:.4f}")
         N.add("sBothQ", s.quadrant_ref_both); N.add("sBothQRatio", s.ratio_both_to_ref, "{:.2f}")
         N.add("sOneQ", s.quadrant_ref_s1)
     if t is not None:
@@ -938,6 +956,10 @@ def numbers() -> None:
         N.add(f"cls{word}Min", c.gbs_min); N.add(f"cls{word}Max", c.gbs_max)
         N.add(f"cls{word}RMin", c.ratio_min, "{:.2f}"); N.add(f"cls{word}RMax", c.ratio_max, "{:.2f}")
         N.add(f"cls{word}Slit", c.slit)
+    cells = load("q4b")
+    cells = cells.assign(cls=[tile_class(int(r[-1]), t) for r, t in zip(cells.reader, cells.target_tile)])
+    gaps = [pct(f.gbs[f.cls.eq("column")].iloc[0] / f.gbs[f.cls.eq("diagonal")].iloc[0] - 1) for _, f in cells.groupby("reader")]
+    N.add("clsColDiagMin", min(gaps), "{:.1f}"); N.add("clsColDiagMax", max(gaps), "{:.1f}")
     q4all = load("q4b_all").sort_values("offset")
     for o, word in ((1, "One"), (2, "Two")):
         N.add(f"allCross{word}", g(q4all, "gbs", offset=o)); N.add(f"allCross{word}R", g(q4all, "ratio", offset=o), "{:.2f}")
@@ -979,6 +1001,7 @@ def numbers() -> None:
     q8 = load("snc4_q8")
     N.add("boxHbmMin", pct(q8[q8.tier.eq("hbm")].top_share.min()), "{:.2f}")
     N.add("boxDdrMin", pct(q8[q8.tier.eq("ddr")].top_share.min()), "{:.2f}")
+    N.add("boxMin", pct(q8.top_share.min()), "{:.2f}")
     cu = load("ctrl_useful")
     inter = cu[cu.name.str.contains("interleave_k14")]
     N.add("ctrlIntMin", inter.ctrl_over_useful.min(), "{:.3f}"); N.add("ctrlIntMax", inter.ctrl_over_useful.max(), "{:.3f}")
@@ -1024,6 +1047,8 @@ def numbers() -> None:
         N.add(f"cap{word}Own", shares.get("8", 0) * r.pages_gib, "{:.2f}")
         N.add(f"cap{word}Next", shares.get("9", 0) * r.pages_gib, "{:.2f}")
         N.add(f"cap{word}Ddr", pct(r.ddr_page_share))
+    spill = q11[q11.gib.isin([20, 28]) & q11.placement.str.startswith("preferred")]
+    N.add("capSpillRMin", spill.ratio.min(), "{:.2f}"); N.add("capSpillRMax", spill.ratio.max(), "{:.2f}")
     r = q11[q11.gib.eq(48)].iloc[0]
     N.add("capFortyEight", r.gbs); N.add("capFortyEightR", r.ratio, "{:.2f}")
     # SNC4 against Quadrant, socket-matched (descriptive), and the socket spread of each node
@@ -1052,6 +1077,10 @@ def numbers() -> None:
     N.add("spPerGhzLossMin", pct(1 - sn.per_ghz_ratio.max())); N.add("spPerGhzLossMax", pct(1 - sn.per_ghz_ratio.min()))
     lim = load("limitations")
     N.text("limOneSocket", tex(lim.snc4.iloc[0].split(" over")[0]).replace("–", "--"))
+    quad = re.findall(r"([\d.]+–[\d.]+ W) \((flat-[^)]+)\)", str(lim.quadrant.iloc[0]))
+    for text, campaign in quad:
+        word = "Slurm" if "bandwidth-search" in campaign else "Ssh"
+        N.text(f"limQ{word}", text.replace("–", "--"))
     N.add("ddrDomOverSockQ", g(q1, "gbs", name="q1_read_ddr_k14_d1_random") / g(q1, "quadrant_ref", name="q1_read_ddr_k14_d4_random"),
           "{:.2f}")
     N.add("chaseNbrLocal", g(q6, "neighbour_gbs", name="q6_latency_local_ddr_n04"), "{:.1f}")
@@ -1059,8 +1088,8 @@ def numbers() -> None:
     N.add("chaseNbrRemoteHbm", g(q6, "neighbour_gbs", name="q6_latency_remote_hbm_n13"), "{:.1f}")
     N.add("latHbmRemoteLoaded", g(q6, "latency_ns", name="q6_latency_remote_hbm_n13"))
     N.add("noRef", int(comp.drop_duplicates("name").verdict.astype(str).eq("no reference").sum()))
-    N.add("oneLaunchRef", int(comp.drop_duplicates("name").verdict.astype(str).str.startswith("reference has 1 launch").sum()))
-    N.add("noRefCrossTile", int(ref.needed_quadrant_run.str.startswith("none possible").sum()))
+    for key, value in needed_counts(comp, ref).items():
+        N.add(key, value)
     jobs = log_jobs()
     secs = sum(int(j[4]) for j in jobs)
     N.add("jobsAll", len(jobs)); N.add("jobSeconds", secs, "{:,}"); N.add("nodeHours", secs / 3600, "{:.2f}")
@@ -1173,21 +1202,50 @@ def _frame(title: str, subtitle: str, body: str, source: str) -> str:
             f"\\end{{frame}}\n")
 
 
+def pack_rows(p: pd.DataFrame, size: int, budget: float = 27.0) -> list:
+    """Split prediction rows into pages by an estimate of their printed height (lines of tiny text)."""
+
+    widths = (("prediction", 42), ("range", 19), ("measured", 35), ("reason", 37))
+
+    def lines(r) -> float:
+        own = [math.ceil(len(str(getattr(r, c)) if isinstance(getattr(r, c), str) else "") / w) for c, w in widths]
+        own[-1] += 1  # the verdict line above the reason
+        return max(own) + 0.8  # rule and padding
+
+    heights = [lines(r) for r in p.itertuples()]
+
+    def split(limit: float) -> list:
+        cuts, start, used = [], 0, 0.0
+        for i, h in enumerate(heights):
+            if i > start and (used + h > limit or i - start >= size):
+                cuts.append((start, i)); start, used = i, 0.0
+            used += h
+        return cuts + ([(start, len(heights))] if start < len(heights) else [])
+
+    pages = len(split(budget))
+    limit = max(heights, default=0.0)  # the smallest page height that still needs no more pages: balanced pages
+    while len(split(limit)) > pages:
+        limit += 0.5
+    return [p.iloc[a:b] for a, b in split(limit)]
+
+
 def frames_predictions() -> str:
     """Backup frames: every prediction with its frozen range, the measured text and the verdict."""
 
     pred = load("predictions")
     out = []
     for prefix, size, what in (("P", 5, "Frozen predictions P (TWO\\_MODES.md section 3)"),
-                               ("G", 6, "Gap-block predictions G (TWO\\_MODES.md section 3.1)")):
+                               ("G", 5, "Gap-block predictions G (TWO\\_MODES.md section 3.1)")):
         p = pred[pred.id.str.startswith(prefix)].reset_index(drop=True) if len(pred) else pred
-        chunks = [p.iloc[i:i + size] for i in range(0, len(p), size)]
+        chunks = pack_rows(p, size)
         for i, chunk in enumerate(chunks, 1):
             rows = []
             for r in chunk.itertuples():
-                measured = r.measured if isinstance(r.measured, str) and r.measured != "—" else r.reason
+                measured = r.measured if isinstance(r.measured, str) and r.measured != "—" else ""
+                reason = r.reason if isinstance(r.reason, str) else ""
                 rows.append(f"{tex(r.id)} & {tex(r.prediction)} & {tex(r.range)} & {tex(measured)} & "
-                            f"{VERDICT_TAG.get(r.verdict, '')}\\,{tex(r.verdict)} \\\\")
+                            f"{VERDICT_TAG.get(r.verdict, '')}\\,\\textbf{{{tex(r.verdict)}}}"
+                            f"\\newline{{\\color{{black!60}}{tex(reason)}}} \\\\")
             counts = chunk.verdict.value_counts()
             summary = ", ".join(f"{counts[k]} {k}" for k in ("held", "partly held", "failed", "inconclusive") if k in counts)
             body = ("\\predtable{%\n" + "\n\\midrule\n".join(rows) + "\n}")
@@ -1268,7 +1326,7 @@ NEEDED_TEXT = {  # questions whose cases quadrant_reference.csv does not list (d
 def tab_needed_runs() -> None:
     comp, ref = load("comparison"), reference()
     need = comp.drop_duplicates("name")
-    need = need[need.verdict.astype(str).eq("no reference")]
+    need = need[need.verdict.astype(str).eq("no reference") & need.same_as.isna()]
     runs = dict(zip(ref.snc4_case, ref.needed_quadrant_run))
     groups = []
     for q, f in need.groupby("question", sort=True):
