@@ -190,11 +190,19 @@ if ready(q1, 'Q1 (block q1)'):
 """),
         md("""### 3b. The one-domain DDR read step (Q1c, labelled diagnostic)
 
-q1 measured the one-domain DDR read at k = 1, 2, 4, 7, 10 and 14 cores; four cores barely beat two. `ghybrid` adds k = 3, 5, 6 and k = 4 with THP off (G16 and G17, §3.2, frozen before it ran). Per core the rate is derived; `lines_per_core` (estimated) is the concurrency of one core by Little's law at k ≤ 2, with the measured SNC4 idle local DDR latency (`idle_ns`, q6 `q6_latency_local_ddr_n00`, about 104 ns; `idle_basis` names the source). §3.2's 116 ns, and its "about 34 lines", were Quadrant's idle DDR latency. `effective_latency_ns` (derived) is the latency each core would see at that concurrency, so a step in it is the step in the rate."""),
+q1 measured the one-domain DDR read at k = 1, 2, 4, 7, 10 and 14 cores; four cores barely beat two. `ghybrid` adds k = 3, 5, 6 and k = 4 with THP off (G16 and G17, §3.2, frozen before it ran). Per core the rate is derived; `lines_per_core` (estimated) is the concurrency of one core by Little's law at k ≤ 2, with the measured SNC4 idle local DDR latency (`idle_ns`, q6 `q6_latency_local_ddr_n00`, about 104 ns; `idle_basis` names the source). §3.2's 116 ns, and its "about 34 lines", were Quadrant's idle DDR latency. `effective_latency_ns` (derived from that estimate) is the latency each core would see if it kept the same number of lines in flight at every k; that is an assumption, not a measurement, so a step in it is only the step in the rate restated. At k = 1 and 2 it averages the idle latency by construction, because `lines_per_core` is calibrated there (`note`)."""),
         code("""q1c = tables['q1c']
 if ready(q1c[q1c.status.ne('no data yet')], 'Q1c (blocks q1 and ghybrid)'):
     table(q1c)
     say('Cases not measured yet: ' + (', '.join(f"`{n}`" for n in q1c[q1c.status.eq('no data yet')].name) or 'none') + '.')
+    check = tm.q1c_little_check(tables['cases'], q1c)
+    if check:
+        say(f"**The constant-lines assumption against a measured loaded latency:** in q6 `{tm.Q1C_LOADED_CASE}` "
+            f"{check['readers']} readers read {check['gbs']:.1f} GB/s ({check['gbs_per_core']:.1f} per core) while the "
+            f"chaser beside them measures {check['latency_ns']:.0f} ns (measured). At {check['lines_per_core']:.1f} "
+            f"lines per core the assumption gives {check['little_latency_ns']:.0f} ns at that per-core rate, or "
+            f"{check['little_gbs_per_core']:.1f} GB/s per core at {check['latency_ns']:.0f} ns (estimated): the "
+            "measured point does not fit it, so `effective_latency_ns` is not a latency the cores see.")
 """),
         md("""### 3c. Four DDR readers on one domain, wherever they ran
 

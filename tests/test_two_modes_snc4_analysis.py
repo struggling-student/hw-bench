@@ -956,3 +956,26 @@ def test_q1c_context_lists_every_four_reader_ddr_member():
     assert table.loc["q9_read_hybrid_h10_k14_d1_random", "other_active"] == "0–9 (read local hbm)"
     assert tm._cpu_text([0, 1, 2, 3, 7, 9, 10]) == "0–3, 7, 9–10"
     assert "reads 56.1, so the step is not a function of the reader count alone" in tm._neighbour_note(frame(chase))
+
+
+def test_q1c_notes_and_the_loaded_latency_check():
+    q1 = dict(question="Q1", kind="read", mem_role="local_ddr", domains_active=1, domain_set="s0.0", pattern="random",
+              policy="membind", thp="default", sockets="0", tier="ddr", block="q1")
+    cases = frame(row("q1_read_ddr_k01_d1_random", gbs=19.4, total_cores=1, **q1),
+                  row("q1_read_ddr_k02_d1_random", gbs=37.4, total_cores=2, **q1),
+                  row("q1_read_ddr_k04_d1_random", gbs=39.8, total_cores=4, **q1),
+                  row(tm.Q1C_IDLE_CASE, question="Q6", gbs=None, latency_ns=104.0, mem_role="local_ddr", neighbours=0,
+                      kind="chase"),
+                  row(tm.Q1C_LOADED_CASE, question="Q6", gbs=56.1, latency_ns=214.0, mem_role="local_ddr", neighbours=4,
+                      kind="chase", member_gbs={"s0d0_latency_local_ddr": 214.0, "s0d0_read_local_ddr": 56.1},
+                      member_cpus={"s0d0_latency_local_ddr": [0], "s0d0_read_local_ddr": [1, 2, 3, 4]}))
+    q1c = tm.q1c_table(cases).set_index(["k", "thp"])
+    assert q1c.loc[(1, "default"), "note"] == q1c.loc[(2, "default"), "note"] == tm.Q1C_CALIBRATED
+    assert q1c.loc[(4, "default"), "note"] == tm.Q1C_ASSUMED
+    calibrated = q1c.loc[[(1, "default"), (2, "default")], "effective_latency_ns"]
+    assert 1 / calibrated.map(lambda v: 1 / v).mean() == pytest.approx(104.0)  # harmonic mean = idle by construction
+    check = tm.q1c_little_check(cases, q1c.reset_index())
+    lines = q1c.lines_per_core.iloc[0]
+    assert check["readers"] == 4 and check["gbs_per_core"] == pytest.approx(56.1 / 4)
+    assert check["little_latency_ns"] == pytest.approx(lines * 64 / (56.1 / 4))
+    assert check["little_latency_ns"] < 0.8 * check["latency_ns"]  # the measured loaded point does not fit

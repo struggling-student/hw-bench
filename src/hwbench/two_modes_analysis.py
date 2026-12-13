@@ -2230,7 +2230,7 @@ def mechanisms(comparison: pd.DataFrame, cases: pd.DataFrame | None = None) -> l
                     f"{r.snc4_value:.1f} against Quadrant {r.quadrant_value:.1f} GB/s ({ratio:.2f} ×)")
         elif r.metric == "latency_ns" and r.tier == "ddr" and ratio > 1 and "n00" not in r.name:
             text = ("estimated: the streaming neighbours read the same domain's 2 DDR channels in SNC4 and the "
-                    "socket's 8 in Quadrant, so the dependent loads queue behind them (the Q1c DDR step)")
+                    "socket's 8 in Quadrant, so the dependent loads wait behind them")
         out.append(text)
     return out
 
@@ -3936,7 +3936,13 @@ Q1C_IDLE_NS = 116.0
 Q1C_IDLE_CASE = "q6_latency_local_ddr_n00"
 LINE_BYTES = 64
 Q1C_COLUMNS = ["k", "thp", "name", "block", "launches", "gbs", "low", "high", "gbs_per_core", "added_per_core",
-               "lines_per_core", "effective_latency_ns", "idle_ns", "idle_basis", "status"]
+               "lines_per_core", "effective_latency_ns", "idle_ns", "idle_basis", "note", "status"]
+#: The q1c ``note``: what the effective latency is at the calibration points and elsewhere.
+Q1C_CALIBRATED = ("calibration point: lines_per_core is set so that k = 1 and 2 average idle_ns, so "
+                  "this value is idle_ns by construction")
+Q1C_ASSUMED = "assumes constant lines in flight per core (estimated); not a measured latency"
+#: The q6 case whose loaded DDR latency is held against the Little's-law reading.
+Q1C_LOADED_CASE = "q6_latency_local_ddr_n04"
 
 
 def q1c_table(cases: pd.DataFrame, idle_ns: float | None = None) -> pd.DataFrame:
@@ -3945,7 +3951,8 @@ def q1c_table(cases: pd.DataFrame, idle_ns: float | None = None) -> pd.DataFrame
     ``gbs_per_core`` and ``added_per_core`` (GB/s per core added since the previous k) are derived from the
     measured rates. ``lines_per_core`` (estimated) is the concurrency of one core from Little's law at k ≤ 2,
     rate × ``idle_ns`` / 64 B; ``effective_latency_ns`` (derived) is then lines × 64 B / per-core rate at each
-    k, the latency the cores would see at that concurrency. ``idle_ns`` is the measured SNC4 idle local DDR
+    k, the latency the cores would see at that concurrency if each core kept the same number of lines in
+    flight (the assumption; ``note``). At k ≤ 2 it averages ``idle_ns`` by construction. ``idle_ns`` is the measured SNC4 idle local DDR
     latency (:data:`Q1C_IDLE_CASE`, read from ``cases``) unless given; without it §3.2's Quadrant 116 ns, and
     ``idle_basis`` says which. A case not yet measured shows "no data yet".
     """
@@ -3974,6 +3981,8 @@ def q1c_table(cases: pd.DataFrame, idle_ns: float | None = None) -> pd.DataFrame
     frame["lines_per_core"] = lines
     frame["effective_latency_ns"] = lines * LINE_BYTES / frame.gbs_per_core.astype(float)
     frame["idle_ns"], frame["idle_basis"] = idle_ns, basis
+    frame["note"] = [None if pd.isna(g) else Q1C_CALIBRATED if (k <= 2 and thp == "default") else Q1C_ASSUMED
+                     for k, thp, g in zip(frame.k, frame.thp, frame.gbs_per_core)]
     measured = frame[frame.thp.eq("default") & frame.gbs.notna()].sort_values("k")
     previous = None
     for index, r in measured.iterrows():
@@ -4005,6 +4014,32 @@ def _cpu_text(cpus: Sequence[int]) -> str:
     if run:
         out.append(f"{run[0]}–{run[-1]}" if len(run) > 1 else str(run[0]))
     return ", ".join(out)
+
+
+def q1c_little_check(cases: pd.DataFrame, q1c: pd.DataFrame) -> dict[str, float] | None:
+    """The q6 loaded DDR latency against the Q1c Little's-law reading (None without both).
+
+    4 readers on CPUs 1–4 with a dependent-load chaser on CPU 0 (:data:`Q1C_LOADED_CASE`): the chaser's
+    latency (measured), the readers' rate (measured) and per-core rate (derived), the latency the constant-lines
+    reading gives at that per-core rate, and the per-core rate it gives at the measured latency (estimated).
+    """
+
+    hit = _snc4(cases, name=Q1C_LOADED_CASE) if cases is not None and len(cases) else pd.DataFrame()
+    lines = _num(q1c.lines_per_core.iloc[0]) if q1c is not None and len(q1c) and "lines_per_core" in q1c else None
+    if hit.empty or lines is None:
+        return None
+    r = hit.iloc[0]
+    rates = r.get("member_gbs") if isinstance(r.get("member_gbs"), Mapping) else {}
+    cpus = r.get("member_cpus") if isinstance(r.get("member_cpus"), Mapping) else {}
+    readers = {k: v for k, v in rates.items() if "_read_" in str(k) and _present(v)}
+    if not readers or not _num(r.get("latency_ns")):
+        return None
+    gbs = float(sum(readers.values()))
+    n = sum(len(cpus.get(k) or []) for k in readers) or int(r.get("neighbours") or 0)
+    per_core = gbs / n
+    latency = float(r["latency_ns"])
+    return dict(latency_ns=latency, gbs=gbs, readers=n, gbs_per_core=per_core, lines_per_core=lines,
+                little_latency_ns=lines * LINE_BYTES / per_core, little_gbs_per_core=lines * LINE_BYTES / latency)
 
 
 def q1c_context_table(cases: pd.DataFrame) -> pd.DataFrame:
