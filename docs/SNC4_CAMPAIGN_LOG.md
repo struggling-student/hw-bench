@@ -291,9 +291,11 @@ QA: 12 of 12 accepted, no flags; timing ratio 1.00; anchors 699.2 / 696.6 / 695.
 Surprise examined: one domain split h HBM + (14 − h) DDR cores gives 97.8 / 174.0 / 210.7 GB/s for h = 4 / 7 / 10,
 below the HBM-only 222. Per member (measured, 3 launches agree): h = 4, the 4 HBM cores read 30.7 GB/s (7.7 per core;
 alone 74.3, 18.6 per core) while the 10 DDR cores saturate at 67.1; h = 7, HBM 106.5 (alone 125.3, 0.85 ×); h = 10, HBM
-171.4 (alone 192.6, 0.89 ×) and the 4 DDR cores 38.9 (the Q1c step). Pages on the right nodes, package 290–322 W with
+171.4 (alone 170.4, 1.01 ×: not slowed) and the 4 DDR cores 38.9 (the Q1c step). [Corrected 21:10 in analysis
+review 2: the first version of this entry compared h = 10 with the 10-core Copy, 192.6 GB/s, instead of the read.] Pages on the right nodes, package 290–322 W with
 0% clipping and uncore 2.45–2.50 GHz, so neither placement nor power. Reading: DDR readers that saturate their
-domain's 2 channels slow the HBM readers of the same domain; a candidate mechanism is long-latency DDR requests
+domain's 2 channels (h = 4, 7: DDR at 67 GB/s) slow the HBM readers of the same domain; below saturation (h = 10)
+they do not; a candidate mechanism is long-latency DDR requests
 holding shared per-domain queue entries (CHA), which this campaign has no counter for. Mechanism labelled estimated.
 
 - 20:37 submitted `gsmoke` from `hw-bench-gstage` (`65a670a`): job **6101257**, campaign
