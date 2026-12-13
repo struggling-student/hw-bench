@@ -23,9 +23,14 @@ difference is stated as a mode effect only for the part the node cannot explain 
 - **Change.** After the HBM 56-core rate, add one sentence. Under SNC4, with one process per domain bound to its own
   HBM node, socket 0 reads 691–705 GB/s (m) at the same locked PL1 350 W and with the PCU clipping 100%, against 571
   GB/s (m) on Quadrant hbm14 (`flat-bandwidth-search-20261101T112108Z`).
-- **How to split the 1.21× (d).** The ratio splits into uncore clock 1.06–1.08× (cannot be separated from the node),
-  controller bytes per uncore GHz 1.12–1.14× (attributed to the mode, estimated reason: same SKU, microcode, BIOS and
-  power limit) and byte accounting 1.00×.
+- **How to state it.** 1.21× on socket 0 and 1.16× on socket 1, socket-matched (d), beyond Quadrant's 9.7%
+  campaign spread. Formally it cannot be separated from the node (different chips). The evidence points to the mode (e):
+  - unclipped domains read alike on both nodes (within 1–3%);
+  - the sockets of one node differ by ≤ 3% in clipped GB/s;
+  - both hbm13 sockets move 1.05–1.17× more controller bytes per uncore cycle than either hbm14 socket;
+  - TinyLlama.c decode on hbm13 itself is 1.175× faster with SNC4 domain ranks.
+
+  Do not state a mode share. The per-GHz factor also varies by 6–11% between the two sockets of hbm13.
 - **Unclipped.** One domain alone reads like Quadrant's 14 cores: 222 against 225 GB/s (m), with a per-GHz factor of
   1.01 (d).
 - **Why it matters.** It narrows "the HBM plateau is set by power" to "the plateau is set by power **and** by how far
@@ -35,10 +40,11 @@ difference is stated as a mode effect only for the part the node cannot explain 
 
 - **Passage.** Summary, "Defensible mechanism" ("… They leave the relative roles of mesh links, controller queues
   and component-level power unresolved").
-- **Change.** Keep the power-limit statement and add the SNC4 control. At equal package power (363 W) and nearly
-  equal uncore clock, keeping each line on its own tile moves 12–14% more controller bytes per uncore cycle for the
-  read and about 27% more for the Triad (d). So mesh distance is part of the cost per byte under clipping. The
-  remaining roles (controller queues, component power) stay unresolved.
+- **Change.** Keep the power-limit statement and add the SNC4 control, worded as consistent with, not proof of. At
+  equal package power (363 W), SNC4 on hbm13 moves 1.05–1.17× (read, per socket) and about 1.27× (Triad, socket 0)
+  more controller bytes per uncore cycle than Quadrant on hbm14 (d). That is consistent with mesh distance being part
+  of the cost per byte under clipping, but the two nodes' chips differ (hbm13's own sockets differ by 6–11% per
+  cycle), so the mesh role is suggested, not isolated.
 - **Evidence.** `data/processed/two_modes/decomposition.csv`.
 
 ## 4. Reguly's SNC4 figure is now reproduced (summary, literature paragraph)

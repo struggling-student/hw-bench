@@ -320,6 +320,33 @@ confound). Ratings checked against the frozen wording:
 - P6c fails on its SNC4 half (1.27 × against 1.3–2.0), and a both-modes statement fails when either half fails;
 - P5 stays inconclusive because its SNC4 half is only partly held and its Quadrant half has no new data.
 
+### Analysis review 3 (21:55): the per-GHz attribution is withdrawn
+
+Final run merged (`75a2b75`): 40 predictions rated, 16 held, 9 partly held, 10 failed, 5 inconclusive.
+
+**G16 call.** All frozen k ranges hold and the per-core rate drops between k = 2 and 4. The "about 10 GB/s per added
+core" is 12.2–12.6 (the analysis's band, 8–12, was committed at 20:53, before ghybrid). Rated **partly held**: the
+statement's claim is the drop, and the step size is a number like a range, missed by about 24%. The analyst's first
+rating was "failed". Logged as the lead's call.
+
+**Rule withdrawn.** Review 1 attributed the per-GHz factor to the mode because "a different chip of the same SKU shifts
+the clock, not the bytes per cycle". The two-socket data contradict that. Per-socket telemetry, ctrl GB/s per uncore GHz,
+all clipped (measured):
+- hbm14 Quadrant: socket 0 353, socket 1 354 (`flat-bandwidth-search-20261101T112108Z`), agreeing within 0.4%;
+- hbm13 SNC4: socket 0 414, socket 1 373 when each runs alone (`q5_read_hbm_k14_s1`, uncore s1 1.81 GHz against s0
+  1.68); 407 against 383 when both run.
+
+The sockets of one node, in one mode, differ by 6–11% in bytes per uncore cycle, so the per-GHz factor carries chip
+variation too. Socket-matched, SNC4 ÷ Quadrant per GHz is about 1.17 on socket 0 and about 1.05 on socket 1. The gain in
+useful GB/s is 1.16–1.21 on each socket, and it becomes "SNC4 higher, can't separate mode from node" with the
+mode-consistent evidence stated separately (estimated):
+- unclipped domains agree across nodes within 1–3%;
+- clipped useful GB/s differs between the sockets of one node by ≤ 3%;
+- both hbm13 sockets beat both hbm14 sockets per uncore cycle;
+- same-node TinyLlama.c decode gives 1.175.
+
+The mode/node shares are removed. The thesis proposals are corrected to match.
+
 ## Phase 4: gap blocks
 
 ### gsmoke (job 6101257, 20:37–20:41, `COMPLETED`): gate passed
