@@ -120,12 +120,14 @@ Two kinds of statement appear below:
   h = 12 reads 237 GB/s, 1.07 × HBM-only (G14 failed: predicted ≤ 1.00 ×). On the whole socket, under the package
   clip, no split beats HBM-only: h = 13 0.997 ×, h = 12 0.96 ×, h = 10 0.76 ×, h = 7 0.75 × (G15 held).
 
-## 7. Data pattern: at most about 5%, and only where the package clips (within SNC4)
+## 7. Data pattern: about 5%, and only where the package clips (within SNC4)
 
-- Constant data against random, each against its own block's random case: +4.9% at 56 cores (zero data +5.6%; uncore
-  1.80 against 1.71 GHz), +2.6% at 4 × 8 cores, +0.4% on one unclipped domain (m). Only the zero-data cell clears 5%,
-  barely.
-- Same direction as Quadrant's E6 (+9%), smaller. P7 failed: no constant-data cell clears 5%.
+- Random against constant data, each against its own block's random case (m): at 4 × 14 cores random reads 4.9% below
+  constants and 5.6% below zeros (constants 5.2% and zeros 5.9% above random; uncore 1.80–1.82 against 1.71 GHz); at
+  4 × 8 cores 2.6% below; on one unclipped domain 0.4%.
+- The 56-core cell sits on the 5% threshold, above or below it depending on the base. The P7 statement's own form
+  ("random 3–12% below constants") gives 4.9%. P7 failed in either form: the one-domain cell does not move.
+- Same direction as Quadrant's E6 (+9%), smaller.
 
 ## 8. Uncore boxes follow the domain (within SNC4)
 
