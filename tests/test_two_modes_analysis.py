@@ -443,7 +443,8 @@ def test_rankings_skip_cases_without_three_launches_and_aliases():
 
 # --------------------------------------------------------------------------- predictions
 def test_prediction_ranges_and_statements_are_verbatim_in_the_frozen_doc():
-    doc = (ROOT / "docs/TWO_MODES.md").read_text()
+    # The frozen predictions sit before section 5; its results tables repeat the ids.
+    doc = (ROOT / "docs/TWO_MODES.md").read_text().split("\n## 5. Evaluation", 1)[0]
     plain = doc.replace("**", "")
     ids = re.findall(r"^\| (P\d[a-f]?) \|", doc, flags=re.M)
     assert [p.id for p in tm.PREDICTIONS] == ids
