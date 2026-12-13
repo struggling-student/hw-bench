@@ -73,6 +73,7 @@ fetched, scrubbed, QA'd and committed.
 | D2 | Smoke launch wall-time model recalibrated (`6c5eced`) after smoke 1; smoke rerun. | Smoke 1 launches took 26% less than estimated (safe side but outside ±25%); the model assumed 7.4 s of fixed overhead per launch, the node shows about 1.7 s. |
 | D3 | Four gap blocks (`gsmoke`, `gtile`, `gplace`, `ghybrid`) added after block 8, with questions Q1b, Q4b, Q6b, Q9b, Q10, Q11 and predictions G1–G15 frozen in a dated §3.1 before any of them ran. §3 untouched. | Q1, Q4, Q6, Q9 as frozen leave the SNC4-specific questions (other tiles, other socket's domains, who places pages, capacity spill, hybrid split per domain) unanswered. |
 | D4 | The slide template is the Sapienza Beamer theme from the thesis slides folder (copied into the report folder), not a file under `~/University/templates`; the deck builds with `tectonic`. | `~/University/templates` holds only cheat-sheet and notes templates; `latexmk`/`pdflatex` are not installed, the course decks build with `tectonic`. |
+| D5 | Diagnostic Q1c (4 cases) added to `ghybrid` (`65a670a`), with G16 and G17 frozen in a dated §3.2 before it ran. | `q1` showed the one-domain DDR read flat from k = 2 to 4 and then rising; the cases between q1's k values and a 4 KiB-page case test whether it is a real step and whether page size causes it. |
 
 ## Phase 1–2: preflight and smoke
 

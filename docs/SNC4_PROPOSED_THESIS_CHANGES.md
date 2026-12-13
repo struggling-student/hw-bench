@@ -6,7 +6,8 @@ here; Lucian decides what goes in. Each proposal names the passage, the change a
 `configs/two_modes.json`; the evaluation is `docs/TWO_MODES.md` §5 and the findings are `docs/SNC4_FINDINGS.md`.
 
 Every Quadrant number in the thesis comes from cresco8-hbm14 and every SNC4 number from cresco8-hbm13. A cross-mode
-difference is stated as a mode effect only for the part the node cannot explain (`TWO_MODES.md` §5, node confound).
+difference is never stated as a mode effect: it is "SNC4 higher (× r), can't separate mode from node", with the
+evidence that points to the mode given separately (`TWO_MODES.md` §5.1, `SNC4_FINDINGS.md` §9).
 
 ## 1. State the clustering mode in the scope (summary, claims row 1)
 
@@ -70,7 +71,8 @@ difference is stated as a mode effect only for the part the node cannot explain 
 
 - **Change.** Add as SNC4 controls:
   - cross-socket HBM read with one domain's 14 cores: 40.4 GB/s (m) against Quadrant's 112 GB/s on the same CPUs;
-  - cross-tile: 0.56–0.64× local (m);
+  - cross-tile: 0.53–0.65× local (m), in three classes that SLIT (14 for every pair) does not show: row neighbour
+    140–143 GB/s, column neighbour 126, diagonal 121; with all four domains crossing at once 0.38–0.47×;
   - page interleave over the socket's 4 HBM nodes: 0.54–0.62× local at 56 cores (m), with THP off 13% faster than
     THP on.
 - **Label.** The cross-socket gap stays "cannot separate mode from node" (no counters on both sides). One remote HBM
@@ -90,16 +92,22 @@ difference is stated as a mode effect only for the part the node cannot explain 
 
 ## 9. New observations with no thesis counterpart (proposed as a short SNC4 section or an appendix)
 
-- **One-domain DDR read step:** 19 / 37 / 40 / 68 GB/s for 1 / 2 / 4 / 7 cores (m). The `ghybrid` diagnostic Q1c
-  locates it.
+- **One-domain DDR read step:** 19.4 / 37.4 / 39.8 / 39.8 / 52.4 / 64.6 / 68.2 GB/s for 1–7 cores (m), the same with
+  4 KiB pages. Four cores barely beat two; the mechanism is not identified.
 - **Hybrid interference:** DDR readers that saturate their domain's 2 channels slow the HBM readers of the same
-  domain to 0.41–0.89× (m). Neither power nor placement explains it; the mechanism is estimated.
-- **Gap blocks (Q1b, Q4b, Q6b, Q9b, Q10, Q11):** see `docs/SNC4_FINDINGS.md`.
+  domain to 0.41–0.85× (m). Neither power nor placement explains it; the mechanism is estimated.
+- **Hybrid split:** on one unclipped domain 12 HBM + 2 DDR cores read 1.07× HBM-only (m); under the socket clip no
+  split beats HBM-only (h = 13 0.997×). This refines the thesis's hybrid result to "helps only when not power-bound".
+- **Who places pages (Q10):** one process with `--membind` over the 4 HBM nodes and per-thread first touch equals 4
+  bound processes (692 against 691 GB/s, m); one HBM node gives 123, page interleave 381–433, DDR without policy 267.
+- **Capacity spill (Q11):** `--preferred` to a 16 GiB HBM node spills to the next tile's HBM, not DDR (page counts in
+  the records), at no cost up to 28 GiB for 14 cores (1.04–1.05× local).
+- Full list in `docs/SNC4_FINDINGS.md`.
 
 ## 10. Figures and tables
 
 - **F1:** add the SNC4 one-domain and 4-domain points as a second marker set, labelled hbm13.
 - **F4:** add a third panel with the SNC4 locality matrix (own, cross-tile, cross-socket, interleave).
-- **New figure:** the ratio decomposition (clock × per GHz × bytes) for the clipped cases, with the node share shown
-  separately (`figures/08_two_modes/node_confound_factors.svg`).
+- **New figure (optional):** the socket-matched split of the clipped ratios into clock × bytes per uncore cycle ×
+  accounting, as a description with no attribution (`figures/08_two_modes/node_confound_factors.svg`).
 - **T1:** add an SNC4 column for the idle and loaded latencies and the 56-core read and Triad.
