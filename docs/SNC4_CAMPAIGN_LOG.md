@@ -201,6 +201,19 @@ cannot reach them.
 - 18:38 a job named `hw-nocap-anchor` is running on hbm14 under the same account. It is not part of this campaign and
   not on node 13; left alone.
 
+### q3b (job 6101223, 18:33–19:01, `COMPLETED`)
+
+QA: 99 of 99 accepted, no flags; launch time 25.6 min measured against 25.6 estimated (ratio 1.00); anchors 706.8 /
+698.6 / 691.9 GB/s (1.002 of q3a, 0.991–0.993 of the smokes); package ≤ 65 °C. Added to `configs/two_modes.json`.
+First reading (single launches, measured, useful GB/s): Triad on 4 domains × k = 4…14 cores gives 331/456/530/624/691/724,
+above the 56-core read (697); Triad packed 16/24/32/40/48 cores gives 259/391/495/588/670. DDR read on 4 domains
+saturates at 8 cores per domain (271 at k = 8, 267 at k = 14). Packed 32 Triad clips 96–97%, spread 4 × 8 clips 98%.
+Triad above read is the opposite of the Quadrant reference (Triad 554 < read 571); to be checked in the analysis,
+since ctrl/useful is 0.994–0.996 for every Triad launch, so the controllers carry exactly the modelled bytes.
+
+- 19:03 submitted `q1`: job **6101232**, campaign `snc4-twomodes_q1-20261213T180300Z`, `--time 01:39:00`, from
+  `hw-bench-stage` (`6c5eced`).
+
 ## Jobs
 
 | Job | Block | Campaign | Submitted | Result |
@@ -208,4 +221,5 @@ cannot reach them.
 | 6097260 | smoke | `snc4-twomodes_smoke-20261213T165447Z` | 2026-12-13 17:54 | COMPLETED 17:55–17:57; 6/6 accepted; timing gate failed (−26%), model recalibrated |
 | 6098016 | smoke (rerun after the fix) | `snc4-twomodes_smoke-20261213T170256Z` | 18:03 | COMPLETED 18:03–18:05; 6/6 accepted; timing ratio 1.01; **gate passed** |
 | 6098426 | q3a | `snc4-twomodes_q3a-20261213T170631Z` | 18:06 | COMPLETED 18:06–18:31; 90/90 accepted |
-| 6101223 | q3b | `snc4-twomodes_q3b-20261213T173312Z` | 18:33 | running |
+| 6101223 | q3b | `snc4-twomodes_q3b-20261213T173312Z` | 18:33 | COMPLETED 18:33–19:01; 99/99 accepted |
+| 6101232 | q1 | `snc4-twomodes_q1-20261213T180300Z` | 19:03 | running |
