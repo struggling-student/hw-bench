@@ -312,6 +312,22 @@ on tile 1's HBM node 9, none on DDR, as the kernel's fallback order predicts, an
 
 - 20:42 submitted `gtile`: job **6101259**, campaign `snc4-twomodes_gtile-20261213T194154Z`.
 
+### gtile (job 6101259, 20:42–21:02, `COMPLETED`)
+
+QA: 66 of 66 accepted, no flags; timing ratio 1.00; anchors 701.4 / 694.0 / 696.8 GB/s; package ≤ 63 °C. Added to
+`configs/two_modes.json`. First reading (measured, r1, 14 cores of one domain on another tile's HBM). SLIT gives every
+cross-tile pair distance 14, but the rates fall into three classes:
+- domains 0↔1 and 2↔3: 140–143 GB/s;
+- domains 0↔2 and 1↔3: 125–127 GB/s;
+- domains 0↔3 and 1↔2: 120–122 GB/s.
+
+That is a 2 × 2 tile grid of rows, columns and diagonals, and idle HBM latency from domain 0 orders the same way
+(139 / 144 / 155 ns; DDR 114 / 122 / 132). Socket 1's four domains read 220–227 GB/s, like socket 0's 218–228. All four
+domains crossing tiles at once read 268 GB/s (offset 1, a mix of row and diagonal pairs) and 326 GB/s (offset 2, all
+column pairs), 0.38–0.47 × the local anchor.
+
+- 21:04 submitted `gplace`: job **6101264**, campaign `snc4-twomodes_gplace-20261213T200437Z`.
+
 ### Analysis review 1 (19:20): notebook 08 merged (`c7a0416`…`b5c1765`)
 
 Rejected in the first draft and fixed:
@@ -349,4 +365,5 @@ table. Accepted rating choices: P3d is rated on SNC4 alone (its statement names 
 | 6101253 | q7q8 | `snc4-twomodes_q7q8-20261213T191544Z` | 20:15 | COMPLETED 20:15–20:28; 45/45 accepted |
 | 6101255 | q9 | `snc4-twomodes_q9-20261213T192922Z` | 20:29 | COMPLETED 20:29–20:33; 12/12 accepted |
 | 6101257 | gsmoke | `snc4-twomodes_gsmoke-20261213T193708Z` | 20:37 | COMPLETED 20:37–20:41; 6/6 accepted; **gap gate passed** |
-| 6101259 | gtile | `snc4-twomodes_gtile-20261213T194154Z` | 20:42 | running |
+| 6101259 | gtile | `snc4-twomodes_gtile-20261213T194154Z` | 20:42 | COMPLETED 20:42–21:02; 66/66 accepted |
+| 6101264 | gplace | `snc4-twomodes_gplace-20261213T200437Z` | 21:04 | running |
