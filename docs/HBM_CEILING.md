@@ -479,3 +479,86 @@ against 1.55–1.63) and the random controller range by 0.8% (534.1 against 505�
 +6.8%; Triad-shaped +10.0%; 3 : 1 +8.7%; 4 : 1 +8.5%. With constants the uncore runs 0.09–0.14 GHz faster at the same
 350 W, i.e. moving constant data costs less uncore power, which the clipped PCU turns into clock. Random mantissas are
 the default here because real data are not constant; every lever comparison above is made within one data pattern.
+
+## 3. Analysis
+
+Code: `analysis/ceiling/levers.py` (lever table), `model.py` (ceiling model), `gap.py` (gap decomposition), figures in
+`figures/09_hbm_ceiling/` from `notebooks/09_hbm_ceiling.ipynb` (generator `scripts/hbm_ceiling_notebook.py`); tables in
+`data/processed/hbm_ceiling/`. Every 1 TB/s comparison below is in **controller** bytes of one socket; for the
+memory-bound configurations used here useful and controller bytes agree within 1–2%.
+
+### 3.1 Lever table (`levers.csv`, figure `levers`)
+
+72 configurations over 8 blocks, each the median of 3 rotated launches, compared with the same block's reference
+(constants with constants). Only one family passes the 5% rule:
+
+| Lever | Configuration | useful GB/s | ctrl GB/s | uncore GHz | pJ / useful B | Δ useful vs ref | verdict |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| traffic shape | 1 : 1 NT (Copy), random | 610.7 | 602.2 | 1.64 | 572 | +12.4% vs read | **moves** |
+| traffic shape | 1 : 1 ordinary stores, random | 599.5 | 590.5 | 1.55 | 583 | +10.4% | **moves** |
+| traffic shape | 1 : 1 NT, constants | 652.3 | 641.5 | 1.73 | 535 | +11.8% vs read const | **moves** |
+| traffic shape | 2 : 1 NT, constants | 628.9 | 622.9 | 1.68 | 553 | +7.8% | **moves** |
+| traffic shape | 2 : 1 NT, random | 571.8 | 564.3 | 1.54 | 610 | +5.3% | useful only |
+| core count / placement | 28–48 cores, close or spread | 378–525 | | 1.65–2.00 | 665–925 | −2.6% to −29.9% | within 5% or lower |
+| concurrency | streams, prefetch, 256-bit loads (28/42/56 cores) | | | | | −4.0% to +0.7% | within 5% |
+| idle-core state | `pause` / `tpause` / FMA neighbours | | | | | −1.0% to −7.4% | within 5% or lower |
+| pages | 1–16 GiB, 4 KiB / 2 MiB pages | | | | | −1.7% to 0% | within 5% |
+| tiers | HBM + DDR splits | 526–539 | | 1.61–1.65 | 683–709 | −2.4% to 0% | within 5% |
+| data pattern (not a lever) | constants vs random | | | | | +6.8% to +10.0% | — |
+
+The traffic-shape gain is a change of *workload*, not of the machine: a read-only code cannot use it. For a fixed
+workload nothing in our hands moves the per-socket bandwidth by more than 5%.
+
+### 3.2 Ceiling model (`ceiling_fits.csv`, figure `bandwidth_vs_uncore`)
+
+Every clipped 56-core HBM launch and every loaded burst interval lies on a proportional line, controller GB/s =
+κ × uncore GHz, with κ set by the traffic shape:
+
+| Points | family | n | uncore GHz range | κ (GB/s per GHz) [5–95%] | at 2.5 GHz, proportional | at 2.5 GHz, least squares [95% PI] |
+| --- | --- | ---: | --- | --- | ---: | ---: |
+| 6 s launches | read | 53 | 1.49–1.66 | 348 [337–351] | 869 [841–878] | 923 [888–959] |
+| 6 s launches | Copy NT | 6 | 1.62–1.73 | 371 [368–371] | 928 [921–928] | 952 [915–990] |
+| burst intervals | read | 7,102 | 1.38–1.89 | 332 [316–350] | 829 [789–875] | (not used: correlated intervals) |
+| burst intervals | Copy NT | 3,502 | 1.38–2.02 | 358 [341–365] | 895 [852–914] | (not used) |
+
+**Estimate (one socket, Quadrant, uncore at its 2.5 GHz maximum): read 830–960, Copy-shaped 850–990 controller GB/s.**
+The spread is the spread between fit forms and point sets. The 2.5 GHz value lies 0.5 GHz beyond the highest measured
+56-core point (2.02 GHz, one burst interval); a mesh or HBM-device limit above 2.02 GHz would lower it, and nothing
+in this data can show one. Reference lines (all controller-side numbers): 1,000 (Intel, "up to"), 869 (the firmware's
+HMAT bandwidth entry: equal to the proportional read estimate), ~820 (Reguly et al., measured), 1,638 (HBM2e
+interface, 4 stacks × 409.6 GB/s).
+
+### 3.3 Gap decomposition (`gap.csv`, figure `gap_waterfall`)
+
+| Step (one socket, controller GB/s) | label | value | factor |
+| --- | --- | ---: | ---: |
+| Quadrant, 56-core read, 350 W, node 14 | measured | 532 | — |
+| + Copy-shaped traffic | measured | 602 | × 1.13 |
+| + SNC4 clustering (node 13, ordinary-store Copy, 4 × 14 cores on local HBM) | measured, other node | 756 | × 1.26 |
+| + uncore at 2.5 GHz (no power clip) | estimated | 1,184 [1,142–1,215] | × 1.57 |
+
+| Configuration | κ | at 2.5 GHz (estimated) | uncore GHz needed for 1,000 GB/s |
+| --- | ---: | ---: | ---: |
+| Quadrant read | 349 | 872 [841–895] | 2.87 (above the 2.5 GHz maximum) |
+| Quadrant Copy | 368 | 920 [888–945] | 2.72 (above the maximum) |
+| SNC4 read | 395 | 988 [954–1,015] | 2.53 (at the maximum) |
+| SNC4 Copy | 474 | 1,184 [1,142–1,215] | 2.11 |
+
+Reading of the gap between the measured 532 and 1,000: the **power limit** (the clipped uncore clock) is the
+largest single factor: × 1.57–1.64 depending on the configuration's clip point. In **Quadrant it is not sufficient**:
+even unclipped, a 56-core read or Copy needs a 2.7–2.9 GHz uncore for 1,000 GB/s, above the part's 2.5 GHz maximum.
+The **clustering mode** (× 1.26 measured, on the other node) and the **traffic shape** (× 1.13) are what make 1,000
+reachable at all: SNC4 Copy needs 2.11 GHz, which only a higher power limit can buy. The "unexplained" remainder is
+zero by construction in this bridge; its real size is whatever a future 2.5 GHz measurement falls short of the
+proportional line (mesh or HBM-device saturation), which this campaign cannot measure.
+
+## 4. Prediction scorecard
+
+A row is a hit only if every quantity in it hits; most misses are narrow ranges missed by under 2%.
+
+| Phase | rows | hits | misses | what was wrong |
+| --- | ---: | ---: | ---: | --- |
+| 1 (replicas, anchor) | 20 | 15 | 5 | December 0–2.5% above October where 1–5% below was expected; the 14-core read is now 23% clipped |
+| 2 (levers) | 32 | 13 | 19 | **burst**: the over-PL1 headroom goes to the cores, not the uncore (mechanism wrong); **write-only**: no write-allocate, and κ falls to 240; **heat**: neighbour costs a third to a half of the predicted size; **conc** at 28 cores: −1% instead of +0–12%; the rest within 1–2% of range edges |
+
+No prediction was edited after its block ran (phase-1 frozen in `6f9f471`, phase-2 in `86c9b97`).
