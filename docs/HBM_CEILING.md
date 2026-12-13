@@ -53,6 +53,59 @@ data (STREAMGAP E5).
 Not predicted here: the new lever blocks (traffic shape, concurrency, pages, power sharing, burst, tiers). Their
 predictions are frozen in their own section before they run.
 
+## 1b. Predictions, phase 2: the lever blocks (frozen 2026-12-13 ~18:10 UTC, before any of these blocks ran)
+
+Framework used for every number below (derived from E6, E7c, the November search and the 13 Dec anchor). At 56
+reading cores the package is held at PL1 (350–363 W) with the PCU clipping 100% of the time; controller bandwidth
+then tracks the uncore clock at κ ≈ 345–376 GB/s per GHz. With fewer cores the uncore clock rises but bandwidth falls
+(too few lines in flight). A lever can only raise the clipped plateau by (a) moving more bytes per uncore cycle
+(higher κ: traffic mix, mode), (b) moving package power from the cores to the uncore (higher clock at the same 350 W),
+or (c) removing the power limit. Default data pattern is random mantissas; constants are the control. All launches
+are time-based (6 s of passes; 8 s for two-process launches), 3 rotated repeats. "kernel" = useful GB/s,
+"ctrl" = controller GB/s of socket 0.
+
+| Block | Configuration | Prediction | Basis | Confidence |
+| --- | --- | --- | --- | --- |
+| `mix` | read, random / constants (kernel) | 515–535 / 560–580 | anchor | high |
+| `mix` | 4:1 NT, random / constants (kernel) | 545–575 / 585–615 | E7c 602 (const) | medium |
+| `mix` | 3:1 NT, random / constants | 560–595 / 610–640 | E7 629.5 (const) | medium |
+| `mix` | Triad 2:1 NT, random / constants | 570–600 / 625–650 | E7c 641 const, 576 varied | medium |
+| `mix` | Copy 1:1 NT, random / constants | 590–625 / 640–665 | E7c 657 const; ustreams Oct 616 varied | medium |
+| `mix` | write-only NT (constant 3.0 written) | 620–700 kernel, ctrl within 3% of kernel; uncore 1.75–1.95 GHz | never measured; more writes per read raised the total in E7 | low |
+| `mix` | Triad / Copy with ordinary stores, random | kernel 560–600 / 550–600; ctrl may differ from kernel by ±10% (write-allocate reads; E7c saw ctrl 7% *below* kernel) | E7c `store_reg` | low |
+| `mix` | write-only, ordinary stores | kernel 300–380, ctrl 600–720 (each written line also read) | write-allocate | low |
+| `mix` | all configurations | 100% PCU power clipping at 345–365 W; κ for Copy / Triad 1.02–1.10 × κ of read; the best useful rate is Copy-NT constants, **< 700 GB/s**; nothing reaches 1,000 | E7c | high |
+| `cores` | close 28 / 36 / 42 / 48 / 56 (kernel, random) | 365–400 / 430–470 / 465–505 / 495–525 / 512–535; uncore 2.0–2.25 at 28 falling to 1.47–1.55 at 56; clipping ≥ 95% from 28 cores | ustreams Oct 28 cores 387 at 2.10 GHz; Nov search 42/48 503/524 | medium |
+| `cores` | spread − close at 28 / 32 / 42 / 48 | +0 to +8% / 0 to +6% / ±3% / ±2% | SNC4 q3a spread +14% at 16, +6% at 32 | low |
+| `cores` | any core count < 56 against 56 | none higher by more than 5% | E7c, Nov search | high |
+| `conc` | 56 cores: 4 or 8 streams, L2 prefetch 32 lines, both, ymm loads | each within −5% to +3% of the 56-core read (concurrency is not the limit when the uncore is clipped) | E3 (prefetch did not help Triad), E7 (ymm −2.4%) | medium |
+| `conc` | 28 cores: 4 / 8 streams | +0 to +10% over 28 cores, 1 stream | the L2 streamer tracks more pages per core | low |
+| `conc` | 28 cores: L2 prefetch 8 / 16 / 32 / 64 lines | +0–5% / +0–12% / +0–12% / +0–12%; L1 prefetch 32 lines −10% to +3% | more lines in flight per core; E3: L1 prefetch hurt | low |
+| `conc` | best 28- or 42-core configuration against the 56-core read | 0.80–0.98; P(> 1.05) ≈ 15%. If it does exceed, the gain comes with a higher uncore clock at the same 350 W (power moved from cores to the uncore) | at 28 cores the package already clips (E7c, ustreams); 28 idle cores in C1 save perhaps 30–60 W | low |
+| `heat` | 42 reading cores + 14 idle (kernel, random) | 465–505; uncore 1.75–1.95 | `cores` 42 | medium |
+| `heat` | + 14 cores spinning on `pause` / `tpause` (C0.2) | −1% to −6% / 0 to −4% of 42 + idle; uncore −0.02 to −0.10 GHz | spinning C0 costs more than C1 HLT | low |
+| `heat` | + 14 cores of AVX-512 FMA | −5% to −20%, uncore −0.10 to −0.35 GHz, package still 345–365 W | the PCU takes the heater's power from the shared budget | medium (direction), low (size) |
+| `heat` | 28 reading + 28 FMA against 28 + idle | −10% to −30% | same | low |
+| `heat` | 56 reading on socket 0 + 56 FMA cores on socket 1 | socket-0 bandwidth within ±2% of the 56-core read; socket 1 at its own PL1 | PL1 is per package | high |
+| `pages` | 1 / 4 / 8 / 16 GiB (THP always) | all within ±3% of each other; 8 GiB = anchor random | memory-bound from 1 GiB | high |
+| `pages` | 256 MiB (2.3 × the 112.5 MB L3) | kernel 480–600 (pass of 0.45 ms, barrier overhead); ctrl 0.70–1.00 × kernel | some LLC reuse possible | low |
+| `pages` | THP off (4 KiB pages) / THP explicitly on | −3% to −12% / ±2% of THP always | prefetchers stop at 4 KiB pages; more TLB misses | medium |
+| `burst` | read 56 cores, constants: first 0.3–1.2 s of each burst after 6 s idle | package 380–420 W (PL2 420 clamps); uncore 1.75–2.20 GHz; ctrl 600–720 GB/s; κ 330–380 (the same line); then decays to the anchor point (≈ 570) with a time constant 0.5–1.5 s | Nov first 1 s windows: 607 GB/s at 1.70 GHz and 377 W; PL1 window 1 s, PL2 window 11.7 ms | medium |
+| `burst` | any 10 ms interval at 56 cores with PCU power clipping < 5% | P ≈ 25%; if it occurs: uncore ≥ 2.3 GHz and ctrl ≥ 750 GB/s | an unclipped 56-core read may need more than 420 W | low |
+| `burst` | read 56 cores, random | first-second peak 560–670 ctrl, same κ line | anchor random | medium |
+| `burst` | Copy NT, constants | first-second peak 680–790 ctrl | E7 best iterations 724–789 | medium |
+| `burst` | read 28 cores, constants | unclipped or < 50% clipped at the start, uncore 2.4–2.5 GHz, ctrl 380–420, κ 150–175 (off the 56-core line: concurrency-bound) | ustreams 28 cores | medium |
+| `burst` | kernel per-pass rate against controller rate in the same 10 ms intervals | within 5% | E6/E7c kernel–controller agreement | medium |
+| `burst` | consequence | the line extrapolated to 2.5 GHz gives 860–940 ctrl GB/s (estimated); the burst calibrates κ only up to the highest uncore clock it reaches | | — |
+| `tiers` | socket 0: 52 HBM + 4 DDR / 48 + 8 / 42 + 14 cores, sum of both tiers (ctrl) | within −3% to +3% of the 56-core HBM read (no split gains more than 5%) | Nov search: 572 / 574 / 569 against 571 | high |
+| `tiers` | DDR inside the split against DDR alone with the same cores (8 / 14) | 0.55–0.80 (the DDR cores slow down at the lower uncore clock) | Nov: 14 DDR cores 133 in the split, ≈ 213 alone | medium |
+| `tiers` | both sockets, read / Copy NT, random (kernel, sum) | 1,030–1,090 / 1,150–1,260; each socket within 3% of its one-socket value | Nov 1,159 (legacy read); `dual` | medium |
+
+Decision rule for "a lever moves the ceiling": the configuration's useful GB/s exceeds the same-block reference
+(56-core read, random; or the same kernel at 56 cores) by more than 5%, with non-overlapping launch ranges, and the
+change is consistent with its controller GB/s. A gain in controller bytes without useful bytes is reported but is not
+a ceiling gain.
+
 ## 2. Results
 
 Block by block, each evaluated against the frozen predictions of its section. Values are medians of the accepted
