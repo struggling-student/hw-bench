@@ -3072,13 +3072,14 @@ def _ref_text(row: Mapping[str, Any], unit: str = "GB/s") -> str:
             f"({row['quadrant_campaign']}, {row['quadrant_date']}); ratio {row['ratio']:.3f}; {row['verdict']}")
 
 
-def _untested_quadrant(snc4: _Outcome, what: str = "a Quadrant block") -> _Outcome:
+def _untested_quadrant(snc4: _Outcome, what: str = "a Quadrant block",
+                       why: str = "the reference holds only the prior it was built from") -> _Outcome:
     """A both-modes statement whose Quadrant half needs data the campaign did not take."""
 
     half = snc4.verdict
     verdict = FAILED if half == FAILED else INCONCLUSIVE
     reason = (f"SNC4 half {half}: {snc4.reason}; " if snc4.reason else f"SNC4 half {half}; ") + \
-             f"the Quadrant half needs {what} (the reference holds only the prior it was built from)"
+             f"the Quadrant half needs {what} ({why})"
     return _Outcome(snc4.measured, verdict, snc4.in_range, reason, half, snc4.miss)
 
 
@@ -3299,8 +3300,10 @@ def _g_p5(c, t, b):
     holds = all(abs(r.both_over_sum - 1) < THRESHOLD for r in rows.itertuples())
     in_range = all(_within(r.both_gbs, b["snc4"]) for r in rows.itertuples() if r.kind == "read")
     shown = "; ".join(f"{r.kind}: both {r.both_gbs:.0f} GB/s = {r.both_over_sum:.3f} × the sum" for r in rows.itertuples())
+    misses = [f"{r.kind} {m}" for r in rows.itertuples() if r.kind == "read" and (m := _miss(r.both_gbs, b["snc4"], "GB/s", 0))]
     return _untested_quadrant(_Outcome(shown, HELD if holds else FAILED, in_range,
-                                       "within 5% of the sum" if holds else "beyond 5% of the sum"))
+                                       "within 5% of the sum" if holds else "beyond 5% of the sum",
+                                       miss="; ".join(misses) or None))
 
 
 def _g_p6a(c, t, b):
@@ -3314,29 +3317,45 @@ def _g_p6a(c, t, b):
 
 
 def _g_p6b(c, t, b):
-    texts, holds, ranges = [], [], []
+    texts, holds, ranges, misses = [], [], [], []
     for tier in ("hbm", "ddr"):
         local, tile, remote = (_latency(c, "snc4", f"{p}_{tier}") for p in ("local", "tile", "remote"))
         holds.append(local.latency_ns < tile.latency_ns < remote.latency_ns)
         ranges += [_within(tile.latency_ns - local.latency_ns, b["tile"]),
                    _within(remote.latency_ns - local.latency_ns, b["remote"])]
+        misses += [f"SNC4 {tier.upper()} {name} {m}" for name, d, bounds in
+                   (("cross-tile", tile.latency_ns - local.latency_ns, b["tile"]),
+                    ("cross-socket", remote.latency_ns - local.latency_ns, b["remote"]))
+                   if (m := _miss(d, bounds, "ns", 1))]
         texts.append(f"SNC4 {tier.upper()} local {local.latency_ns:.0f} ns, tile {tile.latency_ns - local.latency_ns:+.0f}, "
                      f"remote {remote.latency_ns - local.latency_ns:+.0f}")
         q_local = _comparison_row(t, local["name"]).quadrant_value
         q_remote = _comparison_row(t, remote["name"]).quadrant_value
         holds.append(q_local < q_remote)
         ranges.append(_within(q_remote - q_local, b["remote"]))
+        if (m := _miss(q_remote - q_local, b["remote"], "ns", 1)):
+            misses.append(f"Quadrant reference {tier.upper()} cross-socket {m}")
         texts.append(f"Quadrant reference {tier.upper()} local {q_local:.0f} ns, remote {q_remote - q_local:+.0f}")
     return _Outcome("; ".join(texts), HELD if all(holds) else FAILED, all(ranges),
-                    "order holds (Quadrant half from the reference latencies)" if all(holds) else "order broken")
+                    "order holds (Quadrant half from the reference latencies)" if all(holds) else "order broken",
+                    miss="; ".join(misses) or None)
 
 
 def _g_p6c(c, t, b):
     idle, loaded = _latency(c, "snc4", "local_hbm"), _latency(c, "snc4", "local_hbm", 13)
     ratio = loaded.latency_ns / idle.latency_ns
     ok = _within(ratio, b["ratio"])
-    return _untested_quadrant(_Outcome(f"SNC4 {idle.latency_ns:.0f} → {loaded.latency_ns:.0f} ns ({ratio:.2f} ×)",
-                                       HELD if ok else FAILED, ok, "inside 1.3–2.0 ×" if ok else "outside 1.3–2.0 ×"))
+    text = f"SNC4 {idle.latency_ns:.0f} → {loaded.latency_ns:.0f} ns ({ratio:.2f} ×)"
+    q_idle, q_loaded = (_comparison_row(t, r["name"]) for r in (idle, loaded))
+    if _num(q_idle.get("quadrant_value")) and _num(q_loaded.get("quadrant_value")):
+        q_ratio = q_loaded["quadrant_value"] / q_idle["quadrant_value"]
+        text += (f"; Quadrant reference {q_idle['quadrant_value']:.1f} → {q_loaded['quadrant_value']:.1f} ns "
+                 f"({q_ratio:.2f} ×; {q_loaded.get('quadrant_campaign')}, "
+                 f"{_num(q_loaded.get('quadrant_launches')) or 1:.0f} launch(es), not the 56-core prior)")
+    return _untested_quadrant(_Outcome(text, HELD if ok else FAILED, ok,
+                                       "inside 1.3–2.0 ×" if ok else f"outside 1.3–2.0 × ({_miss(ratio, b['ratio'], '×', 2)})"),
+                              "a Quadrant block on the same protocol",
+                              "the 13-neighbour reference is one SSH launch, and a prediction needs three")
 
 
 def _g_p7(c, t, b):
@@ -3346,11 +3365,20 @@ def _g_p7(c, t, b):
     if not len(const) or (const.launches < MINIMUM_LAUNCHES).any():
         raise _Missing("SNC4 constants against random incomplete")
     lower = 1 - const.random_over_pattern
-    verdict = HELD if (lower >= THRESHOLD).all() else FAILED if (lower <= 0).any() else INCONCLUSIVE
+    # Within SNC4 a difference within 5% is "no difference": a cell where random is not lower by 5% fails the
+    # statement, whatever its sign.
+    verdict = HELD if (lower >= THRESHOLD).all() else FAILED
     shown = ", ".join(f"{r.name} {1 - r.random_over_pattern:+.1%}" for r in const.itertuples())
+    beyond = [r.name for r, x in zip(const.itertuples(), lower) if x >= THRESHOLD]
+    within = [r.name for r, x in zip(const.itertuples(), lower) if 0 < x < THRESHOLD]
+    reason = "random lower by ≥ 5% in every cell" if verdict == HELD else "; ".join(
+        x for x in (f"random lower by ≥ 5% only in {', '.join(beyond)}" if beyond else "",
+                    f"no difference (within 5%, random lower by less) in {', '.join(within)}" if within else "",
+                    "random not lower in " + ", ".join(r.name for r, x in zip(const.itertuples(), lower) if x <= 0)
+                    if (lower <= 0).any() else "") if x)
+    misses = [f"{r.name} {m}" for r, x in zip(const.itertuples(), lower) if (m := _miss(x * 100, [v * 100 for v in b["lower"]], "%", 1))]
     return _untested_quadrant(_Outcome(f"random below constants: {shown}", verdict,
-                                       bool(lower.between(*b["lower"]).all()),
-                                       {HELD: "random lower by ≥ 5%", FAILED: "random not lower"}.get(verdict, "lower by less than 5%")))
+                                       bool(lower.between(*b["lower"]).all()), reason, miss="; ".join(misses) or None))
 
 
 def _gname(c, name: str) -> pd.Series:

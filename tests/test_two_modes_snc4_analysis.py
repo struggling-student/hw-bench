@@ -705,3 +705,14 @@ def test_hybrid_members_mixed_against_alone():
     fig = tm.hybrid_members_figure(tm.hybrid_members_table(cases, runs), PALETTE)
     assert len(fig.data) == 4 and fig.data[1].text[0] == "2.42 × slower"
     assert tm.hybrid_members_table(pd.DataFrame()).empty
+
+
+def test_p7_no_difference_in_a_cell_fails_the_statement():
+    bounds = {p.id: p.bounds for p in tm.PREDICTIONS}["P7"]
+    q7 = pd.DataFrame([dict(mode="snc4", name=n, pattern="const", random_over_pattern=r, launches=3)
+                       for n, r in (("q7_read_hbm_k14_d4_const", 1 / 1.056), ("q7_read_hbm_k14_d1_const", 1 / 1.004))])
+    out = tm.CAMPAIGN_CHECKS["P7"](pd.DataFrame(), dict(q7=q7), bounds)
+    assert (out.verdict, out.snc4_half) == ("failed", "failed")
+    assert "only in q7_read_hbm_k14_d4_const" in out.reason and "no difference (within 5%" in out.reason
+    q7.random_over_pattern = 1 / 1.08
+    assert tm.CAMPAIGN_CHECKS["P7"](pd.DataFrame(), dict(q7=q7), bounds).snc4_half == "held"
