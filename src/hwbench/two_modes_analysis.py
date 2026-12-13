@@ -961,14 +961,25 @@ _PATTERN_FREE = ("kind", "mem_role", "domains_active", "cores_per_domain", "tota
 
 
 def q7_table(cases: pd.DataFrame) -> pd.DataFrame:
-    """Q7: constants and zeros against the same cell with random data (``random_over_pattern``, derived)."""
+    """Q7: constants and zeros against the same cell with random data (``random_over_pattern``, derived).
+
+    The random base is the block's own anchor when it is the same cell (56 cores, 4 domains: the q7q8 anchor
+    ran in the same allocation as the constants), else the q1/q3 random case of that cell.
+    """
 
     if cases.empty:
         return pd.DataFrame()
     rows = []
     for _, row in cases[cases.question.eq("Q7")].iterrows():
         attrs = {k: row[k] for k in _PATTERN_FREE if _present(row[k])}
-        random, why = pick(cases, row["mode"], ("Q1", "Q3"), pattern="random", **attrs)
+        anchor = cases[cases.name.eq(f"anchor_{row.get('block')}_read_hbm_k14_d4_random") & cases["mode"].eq(row["mode"])]
+        same_cell = len(anchor) == 1 and all(
+            k not in anchor or (_present(anchor.iloc[0][k]) and anchor.iloc[0][k] == v)
+            for k, v in attrs.items() if k not in ("layout", "cores_per_domain"))
+        if same_cell and anchor.iloc[0]["launches"] >= MINIMUM_LAUNCHES:
+            random, why = anchor.iloc[0], None
+        else:
+            random, why = pick(cases, row["mode"], ("Q1", "Q3"), pattern="random", **attrs)
         ratio = random["gbs"] / row["gbs"] if random is not None else math.nan
         rows.append(dict(mode=row["mode"], name=row["name"], pattern=row["pattern"], kind=row["kind"],
                          total_cores=row["total_cores"], gbs=row["gbs"], low=row["low"], high=row["high"],
@@ -3523,8 +3534,15 @@ def _g_p3d(c, t, b):
 
 def _g_p3e(c, t, b):
     measured, verdict, _ = _snc4_only(_p3e)(c, t, b)
+    points = _q3_points(c, "snc4").dropna(subset=["ctrl_per_ghz"])
+    ends = [points[points.total_cores.eq(f(points.total_cores))] for f in (pd.Series.max, pd.Series.min)]
+    clip = [_num(e.pcu_clip.astype(float).median()) if "pcu_clip" in e else None for e in ends]
+    cores = [int(e.total_cores.iloc[0]) for e in ends]
+    state = [f"{'' if (x or 0) >= 0.5 else 'un'}clipped {n}-core point" + ("" if x is None else f" (clip {x:.0%})")
+             for n, x in zip(cores, clip)]
+    caveat = f"; but it compares the {state[0]} with the {state[1]}, so the fall mixes the core count with the power limit"
     return _untested_quadrant(_Outcome(measured, _yes_no(verdict), None,
-                                       "falls by more than 5%" if verdict == YES else "does not fall"))
+                                       ("falls by more than 5%" if verdict == YES else "does not fall") + caveat))
 
 
 def _g_p3f(c, t, b):

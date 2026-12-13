@@ -284,7 +284,7 @@ if ready(q6, 'Q6 (block q6)'):
 """),
         md("""## 9. Data pattern (Q7)
 
-Constants and zeros in three control cells against the same cell with random data. `random_over_pattern` below 1 means random data delivers less (derived)."""),
+Constants and zeros in three control cells against the same cell with random data. `random_over_pattern` below 1 means random data delivers less (derived). The 56-core cell's random base is the q7q8 block's own anchor (`random_name`), run in the same allocation; the other two cells have no same-block random case and use q1/q3's."""),
         code("""q7 = tables['snc4_q7']
 if ready(q7, 'Q7 (block q7q8)'):
     table(q7)

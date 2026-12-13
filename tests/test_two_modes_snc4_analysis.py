@@ -899,3 +899,17 @@ def test_p6b_rates_only_its_snc4_half():
     assert out.verdict == "inconclusive" and out.snc4_half == "held" and not out.in_range
     assert "Quadrant has no cross-tile role" in out.reason
     assert out.miss == "SNC4 HBM cross-socket 121.0 ns is 1.0 ns above 60.0–120.0 ns"
+
+
+def test_q7_uses_the_block_anchor_as_its_random_base():
+    kw = {**SOCKET, "question": "Q7", "block": "q7q8"}
+    cases = frame(row("q7_read_hbm_k14_d4_const", gbs=732.6, **{**kw, "pattern": "const"}),
+                  row("anchor_q7q8_read_hbm_k14_d4_random", gbs=696.6, **{**kw, "question": "anchor"}),
+                  row("q1_read_hbm_k14_d4_random", gbs=691.4, **{**SOCKET, "question": "Q1", "block": "q1"}),
+                  row("q7_read_hbm_k14_d1_const", gbs=223.2, **{**DOMAIN, "question": "Q7", "block": "q7q8",
+                                                                 "pattern": "const"}),
+                  row("q1_read_hbm_k14_d1_random", gbs=222.3, **{**DOMAIN, "question": "Q1", "block": "q1"}))
+    table = tm.q7_table(cases).set_index("name")
+    assert table.loc["q7_read_hbm_k14_d4_const", "random_name"] == "anchor_q7q8_read_hbm_k14_d4_random"
+    assert table.loc["q7_read_hbm_k14_d4_const", "random_over_pattern"] == pytest.approx(696.6 / 732.6)
+    assert table.loc["q7_read_hbm_k14_d1_const", "random_name"] == "q1_read_hbm_k14_d1_random"
