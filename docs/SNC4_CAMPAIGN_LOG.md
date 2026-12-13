@@ -214,6 +214,28 @@ since ctrl/useful is 0.994–0.996 for every Triad launch, so the controllers ca
 - 19:03 submitted `q1`: job **6101232**, campaign `snc4-twomodes_q1-20261213T180300Z`, `--time 01:39:00`, from
   `hw-bench-stage` (`6c5eced`).
 
+### Analysis review 1 (19:20): notebook 08 merged (`c7a0416`…`b5c1765`)
+
+Rejected in the first draft and fixed:
+- **Self-contradictory verdicts.** P2b, P3b and P3c read "held" with values outside their frozen ranges. Verdicts now
+  have four levels: held, partly held (statement holds, frozen range missed, with the size of the miss), failed and
+  inconclusive.
+- **Missing node confound.** Every Quadrant reference is from hbm14 and every SNC4 record from hbm13. The 9.7%
+  cross-campaign bound is hbm14's own spread and cannot bound chip-to-chip variation, so "SNC4 1.22× higher" was not
+  defensible as stated. Clipped cases now split the useful-GB/s ratio into three factors: uncore clock (can't separate
+  mode from node), controller GB/s per uncore GHz (attributed to the mode, because the same SKU, microcode, BIOS and
+  power limit leave the bytes per uncore cycle to the mesh path) and useful/controller bytes (kernel accounting). The
+  product matches every measured ratio within 0.11%.
+- Same-node supporting evidence, cited and derived: TinyLlama.c 8B decode on hbm13 itself, 1.175× with SNC4 domain
+  ranks.
+- **Triad/read.** The Quadrant reference pair (Triad 554 < read 571) mixes two campaigns. Quadrant campaigns that ran
+  both kernels give Triad/read 0.996–1.033, and SNC4 gives 1.04. Both use the same `stream_triad` byte model (24 B,
+  no write-allocate, ctrl/useful about 0.99 in both modes).
+
+Spot check from raw: the q3a anchor r1 has uncore s0 1.682 GHz and ctrl/useful 0.993, consistent with the factor
+table. Accepted rating choices: P3d is rated on SNC4 alone (its statement names no mode); P3f compares reads only
+(its Triad references are a different kernel).
+
 ## Jobs
 
 | Job | Block | Campaign | Submitted | Result |
