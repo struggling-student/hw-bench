@@ -108,7 +108,8 @@ else:
 reference = tm.load_reference(ROOT)
 quadrant_states = tm.load_node_states(ROOT)
 tables = tm.build_snc4_tables(runs, reference, check_runs, counters=tm.counter_references(ROOT),
-                              quadrant_pairs=tm.quadrant_triad_read(ROOT))
+                              quadrant_pairs=tm.quadrant_triad_read(ROOT),
+                              quadrant_sockets=tm.quadrant_socket_counters(ROOT))
 tables['audit_blocks'] = tm.audit_by_block(audit_all)
 tables['node_state'] = tm.node_state_table(DATA, [c for ids in (MANIFEST['campaigns'].get('snc4') or [],
                                                                   checks['campaigns'].get('snc4') or []) for c in ids])
@@ -404,16 +405,17 @@ if ready(q11, 'Q11 (block gplace)'):
 """),
         md("""## 13. SNC4 against the Quadrant reference
 
-Every SNC4 case with its Quadrant reference value, the ratio (derived), the match quality, the confounds and the verdict. Every Quadrant reference ran on cresco8-hbm14 (`quadrant_node_states.csv`, column `node`) and every SNC4 campaign on cresco8-hbm13, so every case carries the **different-node confound**, which no Quadrant campaign spread bounds (the 9.7% of the 56-core read is campaign-to-campaign spread on hbm14, not chip-to-chip variation). No GB/s difference therefore reads plain "SNC4 higher". Verdicts: "no difference (within 5%)"; "can't separate mode from node" when a bounded confound (`confound_bound`, estimated; `inf` for a different CPU layout or kernel) explains the difference or when controller and uncore counters are missing on a side; otherwise the ratio is split into factors (section 13b) and, when both sides clip (≥ 90%) and the bytes factor is within 0.98–1.02, reads "SNC4 higher: X of the gain attributed to the mode, Y not separable"; elsewhere "SNC4 higher, not split (reason): per core r ×; can't separate mode from node"; "no reference". Aliases (`same_as`) repeat a measured case under a second name and are shown, not counted twice."""),
+Every SNC4 case with its Quadrant reference value, the ratio (derived), the match quality, the confounds and the verdict. Every Quadrant reference ran on cresco8-hbm14 (`quadrant_node_states.csv`, column `node`) and every SNC4 campaign on cresco8-hbm13, so every case carries the **different-node confound**, which no Quadrant campaign spread bounds (the 9.7% of the 56-core read is campaign-to-campaign spread on hbm14, not chip-to-chip variation). No GB/s difference therefore reads plain "SNC4 higher". Verdicts: "no difference (within 5%)"; "can't separate mode from node" when a bounded confound (`confound_bound`, estimated; `inf` for a different CPU layout or kernel) explains the difference; otherwise "SNC4 higher (× r); can't separate mode from node", with the per-core ratio when not both sides clip; "no reference". Where controller and uncore counters exist on both sides, section 13b describes the ratio as clock × bytes per cycle × accounting, socket-matched; no factor is attributed to the mode. Aliases (`same_as`) repeat a measured case under a second name and are shown, not counted twice."""),
         code("""comparison = tables['comparison']
 if ready(comparison, 'the comparison'):
     table(comparison[['name', 'question', 'metric', 'snc4_value', 'snc4_low', 'snc4_high', 'launches', 'quadrant_value',
                       'quadrant_min', 'quadrant_max', 'ratio', 'per_core_ratio', 'regime', 'match_quality',
-                      'quadrant_campaign', 'quadrant_date', 'launch_method', 'confound_bound', 'node_confound', 'shares_note',
+                      'quadrant_campaign', 'quadrant_date', 'launch_method', 'confound_bound', 'node_confound',
                       'verdict', 'mechanism', 'confounds', 'same_as']])
     counted = comparison[comparison.same_as.isna()]
-    say('**Verdicts:** ' + ', '.join(f'{v} {n}' for v, n in counted.verdict.str.split(':').str[0].value_counts().items())
-        + ' (a split difference counts under its direction; its shares are in the table and in 13b).')
+    kinds = counted.verdict.str.replace(r' \\(×.*', '', regex=True)
+    say('**Verdicts:** ' + ', '.join(f'{v} {n}' for v, n in kinds.value_counts().items())
+        + f' (a difference beyond 5% counts under its direction; each such verdict ends {tm.VERDICT_CONFOUNDED!r}).')
     if counted.verdict.ne(tm.VERDICT_NO_REFERENCE).any():
         figure(tm.comparison_figure(comparison, PALETTE), 'snc4_vs_quadrant')
     explained = counted[counted.mechanism.fillna('').ne('')]
@@ -426,15 +428,15 @@ if ready(comparison, 'the comparison'):
         export(explained[['name', 'snc4_value', 'quadrant_value', 'ratio', 'per_core_ratio', 'regime', 'verdict',
                           'mechanism']], 'mechanisms')
 """),
-        md("""### 13b. The node confound: which part of a difference belongs to the mode
+        md("""### 13b. The node confound: the factors of a difference, socket-matched
 
 Useful GB/s = uncore GHz × (controller GB/s per uncore GHz) × (useful ÷ controller bytes), so a ratio SNC4 ÷ Quadrant is the product of three factors (all derived from measured values):
 
-* **uncore clock factor**: the clock the package reaches at its power limit. A different chip of the same SKU, microcode and BIOS shifts it, so it is reported as "can't separate mode from node";
-* **controller GB/s per uncore GHz factor**: the bytes moved per uncore cycle, which a different part of the same SKU, microcode, BIOS and power limit does not shift: **attributed to the mode (derived), reason: same SKU/microcode/BIOS/power limit**;
-* **useful ÷ controller bytes factor**: the kernel's byte accounting, neither mode nor node.
+* **uncore clock factor**: the clock the package reaches at its power limit;
+* **controller GB/s per uncore GHz factor**: the bytes moved per uncore cycle;
+* **useful ÷ controller bytes factor**: the kernel's byte accounting.
 
-The product of the medians of the factors must reproduce the measured ratio: `residual` is the check. **Shares** split ln(ratio) and are given only when both packages clip (PCU clipping ≥ 90% on both sides) and the bytes factor is within 0.98–1.02: only at the power limit does the split read as "clock against bytes per clock", and a bytes factor outside the band means a different byte model (the E7c Triad rows against the non-temporal kernel, or the one-domain page interleave below). Elsewhere the factors are shown, the shares stay empty (`shares_note` gives the reason) and the per-core comparison applies (`per_core_ratio`, a "useful GB/s per core" row below): "can't separate mode from node". A case without counters on both sides stays "can't separate mode from node". The Triad on 4 × 14 cores has no counters in its primary reference (`flat-thesis-20261011T183750Z`, one launch); its factors use the same harness's `flat-ustreams-20261019T205225Z` 56-core Triad (SSH, 19 October 2026; median of the steady windows with the socket-0 package within 2% of PL1, measured). P3f's uncore comparison has its own row for every clipped read (`P3f: SNC4 − Quadrant uncore clock (GHz)`): the SNC4 − Quadrant uncore clock is exactly the factor that cannot be separated from the node."""),
+The split is a **description**: no factor is attributed to the mode. Each row is socket-matched: SNC4 socket 0 against Quadrant socket 0 (the q2q5 anchor, the 56-core read and the rest), SNC4 socket 1 against Quadrant socket 1 (`q5_read_hbm_k14_s1`), and the two halves of the two-socket read (`q5_read_hbm_k14_d8`) against the two halves of the Quadrant two-socket read (`s01_split_h56`, per-socket controller CAS from the raw records of `flat-bandwidth-search-20261101T112108Z`). The product of the medians of the factors must reproduce the measured ratio: `residual` is the check. A case without counters on both sides has its per-core ratio instead. The Triad on 4 × 14 cores has no counters in its primary reference (`flat-thesis-20261011T183750Z`, one launch); its factors use the same harness's `flat-ustreams-20261019T205225Z` 56-core Triad (SSH, 19 October 2026; median of the steady windows with the socket-0 package within 2% of PL1, measured). P3f's uncore comparison has its own row for every clipped read (`P3f: SNC4 − Quadrant uncore clock (GHz)`)."""),
         code("""decomposition, node_rows = tables['decomposition'], tables['node_confound']
 if ready(decomposition, 'the factor split (counters on both sides)'):
     table(decomposition.drop(columns=['confounds']))
