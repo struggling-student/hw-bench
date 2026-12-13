@@ -31,10 +31,10 @@ campaign ids are the directory names under `data/raw/nocap/`.
 - 17:42 Anchor QA: drift vs 9 Dec E6 +3.5% (constants) / +1.1% (random): pass. Probes: perf 10 ms and turbostat 10 ms
   both work. tuned `hpc-compute` is active: likely source of the 1 µs PM QoS hold and EPB 0 (goes to the admin note).
 - 17:43 Submitted `ustreams`: job **6101227**, campaign `flat-nocap_ustreams-20261213T174304Z`.
-- 17:55 Lever blocks committed (`ac52a24`) and phase-2 predictions frozen and pushed (`86c9b97`) before any lever
+- 17:47 Lever blocks committed (`ac52a24`) and phase-2 predictions frozen and pushed (`86c9b97`) before any lever
   block ran. Changes against the first plan: `tiers` narrowed to k = 4/8/14 DDR cores because the November search
   already measured the full one-socket split (best 574 against 571 GB/s HBM-only); `cores` dropped 32 and 52 close.
-- 18:05 Kernel extensions reviewed and merged (`533cc38`, `a3f92c6`): `--seconds`, `--start-at`, `--burst`,
+- 17:48 Kernel extensions reviewed and merged (`533cc38`, `a3f92c6`): `--seconds`, `--start-at`, `--burst`,
   `--out`, write-only mix (`--reads 0`), read `--width/--pf/--hint/--streams`, `--thp`, spin heaters. Checked
   against the files: only `stream_gap.c` and a new test file changed; the 97 older triad/copy/mix functions are
   instruction-identical to the base build (disassembly); the default read keeps its loop but is now reached through a
@@ -42,3 +42,15 @@ campaign ids are the directory names under `data/raw/nocap/`.
   zero warnings with the campaign build line; two processes with a common `--start-at` began within 0.1 ms; spin
   `fma` ran 0.500 s; write-only 0 wrong; burst cycles spaced exactly ON + OFF. `pytest -q`: 520 passed, 10 skipped
   (execution tests skip on macOS).
+- 17:50 Correction: the two entries above first carried local times (17:55, 18:05) and the phase-2 heading said
+  "~18:10 UTC"; the commit times are authoritative (phase 1 frozen 17:39:14, phase 2 17:47:55 UTC). Corrected before
+  any lever block ran.
+- 17:52 `ustreams` (job 6101227): COMPLETED in 8 min 33 s, fetched and scrubbed (44 files). Controller side inside
+  the predicted ranges (56-core HBM read 575.8, Triad 548.4, Copy-NT 603.4 GB/s, 100% clipped; 14 cores 225.5 at
+  2.50 GHz, unclipped). The useful-byte reduction of `run_campaign.py` records against the October baseline is given
+  to a QA engineer (`analysis/ceiling/replicates.py`).
+- 17:52 `e7c`, `uloaded`, `sustained`, `dual` run as a chain: one job at a time, each fetched, scrubbed and checked
+  for COMPLETED before the next submission. `e7c`: job 6101229, `flat-nocap_e7c-20261213T175157Z`.
+- 17:54 Source check of the sysfs flag: upstream Linux 5.14 `get_domain_enable()` (drivers/powercap/
+  intel_rapl_common.c) returns "disabled" for any domain in `DOMAIN_STATE_BIOS_LOCKED` without reading the enable
+  bit. The RHEL build was not inspected, but this explains `enabled: 0` with PL1 enabled in the MSR.

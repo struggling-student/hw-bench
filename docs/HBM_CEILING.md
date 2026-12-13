@@ -53,7 +53,7 @@ data (STREAMGAP E5).
 Not predicted here: the new lever blocks (traffic shape, concurrency, pages, power sharing, burst, tiers). Their
 predictions are frozen in their own section before they run.
 
-## 1b. Predictions, phase 2: the lever blocks (frozen 2026-12-13 ~18:10 UTC, before any of these blocks ran)
+## 1b. Predictions, phase 2: the lever blocks (frozen 2026-12-13 17:47 UTC in `86c9b97`, before any of these blocks ran)
 
 Framework used for every number below (derived from E6, E7c, the November search and the 13 Dec anchor). At 56
 reading cores the package is held at PL1 (350–363 W) with the PCU clipping 100% of the time; controller bandwidth
