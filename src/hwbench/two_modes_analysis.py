@@ -3411,8 +3411,12 @@ def _untested_quadrant(snc4: _Outcome, what: str = "a Quadrant block",
 
     half = snc4.verdict
     verdict = FAILED if half == FAILED else INCONCLUSIVE
-    reason = (f"SNC4 half {half}: {snc4.reason}; " if snc4.reason else f"SNC4 half {half}; ") + \
-             f"the Quadrant half needs {what} ({why})"
+    said = snc4.reason or ""
+    if half == HELD and _missed(snc4.in_range):
+        # The half's own four-level verdict, named once and with the miss next to it.
+        half = PARTLY
+        said = "; ".join(x for x in (said, f"frozen range missed: {snc4.miss or 'outside the frozen range'}") if x)
+    reason = (f"SNC4 half {half}: {said}; " if said else f"SNC4 half {half}; ") + f"the Quadrant half needs {what} ({why})"
     return _Outcome(snc4.measured, verdict, snc4.in_range, reason, half, snc4.miss)
 
 
@@ -4139,8 +4143,10 @@ def evaluate_campaign_predictions(tables: Mapping[str, pd.DataFrame]) -> pd.Data
             out = CAMPAIGN_CHECKS[p.id](cases, tables, p.bounds)
             verdict, reason = _four_level(out.verdict, out.in_range, out.reason, out.miss, p.range)
             half = out.snc4_half
-            if half == HELD and _missed(out.in_range):
-                half, reason = PARTLY, f"{reason}; SNC4 half's frozen range missed: {out.miss or 'outside ' + p.range}"
+            if half == HELD and _missed(out.in_range):  # a half not rated by _untested_quadrant
+                half = PARTLY
+                reason = (reason.replace(f"SNC4 half {HELD}", f"SNC4 half {PARTLY}", 1) +
+                          f"; frozen range missed: {out.miss or 'outside ' + p.range}")
             row.update(measured=out.measured, verdict=verdict, reason=reason, snc4_half=half,
                        in_range="—" if out.in_range is None else "inside" if out.in_range else "outside")
         except _Missing as exc:

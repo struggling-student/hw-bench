@@ -900,10 +900,13 @@ def test_p6b_rates_only_its_snc4_half():
                         kind="chase") for r, v in lat.items()))
     bounds = {p.id: p.bounds for p in tm.PREDICTIONS}["P6b"]
     out = tm.CAMPAIGN_CHECKS["P6b"](cases, {}, bounds)
-    # the half's statement holds; the four-level rule makes it "partly held" from the miss
-    assert out.verdict == "inconclusive" and out.snc4_half == "held" and not out.in_range
+    # the half's statement holds and its range is missed: "partly held", named once, the miss beside it
+    assert out.verdict == "inconclusive" and out.snc4_half == "partly held" and not out.in_range
     assert "Quadrant has no cross-tile role" in out.reason
     assert out.miss == "SNC4 HBM cross-socket 121.0 ns is 1.0 ns above 60.0–120.0 ns"
+    assert out.reason.startswith("SNC4 half partly held: local < cross-tile < cross-socket on both tiers; frozen "
+                                 "range missed: SNC4 HBM cross-socket 121.0 ns is 1.0 ns above")
+    assert "SNC4 half held" not in out.reason
 
 
 def test_q7_uses_the_block_anchor_as_its_random_base():
