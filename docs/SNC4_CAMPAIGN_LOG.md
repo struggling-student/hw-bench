@@ -253,7 +253,7 @@ QA: 21 of 21 accepted, no flags; timing ratio 1.05; anchors 702.6 / 695.7 / 693.
 block); package ≤ 63 °C. Added to `configs/two_modes.json`. First reading (measured, 3 launches): cross-tile read
 (14 cores of s0d0 on another tile's HBM) 143 GB/s, 0.64 × local; cross-socket 40.4 GB/s, 0.18 ×; page interleave over
 the socket's 4 HBM nodes, one domain 191 (THP on) / 218 (THP off), 56 cores 381 (THP on) / 433 (THP off), that is
-0.54–0.62 × the local anchor. With 4 KiB pages the interleave is 13% faster at 56 cores; ctrl/useful is 1.003 in
+0.54–0.62 × the local anchor (block medians, final: 219 and 432, 0.55–0.62 ×). With 4 KiB pages the interleave is 13% faster at 56 cores; ctrl/useful is 1.003 in
 both, so it is not hidden traffic.
 
 Timing observation: q1 and q4 have five launches in all that took about 4 s more than estimated (19.8–20.4 s
@@ -458,7 +458,7 @@ Analysis review 3 (`a057c9f`…`31627f5`, merged `f133aa7`) also moved P4f from 
 rating rested on the withdrawn attribution. Totals at that point: 16 held, 8 partly held, 10 failed, 6 inconclusive;
 superseded by Phase 8.
 
-## Phase 8: independent review (23:05) and resolution
+## Phase 8: independent review (first pass, report at about 22:30) and resolution
 
 A fresh reviewer, given only the repository, checked numbers against the raw records, the verdict logic against the
 freeze history, the physics and the commit metadata. It traced over 25 numbers to raw and confirmed:

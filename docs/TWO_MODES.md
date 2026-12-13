@@ -1,8 +1,8 @@
 # Two memory modes: Quadrant and SNC4 under one protocol
 
 Status: **SNC4 data in, evaluated in section 5** (2026-12-13); predictions in sections 3, 3.1 and 3.2 unchanged
-since they were frozen. This document gives the questions, the predictions written before any
-two-mode launch ran, and (section 4) the blocks to run in order with their stop conditions. Section 5 evaluates the
+since they were frozen. This document gives the questions, the predictions written before the data they
+rate (section 3 before any two-mode launch; 3.1 after the smoke data and 3.2 after the q1 data, see 5.6), and (section 4) the blocks to run in order with their stop conditions. Section 5 evaluates the
 predictions once the data exist. A "no" is a valid answer.
 
 ## 1. Setup
