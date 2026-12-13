@@ -492,6 +492,33 @@ freeze history, the physics and the commit metadata. It traced over 25 numbers t
 
 Final totals: 40 predictions, 15 held, 6 partly held, 11 failed, 8 inconclusive.
 
+### Second pass (deck and resolution check), report at about 23:40
+
+The reviewer confirmed:
+- the deck and `numbers.tex` regenerate byte-identically and predictions.csv regenerates from raw;
+- all 40 verdicts are in the right columns on slides 1 and 18;
+- points 1–7, 9, 10 and 12–18 of the first pass are fixed or accepted, and the P4e decline is accepted on condition
+  that the size of the miss is given.
+
+12 new points, all accepted:
+
+| # | Point | Resolution |
+| --- | --- | --- |
+| 1 | P2a code and reason still credit the mode; P2a/P1a rating asymmetric | Fixed (`79c187b`): P2a rated on the SNC4 range only, P1a's SNC4 half from the range check; no mode phrasing left in code, data, docs or deck (grep). |
+| 2 | Slide 19 title causal; proposal 2's title and "why it matters" state the mode or a mechanism | Fixed: slide 19 "is 1.175× the earlier Quadrant run; engine and date differ, so not separable"; proposal 2 retitled, the mechanism labelled (e) candidate. |
+| 3 | Three cross-tile bandwidth classes not supported under the 5% rule | Fixed: two bandwidth classes (row; column and diagonal, 3.5–4.4% apart); idle DDR latency separates three, HBM latency only the diagonal. FINDINGS, proposals, slides 1, 11 and 13. |
+| 4 | Recipe extrapolates (spill with neighbour busy, two-domain pairing) | Fixed: spill "when the neighbour domain is idle (measured)"; pairing labelled (d), "no two-domain job was run". |
+| 5 | Triad 1.31× and other one-launch ratios shown as rated | Fixed: Triad row dropped from the slide 16 chart and marked not rated; one-launch notes on slides 6, 13; proposal 3 uses the read only. |
+| 6 | PL1 readback "in both modes" not true of e7c | Fixed: SNC4 360.5–364.8 W; Quadrant 361.7–362.7 W (Slurm) and 349.7–352.2 W (SSH e7c). |
+| 7 | P4e miss size missing | Fixed (`41bd253`): every partly held states its miss (P4e 0.350 and 0.563 above; G2 per pair). |
+| 8 | Remaining number mismatches | Fixed: anchor 694–705, interleave 381–432 and 0.55–0.62×, Q7 "below constants / below zeros", Q11 1.04–1.05×, Q8 ≥ 99.88%, 1.0075, matched 41 lines locally, the 51.8 case described correctly; §5.5 "no constants cell". |
+| 9 | Little's law at k ≤ 2 holds by construction | Fixed (`7d21627`): stated as such, the constant-concurrency assumption given, q6 shown not to fit; no "jump" wording. |
+| 10 | G16 band "set before the data" | Fixed: "set after q1 and before the ghybrid data". |
+| 11 | Runs-needed counts | Fixed (`95bff4a`): 124 distinct, 25 cross-tile, 45 gap-block cases not in the reference CSV, 46 one-launch; `needed_counts.csv`. |
+| 12 | Timeline and labels | Fixed: review time, TWO_MODES status paragraph, consistent SNC4-half text (`80a052a`), TinyLlama values tagged measured (external). |
+
+Totals unchanged: 15 held, 6 partly held, 11 failed, 8 inconclusive.
+
 ## Jobs
 
 All on cresco8-hbm13, exclusive, times from `sacct` (2026-12-13, local time). Staged from `hw-bench-stage` at `6c5eced`
