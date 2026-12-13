@@ -3358,6 +3358,13 @@ def _miss(value: float, bounds: Sequence[float], unit: str = "", digits: int = 3
     return f"{value:.{digits}f}{unit} is {abs(value - edge):.{digits}f}{unit} {side} {lo:.{digits}f}–{hi:.{digits}f}{unit}"
 
 
+def _misses(values: Mapping[str, float], bounds: Sequence[float], unit: str = "", digits: int = 3) -> str | None:
+    """Every value outside ``bounds`` with the size of its miss, "name value is d above lo–hi" (None if all inside)."""
+
+    out = [f"{name} {m}" for name, v in values.items() if (m := _miss(v, bounds, unit, digits))]
+    return "; ".join(out) or None
+
+
 def _missed(in_range: Any) -> bool:
     return in_range is not None and not (isinstance(in_range, float) and math.isnan(in_range)) and not bool(in_range)
 
@@ -3479,6 +3486,16 @@ def _g_p2a(c, t, b):
               "separable from the node")
     return _Outcome(_ref_text(row) + _factors_text(row), HELD if in_range else FAILED, in_range, reason,
                     miss=_miss(s.gbs, b["snc4"], "GB/s", 0))
+
+
+def _g_p4e(c, t, b):
+    measured, verdict, in_range = _p4e(c, t, b)
+    first = _need(c, "snc4", (), question="Q4", total_cores=56, policy="firsttouch_own")
+    ratios = {f"THP {r.thp}": first.gbs / r.gbs for r in _interleave56(c, "snc4").itertuples()}
+    verdict = _yes_no(verdict)
+    return _Outcome(measured, verdict, in_range,
+                    "first touch at least the interleave" if verdict == HELD else "first touch below the interleave",
+                    miss=_misses(dict(sorted(ratios.items())), b["ratio"]))
 
 
 def _g_p3a(c, t, b):
@@ -3746,8 +3763,7 @@ def _g2(c, t, b):
     return _Outcome(f"max/min {spread:.3f} ({pairs.gbs.min():.0f}–{pairs.gbs.max():.0f} GB/s); ratios to local "
                     f"{pairs.ratio.min():.2f}–{pairs.ratio.max():.2f}", HELD if spread >= b["spread"] else FAILED,
                     in_range, "the pair matters" if spread >= b["spread"] else "the pairs read alike (< 1.10)",
-                    miss=None if in_range else f"ratios to local {pairs.ratio.min():.3f}–{pairs.ratio.max():.3f} "
-                    f"against 0.55–0.75")
+                    miss=_misses({f"{r.reader} → tile {r.target_tile}": r.ratio for r in pairs.itertuples()}, b["ratio"]))
 
 
 def _g3(c, t, b):
@@ -4091,7 +4107,7 @@ CAMPAIGN_CHECKS: dict[str, Callable] = {
     "P4b": _legacy(_p4b, "inside the range", "outside the range"),
     "P4c": _legacy(_p4c, "between cross-tile and local, inside the range", "not between, or outside the range"),
     "P4d": _legacy(_p4d, "no difference at 5%", "THP changes the rate by 5% or more"),
-    "P4e": _legacy(_p4e, "first touch at least the interleave", "first touch below the interleave"),
+    "P4e": _g_p4e,
     "P4f": _g_p4f, "P5": _g_p5, "P6a": _g_p6a, "P6b": _g_p6b, "P6c": _g_p6c, "P7": _g_p7,
     "P8": _legacy(_p8, "≥ 90% in disjoint groups", "below 90% or overlapping groups"),
     "G1": _g1, "G2": _g2, "G3": _g3, "G4": _g4, "G5": _g5, "G6": _g6, "G7": _g7, "G8": _g8, "G9": _g9, "G10": _g10,

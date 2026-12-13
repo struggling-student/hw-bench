@@ -642,6 +642,8 @@ def test_verdicts_answer_the_statement_and_in_range_the_range():
                           _verdict_row("snc4", "q4_read_hbm_interleave_k56_s0_thpon_random", gbs=400.0, thp="on", **il)])
     _, verdict, in_range = tm._p4e(cases, {}, bounds["P4e"])
     assert (verdict, in_range) == ("yes", False)
+    out = tm.CAMPAIGN_CHECKS["P4e"](cases, {}, bounds["P4e"])  # the miss is sized, as every partly held is
+    assert (out.verdict, out.miss) == ("held", "THP on 1.400 is 0.150 above 1.050–1.250")
 
     def p4f(snc4, quadrant):
         cases = pd.DataFrame([

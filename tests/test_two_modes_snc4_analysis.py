@@ -525,6 +525,9 @@ def test_gap_predictions_on_handmade_cases():
     assert (g1.verdict, g1.in_range) == ("held", True)
     g2 = tm.CAMPAIGN_CHECKS["G2"](cases, tables, bounds["G2"])
     assert g2.verdict == "held" and "max/min 1.154" in g2.measured  # 150 against 130 GB/s by construction
+    assert tm._misses({"a": 0.53, "b": 0.6, "c": 0.8}, (0.55, 0.75)) == \
+        "a 0.530 is 0.020 below 0.550–0.750; c 0.800 is 0.050 above 0.550–0.750"
+    assert tm._misses({"b": 0.6}, (0.55, 0.75)) is None
     g3 = tm.CAMPAIGN_CHECKS["G3"](cases, tables, bounds["G3"])
     assert g3.verdict == "held"
     g4 = tm.CAMPAIGN_CHECKS["G4"](cases, tables, bounds["G4"])
