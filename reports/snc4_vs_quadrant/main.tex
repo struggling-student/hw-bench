@@ -152,7 +152,7 @@ Q5 & two sockets & add up: \R{\VsBothOverSum} the sum \\
 \qatable{%
 Q6 & latency & HBM \M{\VlatHbmOwn}, DDR \M{\VlatDdrOwn} ns; DDR \M{\VlatDdrNThirteen} loaded \\
 Q6b & latency by tile & row, column, diagonal: +\D{\VlatHbmRowDelta}, +\D{\VlatHbmColDelta}, +\D{\VlatHbmDiagDelta} ns \\
-Q7 & data pattern & at most about 5\%: constants +\D{\VpatSockLossMin}--\D{\VpatSockLossMax}\% clipped \\
+Q7 & data pattern & about 5\% where clipped (random \D{\VpatSockLossMin}--\D{\VpatSockLossMax}\% below constants), none unclipped \\
 Q8 & controllers & \D{\VboxHbmMin}\% on the domain's own boxes \\
 Q9 & HBM + DDR & saturated DDR slows HBM readers \D{\VhybFourSlow}\x \\
 Q9b & hybrid split & \R{\VhybDomTwelveR} unclipped; none wins clipped \\
@@ -259,7 +259,7 @@ No factor is assigned to the mode: hbm13's own two sockets differ by up to \D{\V
 \column{0.38\textwidth}\small
 \begin{itemize}
 \item 7--14 cores: \M{\VddrKSeven}--\M{\VddrKFourteen} GB/s, \R{\VddrDomOverSockQ} Quadrant's socket DDR \M{\VddrSockQ}; four domains \M{\VddrSock} (\R{\VddrSockRatio}).
-\item Q1c, $k$ = 1--7: \M{\VddrKOne}, \M{\VddrKTwo}, \M{\VddrKThree}, \M{\VddrKFour}, \M{\VddrKFive}, \M{\VddrKSix}, \M{\VddrKSeven}; THP off at 4: \M{\VddrKFourOff} (G17 \verdictof{G17}). Little's law on the idle \M{\VddrLatIdle} ns: \D{\VddrLatLowMin}--\D{\VddrLatLowMax} ns to $k$ = 2, \D{\VddrLatHighMin}--\D{\VddrLatHighMax} from $k$ = 4.
+\item Q1c, $k$ = 1--7: \M{\VddrKOne}, \M{\VddrKTwo}, \M{\VddrKThree}, \M{\VddrKFour}, \M{\VddrKFive}, \M{\VddrKSix}, \M{\VddrKSeven}; THP off at 4: \M{\VddrKFourOff} (G17 \verdictof{G17}). Little's law (idle \M{\VddrLatIdle} ns): \D{\VddrLatLowMin}--\D{\VddrLatLowMax} ns to $k$ = 2, \D{\VddrLatHighMin}--\D{\VddrLatHighMax} from 4.
 \item But 4 readers on CPUs 1--4 beside a chaser on CPU 0 (q6) read \M{\VchaseNbrLocal}, against \M{\VddrKFour} on CPUs 0--3: not the reader count alone; possibly not hardware (G16 \verdictof{G16}).
 \end{itemize}
 \end{columns}
@@ -292,7 +292,7 @@ No factor is assigned to the mode: hbm13's own two sockets differ by up to \D{\V
 \includegraphics[width=0.5\linewidth]{figures/q4_domain.pdf}\hfill\includegraphics[width=0.5\linewidth]{figures/q4_socket.pdf}\\[-2pt]
 \begin{columns}[T]
 \column{0.5\textwidth}\scriptsize
-THP off speeds page interleave by \D{\VthpGainSock}--\D{\VthpGainDom}\% (P4d \verdictof{P4d}); \texttt{-{}-membind} own DDR + HBM lands all on DDR (G5 \verdictof{G5}); other socket \R{\VqFourRemoteQRatio} Quadrant's, can't separate.
+THP off speeds page interleave by \D{\VthpGainSock}--\D{\VthpGainDom}\% (P4d \verdictof{P4d}); \texttt{-{}-membind} own DDR + HBM lands all on DDR (G5 \verdictof{G5}); other socket \R{\VqFourRemoteQRatio} Quadrant's (1-launch reference), can't separate.
 \column{0.48\textwidth}
 {\tiny\setlength{\tabcolsep}{2.5pt}\renewcommand{\arraystretch}{0.95}%
 \begin{tabular}{@{}rlrr@{}}
@@ -342,8 +342,8 @@ Q11 \texttt{-{}-preferred}, GiB & on own N8 + row N9 \tagm{} & GB/s \tagm & $\ti
 \framesubtitle{Q7 · data pattern and Q8 · uncore box mapping}
 \centering\includegraphics[width=\linewidth]{figures/q7q8_pattern_boxes.pdf}
 \begin{itemize}\small
-\item Constants over random, each against its own block's random: +\D{\VpatSockLossMin}\% (const), +\D{\VpatSockLossMax}\% (zero) at 4 $\times$ 14, uncore \M{\VpatSockUncMin}--\M{\VpatSockUncMax} against \M{\VpatSockUncRand} GHz; +\D{\VpatDomLossMin}--\D{\VpatDomLossMax}\% on one domain. P7 \verdictof{P7}: no constant cell clears 5\%.
-\item \D{\VboxHbmMin}\% of a domain's HBM bytes on its own boxes (P8 \verdictof{P8}); one-domain interleave ctrl/useful \D{\VctrlIntMin}--\D{\VctrlIntMax}.
+\item Random reads \D{\VpatSockLossMin}\% below constants and \D{\VpatSockLossMax}\% below zeros at 4 $\times$ 14 (constants +\D{\VpatSockGainMin}\%, zeros +\D{\VpatSockGainMax}\% over random), uncore \M{\VpatSockUncMin}--\M{\VpatSockUncMax} against \M{\VpatSockUncRand} GHz; \D{\VpatEightLossMin}\% at 4 $\times$ 8; \D{\VpatDomLossMin}\% on one domain. On the 5\% threshold either way; P7 \verdictof{P7}: the one-domain cell does not move.
+\item \D{\VboxHbmMin}\% of a domain's HBM bytes on its own boxes (P8 \verdictof{P8}).
 \end{itemize}
 \source{SNC4 \cQseven{} (3 launches each). Quadrant \rNocap{} (56 cores, 9 Dec.). \texttt{ctrl\_useful.csv}.}
 \end{frame}
@@ -427,6 +427,7 @@ numactl -{}-cpunodebind=0-3 -{}-membind=8-11\\
 \begin{frame}{Of \VpredAll{} frozen predictions \VpredAllHeld{} held, \VpredAllPartly{} partly held, \VpredAllFailed{} failed and \VpredAllInconcl{} are inconclusive}
 \framesubtitle{Predictions against outcome: P (frozen before any SNC4 data), G (gap blocks, frozen before they ran)}
 \input{figures/tab_predictions_P_main.tex}
+{\tiny\color{black!55} Cells: the frozen statement; outcome in the backup P/G tables (slide~\ref{sl:predP}).\par}
 \vfill
 {\scriptsize
 \textbf{G1--G17:} \vHeld{} \VpredGHeld{} held, \vPartly{} \VpredGPartly{} partly held, \vFailed{} \VpredGFailed{} failed, \vInconcl{} \VpredGInconcl{} inconclusive. Failed (frozen statement): \input{figures/tab_G_failed.tex}\par}

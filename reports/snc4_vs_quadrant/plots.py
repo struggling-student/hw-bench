@@ -183,6 +183,7 @@ def fig_q1_domain(tier: str, name: str) -> None:
     color = HBM_COLOR if tier == "hbm" else DDR_COLOR
     w, h = (8.4, 5.0) if tier == "hbm" else (8.4, 5.5)
     fig = go.Figure()
+    off_scale = []  # Quadrant DDR references above the DDR panel's 80 GB/s ceiling
     kinds = (("read", "circle", "solid"), ("triad", "square", "dash"), ("copy", "diamond", "dot"))
     for kind, symbol, dash in kinds:
         a = q1[q1.kind.eq(kind) & q1.tier.eq(tier) & q1.domains_active.eq(1)] if len(q1) else q1
@@ -196,6 +197,8 @@ def fig_q1_domain(tier: str, name: str) -> None:
                                  name=f"SNC4 {label}", line=dict(color=color, dash=dash, width=2.2),
                                  marker=dict(symbol=symbol, size=8, color=color), error_y=errors(frame)))
         refs = frame[frame.quadrant_ref.notna()]
+        if tier == "ddr":
+            off_scale += [(int(c), v) for c, v in zip(refs.cores_per_domain, refs.quadrant_ref) if v > 80]
         if len(refs) and kind != "copy":
             fig.add_trace(go.Scatter(x=refs.cores_per_domain, y=refs.quadrant_ref, mode="markers",
                                      name=f"Quadrant {label}",
@@ -221,7 +224,11 @@ def fig_q1_domain(tier: str, name: str) -> None:
     ticks = [1, 2, 4, 6, 8, 10, 12, 14] if tier == "hbm" else [1, 2, 3, 4, 5, 6, 7, 10, 14]
     fig.update_xaxes(title_text="streaming cores on one domain", tickvals=ticks, range=[0, 14.8])
     fig.update_yaxes(title_text="useful GB/s (measured)", rangemode="tozero")
-    fig.update_yaxes(range=[0, 260] if tier == "hbm" else [0, 230])
+    fig.update_yaxes(range=[0, 260] if tier == "hbm" else [0, 80])
+    if off_scale:
+        text = "Quadrant read off scale:<br>" + ", ".join(f"{v:.0f} at {c}" for c, v in sorted(off_scale)) + " cores"
+        fig.add_annotation(x=14.7, y=4, xanchor="right", yanchor="bottom", align="right", showarrow=False, text=text,
+                           font=dict(size=SMALL, color=QUADRANT_COLOR))
     save(fig, name, w, h)
 
 
@@ -966,6 +973,8 @@ def numbers() -> None:
         N.add(f"pat{word}LossMax", pct(1 - f.random_over_pattern.min()), "{:.1f}")
     f = q7[q7.total_cores.eq(56)]
     N.add("patSockUncRand", f.random_uncore_ghz.iloc[0], "{:.2f}")
+    N.add("patSockGainMin", pct(1 / f.random_over_pattern.max() - 1), "{:.1f}")
+    N.add("patSockGainMax", pct(1 / f.random_over_pattern.min() - 1), "{:.1f}")
     N.add("patSockUncMin", f.uncore_ghz.min(), "{:.2f}"); N.add("patSockUncMax", f.uncore_ghz.max(), "{:.2f}")
     q8 = load("snc4_q8")
     N.add("boxHbmMin", pct(q8[q8.tier.eq("hbm")].top_share.min()), "{:.2f}")
@@ -1182,6 +1191,8 @@ def frames_predictions() -> str:
             counts = chunk.verdict.value_counts()
             summary = ", ".join(f"{counts[k]} {k}" for k in ("held", "partly held", "failed", "inconclusive") if k in counts)
             body = ("\\predtable{%\n" + "\n\\midrule\n".join(rows) + "\n}")
+            if prefix == "P" and i == 1:
+                body = "\\label{sl:predP}\n" + body
             out.append(_frame(f"{what}, {chunk.id.iloc[0]}--{chunk.id.iloc[-1]}: {summary}",
                               f"Backup · predictions in full ({i}/{len(chunks)})", body,
                               "predictions.csv (notebook 08); measured: GB/s, ns, W; derived: ratios, pJ/B; ranges: estimated."))
