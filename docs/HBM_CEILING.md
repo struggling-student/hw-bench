@@ -331,3 +331,49 @@ controller within 3% of useful (hit), uncore 1.75–1.95 → 2.09 (miss). Ordina
 → 561.5 / 599.5 (hit / hit), controller within ±10% (hit). Write-only ordinary stores 300–380 useful, 600–720
 controller → 481.8 / 462.5 (**miss**: no write-allocate). All configurations clipped at 345–365 W (hit); κ of Copy /
 Triad 1.06 × read (hit); best useful rate Copy NT constants 652 < 700 (hit); nothing reaches 1,000 (hit).
+
+### 2.7 `cores` and `conc` (jobs 6101251 and 6101247; `flat-nocap_cores-20261213T191130Z`, `flat-nocap_conc-20261213T185840Z`)
+
+27 of 27 and 48 of 48 launches accepted (0 wrong, 0 thermal-limit cycles, max package 58 °C). HBM read, random data,
+6 s launches; every configuration clipped 100% at 347–351 W. `conc` variants are compared with the `cores` read of
+the same core count and placement (close), run 13 minutes later on the same node.
+
+| Cores (read, random) | useful GB/s | ctrl GB/s | uncore GHz | Bzy MHz | ctrl/GHz | pJ / useful B | Δ vs 56 close |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 28 close / spread | 377.9 / 379.7 | 375.9 / 378.0 | 2.00 / 1.98 | 2400 / 2433 | 189 / 191 | 925 / 919 | −29.9% / −29.6% |
+| 32 spread | 417.0 | 413.3 | 1.90 | 2230 | 216 | 837 | −22.7% |
+| 36 close | 448.6 | 446.2 | 1.84 | 2081 | 242 | 780 | −16.8% |
+| 42 close / spread | 486.5 / 494.3 | 483.3 / 490.4 | 1.75 / 1.75 | 1980 / 1955 | 276 / 280 | 717 / 705 | −9.8% / −8.3% |
+| 48 close / spread | 509.7 / 525.0 | 507.5 / 521.9 | 1.65 / 1.65 | 1883 / 1829 | 308 / 316 | 681 / 665 | −5.5% / −2.6% |
+| **56 close (reference)** | **539.2** | 531.5 | 1.52 | 1786 | 348 | 646 | — |
+
+| `conc` variant | 56 cores: Δ useful | 42 cores | 28 cores |
+| --- | ---: | ---: | ---: |
+| 4 streams per thread | +0.7% | +0.3% | −0.3% |
+| 8 streams | +0.5% | | −0.7% |
+| software prefetch 8 / 16 / 32 / 64 lines ahead, to L2 | — / — / −1.3% / — | | −1.3% / −1.0% / −0.9% / −1.1% |
+| prefetch 32 lines, to L1 | | | +0.1% |
+| 4 streams + prefetch 32 to L2 | −3.0% | −3.9% | −3.2% |
+| 256-bit loads | −0.9% | | −4.0% |
+
+**What this shows.** Under the 350 W clip, removing reading cores raises the uncore clock (1.52 → 2.00 GHz from 56
+to 28 cores) but lowers bytes per uncore cycle faster (κ 348 → 189), so bandwidth falls monotonically with core
+count; spread placement helps by 0.5–3%. No concurrency variant changes a core's output by more than 4% in either
+direction, at 28 cores or at 56: extra streams and software prefetch do not add lines in flight. At 28 cores this
+points to a per-core limit on outstanding misses (derived, Little's law: 13.5 GB/s per core = 211 M lines/s; with
+the 200–210 ns loaded HBM latency measured in `uloaded`, about 42–44 lines in flight per core, the size of an L2
+miss queue of 48 entries). At 56 cores the same per-core concurrency would carry 56 × 13.5 = 756 GB/s at a 2.0 GHz
+uncore; the measured 539 is set by the clipped uncore, not by concurrency.
+
+**Lever verdict.** No core count, placement or concurrency variant moves the ceiling: all are within 5% of, or
+below, the 56-core read. pJ per useful byte is lowest at 56 cores (646): at a pinned 350 W, the most bytes is also
+the cheapest bytes.
+
+**Against the predictions.** `cores` close 28 / 36 / 42 / 48 / 56: 365–400 / 430–470 / 465–505 / 495–525 / 512–535
+→ 377.9 / 448.6 / 486.5 / 509.7 / 539.2 (hit ×4; 56 a miss by +0.8%); uncore 2.0–2.25 at 28 (2.00, hit) to 1.47–1.55
+at 56 (1.52, hit); clipping ≥ 95% from 28 cores (hit). Spread − close at 28 / 32 / 42 / 48: +0 to +8% / 0 to +6% /
+±3% / ±2% → +0.5% (hit) / not measurable (no 32-core close run) / +1.6% (hit) / +3.0% (miss). No count below 56
+higher by more than 5% (hit). `conc`: 56-core variants within −5% to +3% (hit, all five); 28 cores with 4 / 8
+streams +0 to +10% → −0.3% / −0.7% (miss, both, by less than 1%); L2 prefetch 8 / 16 / 32 / 64 +0–5% / +0–12% ×3 →
+−1.0% to −1.3% (miss, all four, by about 1%); L1 prefetch −10% to +3% → +0.1% (hit); best 28- or 42-core
+configuration against the 56-core read 0.80–0.98 → 0.917 (42 spread, hit); P(> 1.05) ≈ 15%: did not occur.
