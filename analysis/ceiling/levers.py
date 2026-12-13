@@ -40,8 +40,10 @@ REFERENCE = {
     "conc": lambda name: f"cores_{name.split('_')[1]}_close",
     "heat": lambda name: {"heat_28_fma": "heat_28_idle", "heat_28_idle": "heat_28_idle", "heat_56_s1fma": "cores_56_close"}.get(name, "heat_42_idle"),
     "pages": "pages_8g",
-    "tiers": "cores_56_close",
+    # splits against the 56-core HBM read; the DDR-only controls and the two-socket totals are not one-socket levers
+    "tiers": lambda name: "" if ("_ddr_" in name or "_s01_" in name) else "cores_56_close",
 }
+NO_REFERENCE = {"_ddr_": "control (DDR only)", "_s01_": "two sockets (node total)"}
 ANCHOR = "anchor_read_hbm_random"
 THRESHOLD = 0.05
 
@@ -110,17 +112,23 @@ def table(raw: Path) -> list[dict]:
                         "uncore_ghz_s0", "bzy_mhz_s0", "pkg_w_s0", "pkg_w_s1", "clip_s0", "max_pkg_c",
                         "ctrl_per_uncore_ghz"):
                 row[key] = c.get(key)
-            if c.get("pkg_w_s0") and c.get("useful_gbs"):
-                row["pj_per_useful_byte"] = c["pkg_w_s0"] / c["useful_gbs"] * 1000
-            if c.get("pkg_w_s0") and c.get("ctrl_s0"):
-                row["pj_per_ctrl_byte"] = c["pkg_w_s0"] / c["ctrl_s0"] * 1000
+            node = "_s01_" in name  # two-socket launches: both packages over the node's bytes
+            watts = (c.get("pkg_w_s0") or 0) + ((c.get("pkg_w_s1") or 0) if node else 0)
+            ctrl = (c.get("ctrl_s0") or 0) + ((c.get("ctrl_s1") or 0) if node else 0)
+            if watts and c.get("useful_gbs"):
+                row["pj_per_useful_byte"] = watts / c["useful_gbs"] * 1000
+            if watts and ctrl:
+                row["pj_per_ctrl_byte"] = watts / ctrl * 1000
             row["reference"] = ref_name
             if ref and ref.get("useful_gbs") and c.get("useful_gbs"):
                 row["vs_ref"] = c["useful_gbs"] / ref["useful_gbs"] - 1
                 if ref.get("ctrl_s0") and c.get("ctrl_s0"):
                     row["ctrl_vs_ref"] = c["ctrl_s0"] / ref["ctrl_s0"] - 1
-            row["verdict"] = "reference" if name == ref_name else (verdict(c, ref) if ref else "no reference yet")
-            if anchor_cfg and anchor_cfg.get("useful_gbs") and c.get("useful_gbs"):
+            if not base:
+                row["verdict"] = next((v for k, v in NO_REFERENCE.items() if k in name), "no reference")
+            else:
+                row["verdict"] = "reference" if name == ref_name else (verdict(c, ref) if ref else "no reference yet")
+            if base and anchor_cfg and anchor_cfg.get("useful_gbs") and c.get("useful_gbs"):
                 row["vs_anchor"] = c["useful_gbs"] / anchor_cfg["useful_gbs"] - 1
             rows.append(row)
     return rows

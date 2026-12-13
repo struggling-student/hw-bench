@@ -68,6 +68,9 @@ def test_conc_and_heat_references():
     assert levers.REFERENCE["heat"]("heat_28_fma") == "heat_28_idle"
     assert levers.REFERENCE["heat"]("heat_28_idle") == "heat_28_idle"
     assert levers.REFERENCE["heat"]("heat_42_pause") == "heat_42_idle"
+    assert levers.REFERENCE["tiers"]("tiers_split_d8") == "cores_56_close"
+    assert levers.REFERENCE["tiers"]("tiers_s01_read") == ""
+    assert levers.REFERENCE["tiers"]("tiers_ddr_d14") == ""
 
 
 def test_fit_recovers_a_proportional_line():
