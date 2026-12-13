@@ -667,3 +667,45 @@ def test_drift_table_flags_a_block_beyond_the_threshold():
                  launches=3) for b, g in (("q3a", 570.0), ("q3b", 568.0), ("q1", 572.0), ("q6", 530.0))]
     drift = tm.drift_table(pd.DataFrame(rows))
     assert drift.set_index("block").drift.to_dict() == {"q1": False, "q3a": False, "q3b": False, "q6": True}
+
+
+@pytest.mark.skipif(not (ROOT / "scripts/run_two_modes.py").exists(), reason="campaign driver not present")
+def test_the_snc4_gap_blocks_load_from_the_campaign_generators_synthetic_records(tmp_path):
+    """The gap blocks load and tabulate: new questions are carried, gsmoke is a check block like smoke."""
+
+    from hwbench import two_modes
+
+    synthetic = tmp_path / "synthetic"
+    for fixture, blocks in (("snc4", two_modes.GAP_BLOCKS), ("quadrant", ("gtile",))):
+        for block in blocks:
+            done = subprocess.run([sys.executable, str(ROOT / "scripts/run_two_modes.py"), "--synthetic",
+                                   str(synthetic / fixture), "--fixture", fixture, "--block", block],
+                                  capture_output=True, text=True, timeout=600, cwd=ROOT)
+            assert done.returncode == 0, done.stderr[-3000:]
+    runs, audit = tm.load_campaigns(ROOT, tm.discover_campaigns(synthetic), raw=synthetic)
+    assert len(audit) == sum(len(two_modes.block_launch_order(tm_topology("snc4"), b)) for b in two_modes.GAP_BLOCKS)
+    assert audit.accepted.all(), audit[~audit.accepted].reason.tolist()[:3]
+    assert tm.CHECK_BLOCKS == ("smoke", "gsmoke")
+    cases = tm.case_table(runs)
+    assert not cases.block.eq("gsmoke").any() and set(cases["mode"]) == {"snc4"}
+    assert {"anchor", "Q1b", "Q4b", "Q6b", "Q9b", "Q10", "Q11"} == set(cases.question)
+    by_name = cases.set_index("name")
+    assert by_name.loc["gplace_read_hbm_ft112_random", "sockets"] == "0,1"
+    assert by_name.loc["gplace_read_hbm_ft112_random", "domain_set"] == "s0+s1"
+    assert by_name.loc["gplace_read_both_k14_d1_random", "tier"] == "ddr+hbm"
+    assert by_name.loc["gplace_read_hbm_spill28_k14_d1_random", "tier"] == "ddr+hbm"
+    assert by_name.loc["gplace_read_hbm_two20_k14_d1_random", "tier"] == "hbm"
+    assert by_name.loc["ghybrid_read_h13_k14_d4_random", "hbm_cores"] == 52
+    aliases = runs.attrs["aliases"]["snc4"]  # joined to q4 and q6 when those blocks are loaded too
+    assert aliases["gtile_read_hbm_s0d0_tile1_k14_random"]["same_as"] == "q4_read_hbm_tile_k14_d1_random"
+    assert {n for n in aliases} == {"gtile_read_hbm_s0d0_tile1_k14_random", "gtile_latency_tile1_hbm_n00",
+                                    "gtile_latency_tile1_ddr_n00"}
+    assert by_name.loc["gtile_read_hbm_s1d2_local_k14_random", "rankable"]
+    assert tm.drift_table(cases)["name"].str.startswith("anchor_g").all()
+
+
+def tm_topology(mode):
+    from hwbench.topology import discover
+
+    fixtures = ROOT / "tests" / "fixtures" / "topology" / mode
+    return discover(fixtures / "node", fixtures / "cpu")

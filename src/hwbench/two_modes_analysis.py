@@ -62,7 +62,7 @@ THRESHOLD = 0.05
 COMPLETE_MARKERS = ("COMPLETED", "SYNTHETIC")
 STOP_MARKERS = ("STOPPED", "ABORT_THERMAL", "FAILED")
 #: Blocks whose records are checks, not results: audited, never in a result table.
-CHECK_BLOCKS = ("smoke",)
+CHECK_BLOCKS = ("smoke", "gsmoke")
 #: Box groups of one SNC4 domain (P8): one HBM stack = 8 of a socket's 32 HBM boxes, 2 of its 8 DDR IMCs.
 BOX_GROUP = {"hbm": 8, "ddr": 2}
 
@@ -125,14 +125,23 @@ def label_table(*frames: pd.DataFrame, synthetic: bool = False) -> pd.DataFrame:
 
 # --------------------------------------------------------------------------- case attributes
 def _tier(role: str | None) -> str | None:
+    """``hbm`` or ``ddr``; ``ddr+hbm`` for a role over both (``local_both``, or roles joined by "+")."""
+
     if not role:
         return None
-    return "hbm" if role.endswith("_hbm") else "ddr" if role.endswith("_ddr") else None
+    tiers = set()
+    for part in role.split("+"):
+        if part.endswith("_both"):
+            tiers |= {"hbm", "ddr"}
+        elif part.endswith(("_hbm", "_ddr")):
+            tiers.add(part[-3:])
+    return "+".join(sorted(tiers)) or None
 
 
-def _socket_of(domain: Any) -> int | None:
-    match = re.match(r"^s(\d+)", str(domain or ""))
-    return int(match.group(1)) if match else None
+def _sockets_of(domain: Any) -> list[int]:
+    """The sockets of a member's domain: ``s0d2`` -> [0]; a process over both sockets, ``s0+s1`` -> [0, 1]."""
+
+    return [int(s) for s in re.findall(r"(?:^|\+)s(\d+)", str(domain or ""))]
 
 
 def _domain_key(domain: Any) -> str:
@@ -156,8 +165,8 @@ def case_attributes(case: Mapping[str, Any]) -> dict[str, Any]:
     roles = [m.get("mem_role") for m in (chase or stream)]
     role = joined(roles)
     tier = joined(_tier(r) for r in roles)
-    locality = joined((r or "").split("_")[0] for r in roles if r)
-    sockets = sorted({s for s in (_socket_of(m.get("domain")) for m in members) if s is not None})
+    locality = joined(part.split("_")[0] for r in roles if r for part in r.split("+"))
+    sockets = sorted({s for m in members for s in _sockets_of(m.get("domain"))})
     out = {k: case.get(k) for k in ("question", "block", "pattern", "scope", "domains_active", "cores_per_domain",
                                     "total_cores", "layout", "counterpart", "note")}
     out.update(
