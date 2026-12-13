@@ -93,8 +93,8 @@ Two kinds of statement appear below:
     39.1–39.8. So the step is not a function of the reader count alone. Whether it is the hardware, the CPU set or
     the harness is not established; a run of 4 readers on CPUs 1–4 alone, and on CPUs 0–3 with an idle chaser, would
     decide it.
-  - Little's law (e) puts the effective latency near 115 ns up to k = 2 and near 220 ns from k = 4 on: a jump, not a
-    queueing curve.
+  - Little's law (e), calibrated on the measured 104 ns idle latency, puts the effective latency near 105 ns up to
+    k = 2 and at 185–205 ns from k = 4 on: a jump, not a queueing curve.
   - **Mechanism not identified.** Prefetch throttling and controller page policy are candidates (e).
   - G16 failed: the drop holds, but the per-core increment is 12.4 against "about 10" (8–12, set before the data).
     A post-hoc reading that rated it "partly held" was reverted after the independent review. The k = 3/5/6 ranges
@@ -120,12 +120,12 @@ Two kinds of statement appear below:
   h = 12 reads 237 GB/s, 1.07 × HBM-only (G14 failed: predicted ≤ 1.00 ×). On the whole socket, under the package
   clip, no split beats HBM-only: h = 13 0.997 ×, h = 12 0.96 ×, h = 10 0.76 ×, h = 7 0.75 × (G15 held).
 
-## 7. Data pattern matters only when the package clips (within SNC4)
+## 7. Data pattern: at most about 5%, and only where the package clips (within SNC4)
 
-- Constant or zero data against random: +5–6% at 56 cores (uncore 1.80 against 1.70 GHz), +3% at 4 × 8 cores, none
-  on one unclipped domain (m).
-- Same direction as Quadrant's E6 (+9%), smaller. P7 failed: its statement covered every Q7 cell, and only the
-  clipped one moved.
+- Constant data against random, each against its own block's random case: +4.9% at 56 cores (zero data +5.5%; uncore
+  1.80 against 1.70 GHz), +2.6% at 4 × 8 cores, +0.4% on one unclipped domain (m). Only the zero-data cell clears 5%,
+  barely.
+- Same direction as Quadrant's E6 (+9%), smaller. P7 failed: no constant-data cell clears 5%.
 
 ## 8. Uncore boxes follow the domain (within SNC4)
 
