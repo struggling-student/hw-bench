@@ -67,7 +67,7 @@ fi
 
 CAMPAIGN="${1:?campaign id, e.g. quadrant-twomodes_smoke-20261214T090000Z}"
 : "${HW_BENCH_LOGIN_ALIAS:?}" "${HW_BENCH_RESULTS_ROOT:?}" "${HW_BENCH_REMOTE_ROOT:?}"
-[[ "${CAMPAIGN}" =~ ^(quadrant|snc4)-twomodes_(smoke|q3a|q3b|q1|q2q5|q4|q6|q7q8|q9)-[0-9]{8}T[0-9]{6}Z$ ]] || {
+[[ "${CAMPAIGN}" =~ ^(quadrant|snc4)-twomodes_(smoke|q3a|q3b|q1|q2q5|q4|q6|q7q8|q9|gsmoke|gtile|gplace|ghybrid)-[0-9]{8}T[0-9]{6}Z$ ]] || {
   echo "not a two-mode campaign id: ${CAMPAIGN}" >&2
   exit 2
 }

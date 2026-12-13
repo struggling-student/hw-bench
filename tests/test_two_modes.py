@@ -2,6 +2,7 @@
 import ast
 import importlib.util
 import json
+import math
 import os
 import re
 import shutil
@@ -732,6 +733,101 @@ def test_fetch_scrubs_and_checks():
     assert "data/raw/two_modes/${CAMPAIGN}" in text and "ssh -O check" in text
     assert 'scrub_raw.py" "${dir}"' in text and 'scrub_raw.py" --check "${dir}"' in text
     assert 'sanitize "${DEST}"' in text and "<stage-root>" in text and "<results-root>" in text
+
+
+def _script_blocks():
+    """The block list each shell script accepts or lists."""
+
+    def case_list(path):
+        text = path.read_text()
+        match = re.search(r'case "\$\{BLOCK\}" in\n\s*([a-z0-9| ]+)\) ;;', text)
+        return [b.strip() for b in match.group(1).split("|")]
+
+    fetch = (ROOT / "scripts" / "fetch_two_modes.sh").read_text()
+    dry = (ROOT / "scripts" / "two_modes_dry_run.sh").read_text()
+    return {
+        "two_modes_campaign.sh": case_list(CAMPAIGN),
+        "submit_two_modes.sh": case_list(SUBMIT),
+        "fetch_two_modes.sh": re.search(r"twomodes_\(([a-z0-9|]+)\)-", fetch).group(1).split("|"),
+        "two_modes_dry_run.sh": (re.search(r'^BLOCKS="([^"]+)"', dry, re.M).group(1).split()
+                                 + re.search(r'^GAP_BLOCKS="([^"]+)"', dry, re.M).group(1).split()),
+    }
+
+
+def test_every_script_knows_every_block_in_order():
+    for script, listed in _script_blocks().items():
+        assert listed == list(two_modes.BLOCK_ORDER), script
+    for script in (CAMPAIGN, SUBMIT):  # the usage lines name them too
+        assert "|".join(two_modes.BLOCK_ORDER) in script.read_text().replace(" ", ""), script.name
+
+
+def test_gap_blocks_are_refused_on_the_quadrant_node(tmp_path):
+    env = {k: v for k, v in os.environ.items() if k not in ("SLURM_JOB_ID", "HW_BENCH_EXCLUSIVE")}
+    for block in two_modes.GAP_BLOCKS:
+        done = subprocess.run([BASH, str(CAMPAIGN), str(ROOT), str(tmp_path / "c"), "quadrant", block],
+                              capture_output=True, text=True, env=env)
+        assert done.returncode == 2 and f"block {block} is SNC4 only" in done.stderr and not (tmp_path / "c").exists()
+        refused = submit("--print", "quadrant", block)
+        assert refused.returncode == 2 and f"block {block} is SNC4 only" in refused.stderr and "ssh" not in refused.stdout
+    # The dry run still lists them under Quadrant: every case n/a, nothing launched.
+    done = subprocess.run([BASH, str(CAMPAIGN), "--dry-run", str(ROOT), "-", "quadrant", "gplace"], capture_output=True,
+                          text=True, env=dict(os.environ, TWO_MODES_PYTHON=sys.executable))
+    assert done.returncode == 0 and "gplace (quadrant): 0 launches" in done.stdout
+    assert done.stdout.count(two_modes.SKIP_SNC4_GAP) == len(two_modes.blocks()["gplace"])
+
+
+def test_submit_prints_a_gap_block_for_the_snc4_node():
+    done = submit("--print", "snc4", "gtile", HW_BENCH_SNC4_GATE_CLEARED="1")
+    assert done.returncode == 0, done.stderr
+    job = next(line for line in done.stdout.splitlines() if "sbatch --parsable" in line)
+    limit = two_modes.time_limit(math.ceil(two_modes.block_estimate_seconds(discover(FIXTURES / "snc4" / "node",
+                                                                                     FIXTURES / "snc4" / "cpu"), "gtile")))
+    assert f"--time={limit}" in job and "--job-name=hw-twomodes-snc4-gtile" in job
+    assert "HW_BENCH_TWO_MODES_BLOCK=gtile" in job and re.search(r"/stage/snc4-twomodes_gtile-\d{8}T\d{6}Z", job)
+
+
+#: sha256 of the dry run of the campaign's blocks (smoke ... q9, both nodes, and their summary) as committed before
+#: the gap blocks: the gap blocks append to docs/two_modes_dry_run.txt and never change a launch of those blocks.
+CAMPAIGN_DRY_RUN_SHA256 = "451b716ca9d9c6c8144b3bc8eafc2a75e960f3edb05740aed42136954dd7acb4"
+GAP_DRY_RUN_HEADER = "################ snc4 node, SNC4 gap blocks\n"
+
+
+def test_the_campaign_blocks_dry_run_is_unchanged_by_the_gap_blocks():
+    import hashlib
+
+    text = (ROOT / "docs" / "two_modes_dry_run.txt").read_text()
+    campaign, gap = text.split("\n" + GAP_DRY_RUN_HEADER)
+    assert hashlib.sha256(campaign.encode()).hexdigest() == CAMPAIGN_DRY_RUN_SHA256
+    for mode in MODES:
+        for block in two_modes.GAP_BLOCKS:
+            assert f"== block {block}, mode {mode} " in gap and f"\n{block} ({mode}): " in gap
+    assert "== block smoke" not in gap
+
+
+def _python39():
+    for candidate in ("python3.9", "/usr/bin/python3"):
+        path = shutil.which(candidate)
+        if path:
+            done = subprocess.run([path, "-c", "import sys; print(sys.version_info[:2] == (3, 9))"],
+                                  capture_output=True, text=True)
+            if done.stdout.strip() == "True":
+                return path
+    return None
+
+
+@pytest.mark.skipif(_python39() is None, reason="no Python 3.9 interpreter here")
+def test_the_node_side_runs_under_python_3_9(tmp_path):
+    """The cluster runs Python 3.9: the whole dry run and a synthetic gap block under a real 3.9 interpreter."""
+
+    py = _python39()
+    done = subprocess.run([BASH, str(ROOT / "scripts" / "two_modes_dry_run.sh")], capture_output=True, text=True,
+                          env=dict(os.environ, TWO_MODES_PYTHON=py))
+    assert done.returncode == 0, done.stderr
+    assert done.stdout == (ROOT / "docs" / "two_modes_dry_run.txt").read_text()
+    for block in ("gsmoke", "gplace"):
+        made = subprocess.run([py, str(DRIVER), "--synthetic", str(tmp_path), "--fixture", "snc4", "--block", block],
+                              capture_output=True, text=True, cwd=ROOT)
+        assert made.returncode == 0, made.stderr
 
 
 def test_committed_dry_run_is_current():
