@@ -529,6 +529,7 @@ def load_campaigns(root: str | Path, manifest: Mapping[str, Any] | str | Path | 
                 row["domain_gbs"] = dict(summary.get("domain_gbs") or {})
                 row["socket_gbs"] = dict(summary.get("socket_gbs") or {})
                 row["member_gbs"] = {m["name"]: m.get("gbs", m.get("ns_per_load")) for m in summary["members"]}
+                row["member_cpus"] = {m["name"]: list(m.get("cpus") or []) for m in case["members"] if m.get("name")}
                 node_socket = {n["node"]: n.get("socket") for n in topology.get("numa_nodes", [])}
                 memory_sockets = {node_socket.get(node) for m in case["members"] for node in m.get("nodes", [])}
                 energy_sockets = sorted(set(sockets) | {s for s in memory_sockets if s is not None})
@@ -616,7 +617,7 @@ def case_table(runs: pd.DataFrame, minimum_launches: int = MINIMUM_LAUNCHES,
 
     columns = ["mode", "name", *DESCRIPTORS, "same_as", "campaigns", "launches", "rankable", "synthetic", "gbs", "low", "high",
                "latency_ns", "latency_low", "latency_high", "gbs_per_core", "per_domain_gbs", "domain_gbs",
-               "socket_gbs", "member_gbs", *TELEMETRY, "energy_scope", *PAGE_COLUMNS, "labels"]
+               "socket_gbs", "member_gbs", "member_cpus", *TELEMETRY, "energy_scope", *PAGE_COLUMNS, "labels"]
     if runs.empty:
         return pd.DataFrame(columns=columns)
     data = runs[~runs.block.isin(exclude_blocks)]
@@ -640,6 +641,8 @@ def case_table(runs: pd.DataFrame, minimum_launches: int = MINIMUM_LAUNCHES,
                        latency_high=float(group.latency_high.max()))
         for key in ("domain_gbs", "socket_gbs", "member_gbs"):
             row[key] = _dict_median(list(group[key]))
+        if "member_cpus" in group:
+            row["member_cpus"] = first["member_cpus"]  # one definition per case name (checked above)
         if row["domain_gbs"]:
             row["per_domain_gbs"] = st.mean(row["domain_gbs"].values())
         for key in TELEMETRY:
@@ -3013,6 +3016,7 @@ def build_snc4_tables(runs: pd.DataFrame, reference: pd.DataFrame | None = None,
         limitations=limitations_table(runs, comparison),
         ctrl_useful=ctrl_useful_table(runs),
         q1c=q1c_table(cases),
+        q1c_context=q1c_context_table(cases),
     )
     tables["node_confound"] = node_confound_table(tables["decomposition"], comparison)
     tables["socket_spread"] = socket_spread_table(cases, quadrant_sockets, tables["q1b"])
@@ -3964,6 +3968,72 @@ def q1c_table(cases: pd.DataFrame, idle_ns: float | None = None) -> pd.DataFrame
     return frame
 
 
+#: Q1c context: the members that read DDR with 4 cores on one domain, in any SNC4 block.
+Q1C_CONTEXT_CORES = 4
+Q1C_CONTEXT_COLUMNS = ["name", "block", "member", "cpus", "domain", "memory", "other_active", "gbs", "launches", "status"]
+#: The G16/G17 sentence on the reader-count question (measured).
+Q1C_NEIGHBOUR_NOTE = ("the q6 neighbour set (4 readers on CPUs 1–4 plus a chaser on CPU 0) reads {gbs:.1f}, so the "
+                      "step is not a function of the reader count alone; mechanism and harness role unexplained")
+
+
+def _cpu_text(cpus: Sequence[int]) -> str:
+    """``[0, 1, 2, 3, 7]`` -> ``"0–3, 7"``."""
+
+    out, run = [], []
+    for cpu in sorted(int(c) for c in cpus):
+        if run and cpu == run[-1] + 1:
+            run.append(cpu)
+            continue
+        if run:
+            out.append(f"{run[0]}–{run[-1]}" if len(run) > 1 else str(run[0]))
+        run = [cpu]
+    if run:
+        out.append(f"{run[0]}–{run[-1]}" if len(run) > 1 else str(run[0]))
+    return ", ".join(out)
+
+
+def q1c_context_table(cases: pd.DataFrame) -> pd.DataFrame:
+    """Every SNC4 measurement of 4 cores reading DDR on one domain (useful GB/s of that member, measured).
+
+    One row per member: its CPUs, its domain, the memory it reads (the domain's own DDR, or a tile neighbour's),
+    and the other active cores on that domain in the same case (``other_active``), so the reader count can be
+    held against what else ran beside it. Smoke and check blocks are not in ``cases``.
+    """
+
+    if cases is None or cases.empty or "member_cpus" not in cases:
+        return pd.DataFrame(columns=Q1C_CONTEXT_COLUMNS)
+    rows = []
+    for _, case in cases[cases["mode"].eq("snc4")].iterrows():
+        cpus = case.get("member_cpus") if isinstance(case.get("member_cpus"), Mapping) else {}
+        rates = case.get("member_gbs") if isinstance(case.get("member_gbs"), Mapping) else {}
+        for member, member_cpus in cpus.items():
+            match = re.match(r"^(s\d+d\d+)_read_((?:local|tile)_ddr)$", str(member))
+            if not match or len(member_cpus) != Q1C_CONTEXT_CORES or not _present(rates.get(member)):
+                continue
+            domain, role = match.groups()
+            others = [f"{_cpu_text(v)} ({other.split('_', 1)[1].replace('_', ' ')})"
+                      for other, v in cpus.items() if other != member and str(other).startswith(f"{domain}_") and v]
+            rows.append(dict(name=case["name"], block=case.get("block"), member=member, cpus=_cpu_text(member_cpus),
+                             domain=domain, memory="own DDR" if role == "local_ddr" else "tile neighbour's DDR",
+                             other_active="; ".join(others) or "none", gbs=float(rates[member]),
+                             launches=case.get("launches"),
+                             status="measured" if case.get("rankable") else f"{case.get('launches')} launches (3 needed)"))
+    if not rows:
+        return pd.DataFrame(columns=Q1C_CONTEXT_COLUMNS)
+    return pd.DataFrame(rows, columns=Q1C_CONTEXT_COLUMNS).sort_values(["block", "name", "member"]).reset_index(drop=True)
+
+
+def _neighbour_note(c) -> str:
+    """The q6 neighbour set's DDR rate against the step (empty when q6 is not measured)."""
+
+    hit = _snc4(c, name="q6_latency_local_ddr_n04")
+    if hit.empty:
+        return ""
+    rates = hit.iloc[0].get("member_gbs")
+    gbs = _num(rates.get("s0d0_read_local_ddr")) if isinstance(rates, Mapping) else None
+    return "" if gbs is None else "; " + Q1C_NEIGHBOUR_NOTE.format(gbs=gbs)
+
+
 def _g16(c, t, b):
     def gbs(k):
         return float(_gname(c, Q1C_CASES[k])["gbs"])
@@ -3987,7 +4057,7 @@ def _g16(c, t, b):
     in_range = all(_within(rates[k], b[f"k{k}"]) for k in (3, 5, 6))
     measured = (", ".join(f"k = {k}: {rates[k]:.1f}" for k in (2, 3, 4, 5, 6, 7)) + f" GB/s (saturation "
                 f"{saturation:.1f}); per core k = 2 {per_core[2]:.1f}, k = 4 {per_core[4]:.1f}; added per core "
-                + ", ".join(f"to k = {k} {d:+.1f}" for k, d in steps) + " GB/s")
+                + ", ".join(f"to k = {k} {d:+.1f}" for k, d in steps) + " GB/s" + _neighbour_note(c))
     step_text = "/".join(f"{d:+.1f}" for _, d in steps)
     if not drop:
         reason = "the per-core rate does not drop by 5% between k = 2 and k = 4"
@@ -4007,7 +4077,7 @@ def _g17(c, t, b):
     on = _gname(c, Q1C_CASES[4])
     ratio = float(off["gbs"]) / float(on["gbs"])
     holds = abs(ratio - 1) < b["rate"]
-    return _Outcome(f"k = 4 THP off {_fmt(off)} against q1's {_fmt(on)}; ratio {ratio:.3f}",
+    return _Outcome(f"k = 4 THP off {_fmt(off)} against q1's {_fmt(on)}; ratio {ratio:.3f}" + _neighbour_note(c),
                     HELD if holds else FAILED, holds,
                     "within 5%: the step does not depend on the page size" if holds
                     else "THP off moves the k = 4 rate by 5% or more")

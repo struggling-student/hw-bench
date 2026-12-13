@@ -123,7 +123,7 @@ if not listed:
 SECTION_TABLES = ['cases', 'comparison', 'drift', 'audit_blocks', 'node_state', 'snc4_q1', 'snc4_q2', 'snc4_q3', 'rank_q3',
                   'snc4_q4', 'q4_thp', 'snc4_q5', 'snc4_q6', 'snc4_q7', 'snc4_q8', 'q8_shares', 'q9', 'q1b', 'q4b',
                   'q4b_all', 'q6b', 'q9b', 'q10', 'q11', 'decomposition', 'node_confound', 'triad_read', 'limitations',
-                  'ctrl_useful', 'q1c', 'q4b_classes', 'q9_members', 'socket_spread']
+                  'ctrl_useful', 'q1c', 'q1c_context', 'q4b_classes', 'q9_members', 'socket_spread']
 if listed:
     for name, frame in dict(launches=runs, acceptance=audit_all, predictions=predictions,
                             labels=tm.label_table(*tables.values(), predictions, synthetic=SYNTHETIC),
@@ -195,6 +195,13 @@ q1 measured the one-domain DDR read at k = 1, 2, 4, 7, 10 and 14 cores; four cor
 if ready(q1c[q1c.status.ne('no data yet')], 'Q1c (blocks q1 and ghybrid)'):
     table(q1c)
     say('Cases not measured yet: ' + (', '.join(f"`{n}`" for n in q1c[q1c.status.eq('no data yet')].name) or 'none') + '.')
+"""),
+        md("""### 3c. Four DDR readers on one domain, wherever they ran
+
+Every SNC4 measurement of 4 cores reading DDR on one domain (useful GB/s of that member, measured): its CPUs, the memory it reads, and the other active cores on the same domain in that case (`other_active`). The q1 and q3b readers on CPUs 0–3 (alone on the domain) read about 39.7–39.8 GB/s, at k = 4 in the step. The q9 and ghybrid h10 DDR members on CPUs 10–13 run beside 10 HBM readers on the same domain. The q6 neighbour set (4 readers on CPUs 1–4 plus a dependent-load chaser on CPU 0) reads 56.1 GB/s from its own DDR, and 51.8 from the tile neighbour's: the step is not a function of the reader count alone. Its mechanism, and the harness's role in it, are not explained by these data."""),
+        code("""q1c_context = tables['q1c_context']
+if ready(q1c_context, 'the 4-reader DDR context (blocks q1, q3b, q6, q9, ghybrid)'):
+    table(q1c_context)
 """),
         md("""## 4. Domains streaming at once (Q2)
 

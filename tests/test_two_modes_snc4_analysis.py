@@ -925,3 +925,26 @@ def test_decomposition_factors_within_resolution_are_flagged():
     assert list(frame_.clock_reading) == [tm.WITHIN_RESOLUTION, tm.BEYOND_RESOLUTION]
     assert list(frame_.per_ghz_reading) == [tm.BEYOND_RESOLUTION, tm.WITHIN_RESOLUTION]
     assert {"resolution", "clock_reading", "per_ghz_reading"} <= set(tm.DECOMPOSITION_COLUMNS)
+
+
+def test_q1c_context_lists_every_four_reader_ddr_member():
+    alone = row("q1_read_ddr_k04_d1_random", gbs=39.8, **{**DOMAIN, "question": "Q1", "block": "q1"},
+                member_gbs={"s0d0_read_local_ddr": 39.8}, member_cpus={"s0d0_read_local_ddr": [0, 1, 2, 3]})
+    chase = row("q6_latency_local_ddr_n04", question="Q6", gbs=56.1, latency_ns=214.0, mem_role="local_ddr",
+                neighbours=4, kind="chase", block="q6",
+                member_gbs={"s0d0_latency_local_ddr": 214.0, "s0d0_read_local_ddr": 56.1},
+                member_cpus={"s0d0_latency_local_ddr": [0], "s0d0_read_local_ddr": [1, 2, 3, 4]})
+    hybrid = row("q9_read_hybrid_h10_k14_d1_random", question="Q9", gbs=210.7, block="q9",
+                 member_gbs={"s0d0_read_local_hbm": 171.5, "s0d0_read_local_ddr": 39.1},
+                 member_cpus={"s0d0_read_local_hbm": list(range(10)), "s0d0_read_local_ddr": [10, 11, 12, 13]})
+    eight = row("q1_read_ddr_k08_d1_random", gbs=60.0, block="q1", member_gbs={"s0d0_read_local_ddr": 60.0},
+                member_cpus={"s0d0_read_local_ddr": list(range(8))})
+    table = tm.q1c_context_table(frame(alone, chase, hybrid, eight)).set_index("name")
+    assert list(table.index) == ["q1_read_ddr_k04_d1_random", "q6_latency_local_ddr_n04", "q9_read_hybrid_h10_k14_d1_random"]
+    assert table.loc["q1_read_ddr_k04_d1_random", "cpus"] == "0–3"
+    assert table.loc["q1_read_ddr_k04_d1_random", "other_active"] == "none"
+    assert table.loc["q6_latency_local_ddr_n04", "other_active"] == "0 (latency local ddr)"
+    assert table.loc["q6_latency_local_ddr_n04", "gbs"] == 56.1
+    assert table.loc["q9_read_hybrid_h10_k14_d1_random", "other_active"] == "0–9 (read local hbm)"
+    assert tm._cpu_text([0, 1, 2, 3, 7, 9, 10]) == "0–3, 7, 9–10"
+    assert "reads 56.1, so the step is not a function of the reader count alone" in tm._neighbour_note(frame(chase))
