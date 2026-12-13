@@ -365,12 +365,21 @@ if ready(comparison, 'the comparison'):
     table(comparison[['name', 'question', 'metric', 'snc4_value', 'snc4_low', 'snc4_high', 'launches', 'quadrant_value',
                       'quadrant_min', 'quadrant_max', 'ratio', 'per_core_ratio', 'regime', 'match_quality',
                       'quadrant_campaign', 'quadrant_date', 'launch_method', 'confound_bound', 'node_confound', 'shares_note',
-                      'verdict', 'confounds', 'same_as']])
+                      'verdict', 'mechanism', 'confounds', 'same_as']])
     counted = comparison[comparison.same_as.isna()]
     say('**Verdicts:** ' + ', '.join(f'{v} {n}' for v, n in counted.verdict.str.split(':').str[0].value_counts().items())
         + ' (a split difference counts under its direction; its shares are in the table and in 13b).')
     if counted.verdict.ne(tm.VERDICT_NO_REFERENCE).any():
         figure(tm.comparison_figure(comparison, PALETTE), 'snc4_vs_quadrant')
+    explained = counted[counted.mechanism.fillna('').ne('')]
+    if len(explained):
+        say('**Mechanisms (estimated).** A difference beyond 5% keeps its verdict; where the two modes differ in a '
+            'known structural way, `mechanism` names it with the ratio it predicts. Cross-socket: one remote HBM '
+            'stack against four hashed stacks. Few cores on local memory: the lower SNC4 idle latency (Q6) at a fixed '
+            "number of lines in flight per core (Little's law). One domain's DDR: 2 of the socket's 8 channels.")
+        table(explained[['name', 'snc4_value', 'quadrant_value', 'ratio', 'per_core_ratio', 'regime', 'verdict', 'mechanism']])
+        export(explained[['name', 'snc4_value', 'quadrant_value', 'ratio', 'per_core_ratio', 'regime', 'verdict',
+                          'mechanism']], 'mechanisms')
 """),
         md("""### 13b. The node confound: which part of a difference belongs to the mode
 

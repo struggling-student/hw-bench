@@ -614,3 +614,30 @@ def test_ctrl_useful_table_marks_the_one_domain_interleave():
     assert "mechanism unknown" in one.reading and "Candidate (estimated)" in one.reading
     assert out.loc["q8_read_hbm_k14_dom0_boxes_random"].reading == ""
     assert tm.ctrl_useful_table(pd.DataFrame()).empty
+
+
+def test_mechanisms_are_estimated_and_leave_the_verdict_alone():
+    comparison = pd.DataFrame([
+        dict(name="q6_latency_local_hbm_n00", metric="latency_ns", tier="hbm", mem_role="local_hbm", ratio=127 / 139.5,
+             snc4_value=127.0, quadrant_value=139.5, snc4_pcu_clip=0.0, total_cores=1),
+        dict(name="q3_read_hbm_k04_d1_spread_random", metric="useful_gbs", tier="hbm", mem_role="local_hbm",
+             ratio=74.3 / 65.7, snc4_value=74.3, quadrant_value=65.7, snc4_pcu_clip=0.0, total_cores=4),
+        dict(name="q3_read_hbm_k14_d4_spread_random", metric="useful_gbs", tier="hbm", mem_role="local_hbm",
+             ratio=1.21, snc4_value=691.0, quadrant_value=571.0, snc4_pcu_clip=1.0, total_cores=56),
+        dict(name="q4_read_hbm_remote_k14_d1_random", metric="useful_gbs", tier="hbm", mem_role="remote_hbm",
+             ratio=40.4 / 112.3, snc4_value=40.4, quadrant_value=112.3, snc4_pcu_clip=0.0, total_cores=14),
+        dict(name="q1_read_ddr_k14_d1_random", metric="useful_gbs", tier="ddr", mem_role="local_ddr", kind="read",
+             ratio=67.3 / 211.7, snc4_value=67.3, quadrant_value=211.7, snc4_pcu_clip=0.0, total_cores=14),
+        dict(name="q1_read_ddr_k04_d1_random", metric="useful_gbs", tier="ddr", mem_role="local_ddr", kind="read",
+             ratio=39.8 / 66.9, snc4_value=39.8, quadrant_value=66.9, snc4_pcu_clip=0.0, total_cores=4)])
+    cases = pd.DataFrame([dict(mode="snc4", name=n, tier="ddr", kind="read", domains_active=1, result="gbs", gbs=g)
+                          for n, g in (("q1_read_ddr_k14_d1_random", 67.3), ("q1_read_ddr_k04_d1_random", 39.8))])
+    out = dict(zip(comparison.name, tm.mechanisms(comparison, cases)))
+    assert tm.label_of("mechanism") == "estimated"
+    assert out["q6_latency_local_hbm_n00"] == ""  # a latency row is the evidence, not a case to explain
+    assert "Little's law gives 1.10 × the rate, measured 1.13 ×" in out["q3_read_hbm_k04_d1_spread_random"]
+    assert out["q3_read_hbm_k14_d4_spread_random"] == ""  # clipped: the factor split applies
+    remote = out["q4_read_hbm_remote_k14_d1_random"]
+    assert "one stack" in remote and "4 stacks" in remote and "UPI routing per SNC domain" in remote and "34–40" in remote
+    assert "2 of the socket's 8 DDR channels" in out["q1_read_ddr_k14_d1_random"]
+    assert out["q1_read_ddr_k04_d1_random"] == ""  # below its channels' saturation: the Q1c step, no mechanism

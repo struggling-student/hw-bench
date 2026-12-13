@@ -126,7 +126,7 @@ COLUMN_LABELS.update({
                               "snc4_ctrl_over_useful", "quadrant_ctrl_over_useful", "triad_over_read",
                               "read_ctrl_over_useful", "triad_ctrl_over_useful", "ctrl_over_useful",
                               "ctrl_over_useful_low", "ctrl_over_useful_high")},
-    **{k: "estimated" for k in ("confound_bound", "ref_confound_bound")},
+    **{k: "estimated" for k in ("confound_bound", "ref_confound_bound", "mechanism")},
 })
 
 
@@ -2022,7 +2022,7 @@ COMPARISON_COLUMNS = [
     "verdict", "same_as", "snc4_ctrl_gbs", "quadrant_ctrl_gbs", "quadrant_total_cores", "per_core_ratio", "regime",
     "node_confound", "decomposition_reference", "decomposition_ratio", "clock_factor", "per_ghz_factor",
     "bytes_factor", "factor_product", "residual", "mode_share", "node_share", "bytes_share",
-    "decomposition_quadrant_value", "decomposition_quadrant_uncore", "uncore_diff_ghz", "shares_note"]
+    "decomposition_quadrant_value", "decomposition_quadrant_uncore", "uncore_diff_ghz", "shares_note", "mechanism"]
 DECOMPOSITION_KEYS = {"ratio": "decomposition_ratio", "clock_factor": "clock_factor", "per_ghz_factor": "per_ghz_factor",
                       "bytes_factor": "bytes_factor", "product": "factor_product", "residual": "residual",
                       "mode_share": "mode_share", "node_share": "node_share", "bytes_share": "bytes_share"}
@@ -2106,9 +2106,80 @@ def reference_comparison(cases: pd.DataFrame, reference: pd.DataFrame,
     for column in COMPARISON_COLUMNS:
         if column not in frame:
             frame[column] = None
+    frame["mechanism"] = mechanisms(frame, cases)
     order = {q: i for i, q in enumerate(["anchor", "Q1", "Q2", "Q3", "Q4", "Q5", "Q6", "Q7", "Q8", "Q9"])}
     frame["_o"] = frame.question.map(order).fillna(99)
     return frame.sort_values(["_o", "name"]).drop(columns="_o")[COMPARISON_COLUMNS].reset_index(drop=True)
+
+
+#: The engine study's cross-socket HBM rate (TinyLlama.c on the same SNC4 node, decode-derived, modelled).
+ENGINE_CROSS_SOCKET = ("the engine study's decode-derived cross-socket HBM 34–40 GB/s "
+                       "(TinyLlama.c-snc4 docs/research/snc4-design.md, modelled from tok/s) agrees")
+#: A one-domain DDR rate this far below Quadrant, with the domain's channels saturated, is the channel count.
+DDR_CHANNEL_GAP = 0.25
+#: The idle dependent-load latency of local memory per tier, the latency side of the Little's-law mechanism.
+LATENCY_CASES = {"hbm": "q6_latency_local_hbm_n00", "ddr": "q6_latency_local_ddr_n00"}
+LATENCY_CASE = LATENCY_CASES["hbm"]
+
+
+def mechanisms(comparison: pd.DataFrame, cases: pd.DataFrame | None = None) -> list[str]:
+    """A candidate mechanism (estimated) for a cross-mode difference beyond 5% where one exists, else "".
+
+    The verdict does not change: a case without counters stays "can't separate mode from node". The
+    mechanisms name the structural difference between the two modes that would produce the measured ratio:
+
+    * cross-socket HBM read: SNC4 binds one remote HBM node (one stack), Quadrant the remote socket's one
+      node hashed over its 4 stacks; UPI routing per SNC domain is a candidate;
+    * unclipped local HBM reads on few cores per domain: the lower SNC4 local latency (Q6, idle) raises the
+      rate at a fixed number of lines in flight per core (Little's law); the ratio it predicts is given;
+    * one-domain DDR read: SNC4 reads its domain's 2 DDR channels, Quadrant hashes over the socket's 8;
+    * DDR latency with streaming neighbours: in SNC4 the neighbours stream into the same 2 channels.
+    """
+
+    if comparison is None or comparison.empty:
+        return []
+    latencies = {}
+    for tier, name in LATENCY_CASES.items():
+        row = comparison[comparison.name.eq(name)]
+        if len(row) and _num(row.iloc[0].quadrant_value) and _num(row.iloc[0].snc4_value):
+            latencies[tier] = (name, float(row.iloc[0].snc4_value), float(row.iloc[0].quadrant_value))
+    channels, saturation = {}, {}
+    if cases is not None and len(cases):
+        snc4 = cases[cases["mode"].eq("snc4")]
+        for _, case in snc4.iterrows():
+            channels[case["name"]] = case.get("domains_active")
+        one = snc4[snc4.tier.eq("ddr") & snc4.domains_active.eq(1) & snc4.result.eq("gbs")]
+        saturation = one.groupby("kind").gbs.max().to_dict() if len(one) else {}
+    out = []
+    for r in comparison.itertuples():
+        ratio = _num(r.ratio)
+        text = ""
+        if ratio is None or abs(ratio - 1) < THRESHOLD:
+            out.append(text)
+            continue
+        clip = _num(r.snc4_pcu_clip)
+        unclipped = clip is not None and clip <= UNCLIPPED
+        if r.metric == "useful_gbs" and r.mem_role == "remote_hbm" and ratio < 1:
+            text = (f"estimated: one remote HBM node (one stack) against the remote socket's node hashed over its "
+                    f"4 stacks, SNC4 {r.snc4_value:.1f} against Quadrant {r.quadrant_value:.1f} GB/s "
+                    f"({ratio:.2f} ×); candidate: UPI routing per SNC domain; {ENGINE_CROSS_SOCKET}")
+        elif (r.metric == "useful_gbs" and r.mem_role == f"local_{r.tier}" and unclipped and ratio > 1
+              and r.tier in latencies):
+            name, s_lat, q_lat = latencies[r.tier]
+            text = (f"estimated: lower local {str(r.tier).upper()} latency, idle {s_lat:.0f} ns against Quadrant "
+                    f"{q_lat:.1f} ns ({name}, Quadrant / SNC4 {q_lat / s_lat:.2f}); at a fixed number of lines in "
+                    f"flight per core Little's law gives {q_lat / s_lat:.2f} × the rate, measured {ratio:.2f} ×")
+        elif (r.metric == "useful_gbs" and r.tier == "ddr" and str(r.mem_role).startswith("local")
+              and ratio < 1 - DDR_CHANNEL_GAP and channels.get(r.name) == 1
+              and _num(saturation.get(r.kind)) and r.snc4_value >= 0.9 * saturation[r.kind]):
+            text = (f"estimated: one domain reads its own 2 of the socket's 8 DDR channels (they saturate near 68 GB/s, "
+                    f"Q1), while Quadrant hashes the same {r.total_cores:.0f} cores' lines over all 8; SNC4 "
+                    f"{r.snc4_value:.1f} against Quadrant {r.quadrant_value:.1f} GB/s ({ratio:.2f} ×)")
+        elif r.metric == "latency_ns" and r.tier == "ddr" and ratio > 1 and "n00" not in r.name:
+            text = ("estimated: the streaming neighbours read the same domain's 2 DDR channels in SNC4 and the "
+                    "socket's 8 in Quadrant, so the dependent loads queue behind them (the Q1c DDR step)")
+        out.append(text)
+    return out
 
 
 def _node_verdict(ratio: float, bound: float, launches: Any, parts: Mapping[str, float] | None,
