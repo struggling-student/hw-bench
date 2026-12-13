@@ -377,3 +377,35 @@ higher by more than 5% (hit). `conc`: 56-core variants within −5% to +3% (hit,
 streams +0 to +10% → −0.3% / −0.7% (miss, both, by less than 1%); L2 prefetch 8 / 16 / 32 / 64 +0–5% / +0–12% ×3 →
 −1.0% to −1.3% (miss, all four, by about 1%); L1 prefetch −10% to +3% → +0.1% (hit); best 28- or 42-core
 configuration against the 56-core read 0.80–0.98 → 0.917 (42 spread, hit); P(> 1.05) ≈ 15%: did not occur.
+
+### 2.8 `heat` (job 6101254, `flat-nocap_heat-20261213T192015Z`, 19:20–19:30)
+
+21 of 21 launches accepted (two processes per launch started together, overlap ≥ 0.95, 0 thermal-limit cycles, max
+package 57 °C). Readers: HBM read, random data, 8 s; neighbours on the remaining cores of socket 0 (bound to DDR,
+no memory traffic) idle, spinning on `pause`, spinning on `tpause` (C0.2) or running AVX-512 FMA; or 56 FMA cores on
+socket 1.
+
+| Readers + neighbours | useful GB/s | ctrl GB/s | uncore GHz | Bzy MHz (socket 0) | pkg W s0 / s1 | Δ useful vs idle neighbours |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 42 + 14 idle (reference) | 488.4 | 489.1 | 1.78 | 1966 | 354 / 183 | — |
+| 42 + 14 `tpause` | 483.6 | 483.1 | 1.75 | 1909 | 352 / 184 | −1.0% |
+| 42 + 14 `pause` | 479.0 | 479.9 | 1.73 | 1918 | 354 / 183 | −1.9% |
+| 42 + 14 FMA | 467.9 | 470.7 | 1.75 | 1714 | 353 / 188 | −4.2% |
+| 28 + 28 idle (reference) | 378.1 | 377.7 | 2.03 | 2404 | 354 / 202 | — |
+| 28 + 28 FMA | 350.0 | 350.6 | 1.93 | 1924 | 352 / 198 | −7.4% |
+| 56 on socket 0 + 56 FMA on socket 1 | 532.3 | 543.6 | 1.56 | 1827 | 355 / 280 | −1.3% vs `cores` 56 |
+
+**What this shows.** Every neighbour type costs the readers something and nothing helps, so "pausing" idle cores
+is not a lever: idle (C1 via HLT) is already the cheapest state available to a user, and `tpause`/`pause` spin only
+adds cost. Under the clip, extra core work is paid mostly by the cores themselves (the busy clock falls from 1966 to
+1714 MHz with 14 FMA neighbours) and only a little by the uncore (−0.03 GHz): the PCU does not take the FMA power
+from the uncore one-for-one. Socket 1's load does not reach socket 0 (PL1 is per package). The converse experiment,
+lowering the readers' own core clock to give the uncore more power, needs a core-clock cap and is on the admin list;
+the only in-hand evidence for its size is the burst (section 2.5), where the PCU itself moved the cores from 2.59
+to 2.0 GHz and the read rate rose 7% at nearly the same uncore clock.
+
+**Against the predictions.** 42 + idle 465–505, uncore 1.75–1.95 → 488.4, 1.78 (hit). `pause` / `tpause`
+−1 to −6% / 0 to −4%, uncore −0.02 to −0.10 → −1.9%, −0.04 / −1.0%, −0.02 (hit / hit). 14 FMA −5% to −20%, uncore
+−0.10 to −0.35, package 345–365 W → −4.2%, −0.03 GHz, 353 W (**miss** on size: smaller than predicted; package hit).
+28 + 28 FMA −10% to −30% → −7.4% (**miss**, smaller). 56 + socket-1 FMA: socket 0 within ±2% → −1.3% (hit); socket 1
+"at its own PL1" → 280 W (**miss**: 56 FMA-spinning cores stay at 280 W, below PL1).

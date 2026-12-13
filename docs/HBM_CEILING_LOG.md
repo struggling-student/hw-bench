@@ -105,3 +105,7 @@ campaign ids are the directory names under `data/raw/nocap/`.
 - 19:20 `cores` (job 6101251, `flat-nocap_cores-20261213T191130Z`) COMPLETED 19:11–19:20, 27/27 accepted; fetched,
   scrubbed, committed. `cores` and `conc` evaluated together (HBM_CEILING.md §2.7): no core count, placement or
   concurrency option moves the ceiling; the 56-core read is both the fastest and the cheapest per byte.
+- 19:30 `heat` (job 6101254, `flat-nocap_heat-20261213T192015Z`) COMPLETED 19:20–19:30, 21/21 accepted; fetched,
+  scrubbed, committed. Neighbour work costs 1–7% and nothing helps; the PCU charges FMA neighbours mostly to the
+  cores, little to the uncore. Predictions: direction right, size overestimated (HBM_CEILING.md §2.8).
+- 19:30 `pages` submitted: job 6101256, `flat-nocap_pages-20261213T192958Z`.
