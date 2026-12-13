@@ -312,6 +312,33 @@ if ready(q9, 'Q9 (block q9)'):
     table(q9)
     figure(tm.hybrid_figure(q9, PALETTE, 'Q9 · hybrid HBM + DDR, one domain', LABEL), 'q9_hybrid')
 """),
+        md("""### 11b. Per member: each tier's cores mixed against alone
+
+The sum hides the finding of Q9. Per member, the h HBM cores and the 14 − h DDR cores of the domain are compared with the same number of cores reading the same tier alone on that domain (measured; `alone_name` names the case, from q1 or q3; the alone DDR cores sit on CPUs 0 … k − 1, the hybrid's on h … 13 of the same domain). `slowdown` = alone ÷ mixed (derived). Package W, clipping and uncore clock of the hybrid launch rule out a power cause; the pages are on the members' nodes (audit). Q9b (`ghybrid`: h = 12, 13 and all four domains) joins the table when it lands."""),
+        code("""members = tables['q9_members']
+if ready(members, 'Q9 per member (block q9)'):
+    table(members)
+    export(members, 'q9_members')
+    figure(tm.hybrid_members_figure(members, PALETTE, LABEL), 'q9_members')
+    one = members[members.domains.eq(1)]
+    hbm, ddr = one[one.tier.eq('hbm')].set_index('h'), one[one.tier.eq('ddr')].set_index('h')
+    lines = []
+    for h in hbm.index:
+        d = ddr.loc[h] if h in ddr.index else None
+        lines.append(f"h = {h}: HBM {hbm.loc[h, 'mixed_gbs']:.1f} mixed against {hbm.loc[h, 'alone_gbs']:.1f} alone "
+                     f"({hbm.loc[h, 'mixed_over_alone']:.2f} ×)" + ("" if d is None else
+                     f", the {d.cores_per_domain} DDR cores {d.mixed_gbs:.1f} against {d.alone_gbs:.1f} alone"))
+    saturation = tables['q1c'].gbs.astype(float).max()
+    slowed = [h for h in hbm.index if hbm.loc[h, 'slowdown'] > 1 + tm.THRESHOLD]
+    full = [h for h in ddr.index if ddr.loc[h, 'mixed_gbs'] >= 0.9 * saturation]
+    say('**Q9 per member (measured, ratios derived):** ' + '; '.join(lines) + '. '
+        + f"HBM cores slowed by more than 5% at h = {', '.join(map(str, slowed)) or 'none'}; the DDR cores fill the "
+        + f"domain's 2 channels (≥ 90% of {saturation:.1f} GB/s, Q1c) at h = {', '.join(map(str, full)) or 'none'}. "
+        + f"Hybrid launches: package {one.pkg_w.min():.0f}–{one.pkg_w.max():.0f} W, clipping ≤ {one.pcu_clip.max():.0%}, "
+        + f"uncore {one.uncore_ghz.min():.2f}–{one.uncore_ghz.max():.2f} GHz, so no power or clock cause. "
+        + "Candidate mechanism (estimated): long-latency DDR requests holding the domain's shared queue entries "
+        + '(CHA); this campaign has no counter for it.')
+"""),
         md("""## 12. Gap questions (SNC4 only, §3.1)
 
 ### Q1b. Does the per-domain ceiling hold on the other socket?

@@ -681,3 +681,27 @@ def test_g16_g17_and_the_q1c_table():
     out = g17(held, {}, bounds["G17"])
     assert (out.verdict, out.in_range) == ("held", True) and "ratio 1.018" in out.measured
     assert g17(_q1c_cases(Q1C_Q1, thp_off=45.0), {}, bounds["G17"]).verdict == "failed"
+
+
+def test_hybrid_members_mixed_against_alone():
+    ddr = dict(DOMAIN, mem_role="local_ddr", tier="ddr")
+    hybrid = dict(DOMAIN, mem_role="hybrid", tier="hybrid", hbm_cores=4, ddr_cores=10)
+    cases = frame(row("q9_read_hybrid_h04_k14_d1_random", question="Q9", gbs=97.8, pkg_w=291.0, pcu_clip=0.0,
+                      uncore_ghz=2.45, member_gbs={"s0d0_read_local_hbm": 30.7, "s0d0_read_local_ddr": 67.1},
+                      **hybrid),
+                  row("q3_read_hbm_k04_d1_spread_random", gbs=74.3, **dict(DOMAIN, total_cores=4)),
+                  row("q1_read_ddr_k10_d1_random", question="Q1", gbs=67.7, **dict(ddr, total_cores=10)))
+    runs = pd.DataFrame([dict(mode="snc4", name="q9_read_hybrid_h04_k14_d1_random",
+                              member_gbs={"s0d0_read_local_hbm": v, "s0d0_read_local_ddr": 67.0}) for v in (30.6, 30.8)])
+    out = tm.hybrid_members_table(cases, runs).set_index("tier")
+    hbm = out.loc["hbm"]
+    assert (hbm.h, hbm.cores_per_domain, hbm.alone_name) == (4, 4, "q3_read_hbm_k04_d1_spread_random")
+    assert hbm.mixed_gbs == pytest.approx(30.7) and (hbm.mixed_low, hbm.mixed_high) == (30.6, 30.8)
+    assert hbm.slowdown == pytest.approx(74.3 / 30.7) and hbm.mixed_per_core == pytest.approx(30.7 / 4)
+    assert out.loc["ddr"].cores_per_domain == 10 and out.loc["ddr"].mixed_over_alone == pytest.approx(67.1 / 67.7)
+    assert tm.label_of("slowdown") == "derived" and tm.label_of("mixed_gbs") == "measured"
+    lonely = tm.hybrid_members_table(cases.iloc[:1]).set_index("tier")
+    assert lonely.loc["hbm"].status == "no alone case for 4 hbm cores" and math.isnan(lonely.loc["hbm"].mixed_low)
+    fig = tm.hybrid_members_figure(tm.hybrid_members_table(cases, runs), PALETTE)
+    assert len(fig.data) == 4 and fig.data[1].text[0] == "2.42 × slower"
+    assert tm.hybrid_members_table(pd.DataFrame()).empty

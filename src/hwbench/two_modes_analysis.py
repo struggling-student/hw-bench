@@ -117,7 +117,8 @@ COLUMN_LABELS.update({
         "quadrant_uncore_ghz", "quadrant_pkg_w", "quadrant_pcu_clip", "snc4_value", "snc4_low", "snc4_high",
         "hbm_gbs", "ddr_gbs", "both_gbs", "both_low", "both_high", "s0_gbs", "s1_gbs", "anchor_gbs", "base_gbs",
         "idle_pkg_w", "uncore_ghz_at_rest", "other_hbm_share", "ddr_page_share", "quadrant_ref_both",
-        "quadrant_ref_s1", "both_socket_gbs", "pkg_w_s0", "pkg_w_s1", "snc4_ctrl_gbs", "quadrant_ctrl_gbs",
+        "quadrant_ref_s1", "both_socket_gbs", "pkg_w_s0", "pkg_w_s1", "mixed_gbs", "mixed_low", "mixed_high",
+        "alone_gbs", "snc4_ctrl_gbs", "quadrant_ctrl_gbs",
         "decomposition_quadrant_value", "decomposition_quadrant_uncore", "read_gbs", "triad_gbs", "read_uncore_ghz",
         "triad_uncore_ghz")},
     **{k: "derived" for k in ("per_domain_over_one", "ratio_previous", "within_5pct", "per_core_ratio",
@@ -126,7 +127,8 @@ COLUMN_LABELS.update({
                               "snc4_ctrl_over_useful", "quadrant_ctrl_over_useful", "triad_over_read",
                               "read_ctrl_over_useful", "triad_ctrl_over_useful", "ctrl_over_useful",
                               "ctrl_over_useful_low", "ctrl_over_useful_high", "added_per_core",
-                              "effective_latency_ns")},
+                              "effective_latency_ns", "mixed_per_core", "alone_per_core", "mixed_over_alone",
+                              "slowdown")},
     **{k: "estimated" for k in ("confound_bound", "ref_confound_bound", "mechanism", "lines_per_core")},
 })
 
@@ -2577,6 +2579,69 @@ def hybrid_table(cases: pd.DataFrame, comparison: pd.DataFrame | None = None,
     return with_reference(frame, comparison) if comparison is not None else frame
 
 
+HYBRID_MEMBER_COLUMNS = ["name", "question", "block", "domains", "h", "tier", "cores_per_domain", "launches",
+                         "mixed_gbs", "mixed_low", "mixed_high", "alone_name", "alone_gbs", "mixed_per_core",
+                         "alone_per_core", "mixed_over_alone", "slowdown", "pkg_w", "pcu_clip", "uncore_ghz", "status"]
+
+
+def _alone(cases: pd.DataFrame, tier: str, domains: int, k: int) -> pd.Series | None:
+    """The local read of ``tier`` by ``k`` cores on each of ``domains`` domains of socket 0, alone (prefer Q1,
+    then Q3, three launches, a measured name over an alias)."""
+
+    domain_set = ",".join(f"s0.{i}" for i in range(domains))
+    rows = _snc4(cases, kind="read", mem_role=f"local_{tier}", total_cores=k * domains, domains_active=domains,
+                 domain_set=domain_set, pattern="random", policy="membind")
+    if rows.empty:
+        return None
+    rows = rows[~rows.question.eq(ANCHOR_QUESTION) & rows.thp.isin(["default", None])]
+    order = {q: i for i, q in enumerate(["Q1", "Q3", "Q2", "Q4", "Q8"])}
+    rows = rows.assign(_r=~rows.rankable.astype(bool), _a=rows.same_as.notna(), _o=rows.question.map(order).fillna(9))
+    return rows.sort_values(["_r", "_a", "_o"]).iloc[0] if len(rows) else None
+
+
+def hybrid_members_table(cases: pd.DataFrame, runs: pd.DataFrame | None = None,
+                         questions: Sequence[str] = ("Q9", "Q9b")) -> pd.DataFrame:
+    """Q9 and Q9b per member: the h HBM cores and the 14 - h DDR cores of each domain, mixed against alone.
+
+    ``mixed_gbs`` is the sum of the tier's members in the hybrid launch (median of the launches; ``mixed_low``
+    / ``mixed_high`` the launch envelope, measured); ``alone_gbs`` the same cores reading the same tier with
+    nothing else on the domain (measured, :func:`_alone`). ``mixed_over_alone`` and ``slowdown`` = alone /
+    mixed are derived. A hybrid case not yet measured is absent; a missing alone case says so in ``status``.
+    """
+
+    rows = []
+    hybrids = _snc4(cases, question=tuple(questions)) if cases is not None and len(cases) else pd.DataFrame()
+    for _, row in hybrids.iterrows():
+        domains = int(row["domains_active"] or 1)
+        h = int(row["hbm_cores"] or 0) // domains
+        launches = runs[runs["mode"].eq("snc4") & runs.name.eq(row["name"])] if runs is not None and len(runs) \
+            and "member_gbs" in runs else pd.DataFrame()
+        for tier, k in (("hbm", h), ("ddr", 14 - h)):
+            if k <= 0:
+                continue
+            mixed = sum(v for m, v in (row["member_gbs"] or {}).items() if str(m).endswith(f"_{tier}") and _present(v))
+            per_launch = [sum(v for m, v in (members or {}).items() if str(m).endswith(f"_{tier}") and _present(v))
+                          for members in launches.get("member_gbs", [])]
+            alone = _alone(cases, tier, domains, k)
+            alone_gbs = None if alone is None else float(alone["gbs"])
+            rows.append(dict(name=row["name"], question=row["question"], block=row["block"], domains=domains, h=h,
+                             tier=tier, cores_per_domain=k, launches=row["launches"], mixed_gbs=mixed,
+                             mixed_low=min(per_launch) if per_launch else math.nan,
+                             mixed_high=max(per_launch) if per_launch else math.nan,
+                             alone_name=None if alone is None else alone["name"], alone_gbs=alone_gbs,
+                             mixed_per_core=mixed / (k * domains), alone_per_core=alone_gbs / (k * domains)
+                             if alone_gbs else math.nan,
+                             mixed_over_alone=mixed / alone_gbs if alone_gbs else math.nan,
+                             slowdown=alone_gbs / mixed if alone_gbs and mixed else math.nan,
+                             pkg_w=row["pkg_w"], pcu_clip=row["pcu_clip"], uncore_ghz=row["uncore_ghz"],
+                             status="measured" if alone is not None else f"no alone case for {k} {tier} cores"))
+    frame = pd.DataFrame(rows, columns=HYBRID_MEMBER_COLUMNS)
+    if frame.empty:
+        return frame
+    frame["_t"] = frame.tier.map({"hbm": 0, "ddr": 1})
+    return frame.sort_values(["domains", "h", "_t"]).drop(columns="_t").reset_index(drop=True)
+
+
 #: Q10 placements: (scope, case name or callable, label). Ratios are over the scope's reference row.
 def placement_table(cases: pd.DataFrame) -> pd.DataFrame:
     """Q10: every software placement side by side, one domain (14 cores), one socket (56) and the node (112).
@@ -2692,6 +2757,7 @@ def build_snc4_tables(runs: pd.DataFrame, reference: pd.DataFrame | None = None,
         if len(tables["q7"]) else pd.DataFrame(),
         snc4_q8=q8,
         q9=hybrid_table(cases, comparison, ("Q9",)),
+        q9_members=hybrid_members_table(cases, runs),
         q9b=hybrid_table(cases, None, ("Q9b",)),
         q1b=q1b_table(cases), q4b=q4b_matrix(cases), q4b_all=q4b_all_table(cases), q6b=q6b_table(cases),
         q10=placement_table(cases), q11=capacity_table(cases),
@@ -3891,6 +3957,31 @@ def hybrid_figure(table: pd.DataFrame, palette: Mapping[str, str], title: str, l
                                      marker=_ref_marker(palette, 12)), row=1, col=col)
     fig.update_layout(barmode="stack")
     return _figure_style(fig, title, "HBM cores per domain (the rest read local DDR)", f"Useful GB/s ({label})")
+
+
+def hybrid_members_figure(members: pd.DataFrame, palette: Mapping[str, str], label: str = "measured"):
+    """Q9/Q9b per member: the same cores alone (light) and mixed with the other tier's readers (solid), per h and
+    tier, with the slowdown alone / mixed (derived) above each mixed bar."""
+
+    import plotly.graph_objects as go
+    from plotly.subplots import make_subplots
+
+    scopes = sorted(set(members.domains))
+    fig = make_subplots(rows=1, cols=len(scopes), subplot_titles=[f"{d} domain{'s' if d > 1 else ''}" for d in scopes])
+    for col, domains in enumerate(scopes, start=1):
+        part = members[members.domains.eq(domains)]
+        for tier in ("hbm", "ddr"):
+            sub = part[part.tier.eq(tier)].sort_values("h")
+            x = [f"h = {h} · {tier.upper()} × {k}" for h, k in zip(sub.h, sub.cores_per_domain)]
+            fig.add_trace(go.Bar(x=x, y=sub.alone_gbs, name=f"{tier.upper()} cores alone ({label})", legendgroup=f"{tier}a",
+                                 showlegend=col == 1, marker_color=tint(palette[tier], 0.4)), row=1, col=col)
+            fig.add_trace(go.Bar(x=x, y=sub.mixed_gbs, name=f"{tier.upper()} cores mixed ({label})", legendgroup=f"{tier}m",
+                                 showlegend=col == 1, marker_color=palette[tier],
+                                 text=[f"{v:.2f} × slower" if v == v and v > 1 + THRESHOLD else "" for v in sub.slowdown],
+                                 textposition="outside"), row=1, col=col)
+    fig.update_layout(barmode="group")
+    return _figure_style(fig, "Q9 · each tier's cores alone and mixed in one domain", "h HBM cores · tier × cores",
+                         f"Useful GB/s ({label})")
 
 
 def q1b_figure(q1b: pd.DataFrame, palette: Mapping[str, str], label: str = "measured"):
