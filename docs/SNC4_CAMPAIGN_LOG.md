@@ -153,8 +153,24 @@ and the Slurm limit change; nothing that a launch executes. Blocks 0–8 now est
 and every `--time` is still 3 × estimate + 15 min. Following the gate rule, smoke runs again on the new code before
 `q3a`.
 
+### Smoke 2 (job 6098016, 18:03–18:05, `COMPLETED`): gate passed
+
+6 of 6 accepted, no flags. Launch times: 1.4 min measured against 1.4 min estimated (ratio 1.01); every launch within
+±25% (largest +14%, the launch after the chase). Anchor 703.5 GB/s, ratio 0.998 to smoke 1. One domain 224.0 GB/s,
+idle local HBM chase 127.1 ns, cross-tile 142.7, interleave 192.0, per-box 223.5: all within 1% of smoke 1.
+Decision 18:06: the code at `6c5eced` (the commit the two smoke runs staged; the log commits after it change no
+code) is the smoke-gated code. Blocks `q3a`–`q9` are staged from this worktree with no code change in between;
+new mechanisms (gap blocks) get their own smoke.
+
+## Phase 3: measurement blocks
+
+- 2026-12-13 18:06 submitted `q3a`: job **6098426**, campaign `snc4-twomodes_q3a-20261213T170631Z`, `--time 01:29:00`
+  (estimate 24.5 min).
+
 ## Jobs
 
 | Job | Block | Campaign | Submitted | Result |
 | --- | --- | --- | --- | --- |
 | 6097260 | smoke | `snc4-twomodes_smoke-20261213T165447Z` | 2026-12-13 17:54 | COMPLETED 17:55–17:57; 6/6 accepted; timing gate failed (−26%), model recalibrated |
+| 6098016 | smoke (rerun after the fix) | `snc4-twomodes_smoke-20261213T170256Z` | 18:03 | COMPLETED 18:03–18:05; 6/6 accepted; timing ratio 1.01; **gate passed** |
+| 6098426 | q3a | `snc4-twomodes_q3a-20261213T170631Z` | 18:06 | running |
