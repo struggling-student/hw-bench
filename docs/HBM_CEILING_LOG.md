@@ -54,3 +54,15 @@ campaign ids are the directory names under `data/raw/nocap/`.
 - 17:54 Source check of the sysfs flag: upstream Linux 5.14 `get_domain_enable()` (drivers/powercap/
   intel_rapl_common.c) returns "disabled" for any domain in `DOMAIN_STATE_BIOS_LOCKED` without reading the enable
   bit. The RHEL build was not inspected, but this explains `enabled: 0` with PL1 enabled in the MSR.
+- 18:03 `e7c` QA: 54/54 accepted with E7c's own reduction (`analysis/ceiling/e7c_compare.py`; the 2 s steady window
+  of `launches.py` does not fit 3.6 s launches, so it is not applied to them: a reduction choice, not a rejection).
+  Dec/Oct 0.98–1.025 on HBM, 1.000 on DDR. Best useful rate so far: Copy NT, constants, 673.8 GB/s.
+- 18:03 `uloaded`: job 6101231, `flat-nocap_uloaded-20261213T180245Z`, COMPLETED 18:03–18:12.
+- 18:13 `sustained`: job 6101234, `flat-nocap_sustained-20261213T181302Z`, COMPLETED 18:13–18:21. 120 s reads stable:
+  last 20 s / first 20 s of the steady window = 1.001 (constants, 574 ctrl GB/s) and 1.002 (random, 529); uncore
+  ±0.003 GHz; 350 W; max 61 °C. The two 100-pass calibration launches (1.5 s) only set `--ntimes`; they are not
+  result launches and are not reduced.
+- 18:22 `dual`: job 6101236, `flat-nocap_dual-20261213T182145Z`, COMPLETED 18:22–18:30. Both sockets reading HBM:
+  571.2 + 586.6 = 1,157.8 ctrl GB/s, both packages at about 361 W and 100% clipped.
+- 18:31 Lever chain started: burst, mix, conc, cores, heat, pages, tiers, then the closing anchor; same rules (one job
+  at a time, fetch, scrub, stop on anything but COMPLETED).
