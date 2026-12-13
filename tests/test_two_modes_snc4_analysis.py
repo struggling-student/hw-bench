@@ -451,21 +451,23 @@ def test_cross_mode_predictions_follow_the_confound_rule():
                           ctrl_gbs=domain_gbs * 0.998, uncore_ghz=domain_uncore, **DOMAIN))
         return tm.CAMPAIGN_CHECKS[pid](cases, _tables(cases, ref), bounds[pid])
 
-    out = run("P2a", 705.0)  # beyond the 9.7% spread and outside the frozen 545–615
+    # P2a is rated on the SNC4 frozen range alone; the ratio over Quadrant is never rated.
+    out = run("P2a", 705.0)
     assert (out.verdict, out.in_range) == ("failed", False)
-    assert out.reason == ("SNC4 705 against the frozen 545–615; the 1.23 × over Quadrant cannot be separated from "
-                          "the node formally (different chips), evidence points to the mode (see node-confound section)")
-    out = run("P2a", 705.0, socket_uncore=1.61 * 705 / 571)  # the same, whichever factor carries it
-    assert out.verdict == "failed" and "attributed" not in out.reason
+    assert out.reason == "SNC4 705 outside the frozen 545–615; the 1.23× over Quadrant is not separable from the node"
+    assert out.miss == "705 GB/s is 90 GB/s above 545–615 GB/s"
     assert run("P2a", 590.0).verdict == "held"
-    out = run("P2a", 620.0)  # +8.6%: beyond 5% but inside the 9.7% campaign spread
-    assert (out.verdict, out.reason) == ("inconclusive", tm.VERDICT_CONFOUNDED)
-    # A cross-node "no difference" is not separable either: P1a rates only its SNC4 half.
+    assert run("P2a", 575.0).reason.startswith("SNC4 575 inside the frozen 545–615")  # a 'no difference' too
+    assert run("P2a", 620.0).verdict == "failed"
+    for text in (run("P2a", 705.0).reason, run("P2a", 575.0).reason):
+        assert "points to the mode" not in text and "attributed" not in text
+    # A cross-node "no difference" is not separable either: P1a rates only its SNC4 half, from its frozen range.
     out = run("P1a", 700.0, 222.0)
     assert (out.verdict, out.snc4_half) == ("inconclusive", "held") and out.reason.endswith(tm.CROSS_NODE)
-    # Lower beyond 5%: not separable from the node, the per-core ratio given.
+    assert out.reason.count("held") == 1
+    # Lower beyond 5%: outside the frozen 215–265, so the SNC4 half fails, the per-core ratio given.
     out = run("P1a", 700.0, 180.0)
-    assert out.verdict == "inconclusive" and "per core 0.80" in out.measured
+    assert (out.verdict, out.snc4_half) == ("failed", "failed") and "per core 0.80" in out.measured
     with pytest.raises(tm._Missing, match="Quadrant-only"):
         run("P3a", 700.0)
 

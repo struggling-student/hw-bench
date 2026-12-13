@@ -1821,7 +1821,7 @@ def decompose_ratio(snc4: Mapping[str, Any], quadrant: Mapping[str, Any], socket
     * ``bytes_factor`` = ratio of useful / controller bytes (the inverse of the ctrl/useful ratios): the
       kernel's byte accounting.
 
-    The split is a description: no factor is attributed to the mode. The two sockets of one node differ by up
+    The split is a description only: it assigns no factor to either mode. The two sockets of one node differ by up
     to 11% in bytes per uncore cycle (:func:`socket_spread_table`), so a chip moves the per-GHz factor as well
     as the clock, and with Quadrant on one node and SNC4 on another neither factor separates mode from node.
 
@@ -2086,8 +2086,8 @@ def reference_comparison(cases: pd.DataFrame, reference: pd.DataFrame,
     otherwise "SNC4 higher (× r); can't separate mode from node". A reference with fewer than 3 launches
     (``n_launches``) gives "reference has n launch(es); can't separate mode from node", its ratio kept. Where
     counters exist on both sides the
-    ratio is described by :func:`decompose_ratio` (clock × per GHz × bytes); no factor is attributed to the
-    mode.
+    ratio is described by :func:`decompose_ratio` (clock × per GHz × bytes), a description that
+    assigns no factor to either mode.
     ``counters`` (from :func:`counter_references`) supply Quadrant counters for a case whose reference has
     none; ``decomposition_reference`` names the campaign the factors come from. Unclipped cases are also
     compared per core (``per_core_ratio``). A case without a matching Quadrant run says "no reference".
@@ -3166,7 +3166,7 @@ def decomposition_table(comparison: pd.DataFrame, cases: pd.DataFrame | None = N
     (``quadrant_sockets``, from :func:`quadrant_socket_counters`). ``factor_product`` reproduces
     ``decomposition_ratio`` up to ``residual``. ``resolution`` (±4%, :data:`FACTOR_RESOLUTION`, estimated) is
     the resolution of the clock and per-GHz factors; ``clock_reading`` and ``per_ghz_reading`` flag a factor
-    within 1 ± 0.04 as "within resolution". A description: no factor is attributed to the mode.
+    within 1 ± 0.04 as "within resolution". A description only: it assigns no factor to either mode.
     """
 
     if comparison is None or comparison.empty or "per_ghz_factor" not in comparison:
@@ -3233,8 +3233,8 @@ PER_GHZ_READING = (f"{VERDICT_CONFOUNDED}: the two sockets of one node differ by
 
 def node_confound_table(decomposition: pd.DataFrame, comparison: pd.DataFrame) -> pd.DataFrame:
     """The node-confound section, long form: per socket-matched row of :func:`decomposition_table` the measured
-    ratio, its three factors, their product and residual (all derived from measured values; none attributed to
-    the mode), and for a comparison case without counters on both sides the per-core ratio."""
+    ratio, its three factors, their product and residual (all derived from measured values; a description,
+    no factor assigned to either mode), and for a comparison case without counters on both sides the per-core ratio."""
 
     if comparison is None or comparison.empty:
         return pd.DataFrame(columns=NODE_CONFOUND_COLUMNS)
@@ -3426,10 +3426,11 @@ def _g_p1a(c, t, b):
     row = _comparison_row(t, s["name"])
     lo, hi = b["snc4"]
     # The SNC4 half is the measured one-domain read against its frozen range; the comparison is cross-node.
-    snc4 = _Outcome(_ref_text(row) + _factors_text(row), HELD, _within(s.gbs, b["snc4"]),
-                    f"SNC4 {s.gbs:.0f} GB/s measured (frozen {lo:.0f}–{hi:.0f})", miss=_miss(s.gbs, b["snc4"], "GB/s", 0))
-    return _Outcome(snc4.measured, INCONCLUSIVE, snc4.in_range, f"SNC4 half held: {snc4.reason}; {CROSS_NODE}",
-                    HELD, snc4.miss)
+    inside = _within(s.gbs, b["snc4"])
+    half = HELD if inside else FAILED
+    return _Outcome(_ref_text(row) + _factors_text(row), FAILED if half == FAILED else INCONCLUSIVE, inside,
+                    f"SNC4 half {half}: SNC4 {s.gbs:.0f} GB/s {'inside' if inside else 'outside'} the frozen "
+                    f"{lo:.0f}–{hi:.0f}; {CROSS_NODE}", half, _miss(s.gbs, b["snc4"], "GB/s", 0))
 
 
 def _g_p1b(c, t, b):
@@ -3466,24 +3467,18 @@ def _g_p3b(c, t, b):
 
 
 def _g_p2a(c, t, b):
-    """P2a: the frozen range is a numeric test on the SNC4 value alone (545–615 GB/s). Within 5% of Quadrant the
-    statement holds; beyond every bounded confound with the SNC4 value outside the range it fails; inside a
-    bounded confound, or beyond it with the SNC4 value inside the range, it is inconclusive."""
+    """P2a: rated on the SNC4 frozen range only (545–615 GB/s): held inside, failed outside. The ratio over
+    Quadrant is shown, never rated: across the two nodes neither a difference nor a 'no difference' is separable."""
 
     s = _need(c, "snc4", ("Q1", "Q2", "Q3"), kind="read", **SOCKET_HBM)
     row = _comparison_row(t, s["name"])
     in_range = _within(s.gbs, b["snc4"])
     lo, hi = b["snc4"]
-    if row.get("verdict") == VERDICT_SAME:
-        verdict, reason = HELD, "no difference at 5%"
-    elif (is_higher(row.get("verdict")) or is_lower(row.get("verdict"))) and not in_range:
-        verdict = FAILED
-        reason = (f"SNC4 {s.gbs:.0f} against the frozen {lo:.0f}–{hi:.0f}; the {row['ratio']:.2f} × over Quadrant "
-                  "cannot be separated from the node formally (different chips), evidence points to the mode "
-                  "(see node-confound section)")
-    else:
-        verdict, reason = INCONCLUSIVE, VERDICT_CONFOUNDED
-    return _Outcome(_ref_text(row) + _factors_text(row), verdict, in_range, reason, miss=_miss(s.gbs, b["snc4"], "GB/s", 0))
+    where = "inside" if in_range else "outside"
+    reason = (f"SNC4 {s.gbs:.0f} {where} the frozen {lo:.0f}–{hi:.0f}; the {row['ratio']:.2f}× over Quadrant is not "
+              "separable from the node")
+    return _Outcome(_ref_text(row) + _factors_text(row), HELD if in_range else FAILED, in_range, reason,
+                    miss=_miss(s.gbs, b["snc4"], "GB/s", 0))
 
 
 def _g_p3a(c, t, b):
