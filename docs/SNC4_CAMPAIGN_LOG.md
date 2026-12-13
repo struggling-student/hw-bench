@@ -167,10 +167,31 @@ new mechanisms (gap blocks) get their own smoke.
 - 2026-12-13 18:06 submitted `q3a`: job **6098426**, campaign `snc4-twomodes_q3a-20261213T170631Z`, `--time 01:29:00`
   (estimate 24.5 min).
 
+### q3a (job 6098426, 18:06–18:31, `COMPLETED`)
+
+QA: 90 of 90 accepted, no flags; launch time 23.6 min measured against 23.2 estimated (ratio 1.01); anchors 706.0 /
+696.5 / 697.0 GB/s (0.989–0.991 of the smoke anchors, within 5%); package ≤ 66 °C. Added to
+`configs/two_modes.json`. First reading (medians of 3 launches, measured; useful GB/s): with all 4 domains reading,
+k = 4/6/8/10/12/14 cores per domain gives 296/421/518/574/637/691 GB/s, monotonic, so no reduced k beats k = 14
+(k = 12 is 8% below). Socket 0 sits at 363 W from about 28 streaming cores on; PCU clipping 0% → 51% (2 × 14 cores)
+→ 96–100% (≥ 3 domains); uncore 2.5 → 1.74 GHz and busy core clock 2.6 → 1.43 GHz at 56 cores. Spread beats packed
+at 16 cores (+14%) and 32 (+6%), equal from 40 on. One domain: 18.6 GB/s per core at 4 cores, 15.9 at 14.
+
+Process decision 18:33: the remaining measurement blocks are staged from a detached worktree at the smoke-gated
+commit `6c5eced` (`~/University/hw-bench-stage`), so code merged later into `feat/snc4-campaign` (the gap blocks)
+cannot reach them.
+
+- 18:33 submitted `q3b`: job **6101223**, campaign `snc4-twomodes_q3b-20261213T173312Z`.
+- Quadrant reference table merged (`22d7872`, `analysis/two_modes/`): 153 SNC4 cases, 73 close counterparts, 80 none,
+  0 exact (no Quadrant run used this protocol). Spot check from raw: the 56-core anchor's reference is
+  `flat-bandwidth-search-20261101T112108Z` `s0_split_h56`, 571.2 [568.9–577.9] GB/s at 362–363 W, default data
+  pattern, Slurm exclusive, before the December reconfiguration: the closest node state to hbm13 now.
+
 ## Jobs
 
 | Job | Block | Campaign | Submitted | Result |
 | --- | --- | --- | --- | --- |
 | 6097260 | smoke | `snc4-twomodes_smoke-20261213T165447Z` | 2026-12-13 17:54 | COMPLETED 17:55–17:57; 6/6 accepted; timing gate failed (−26%), model recalibrated |
 | 6098016 | smoke (rerun after the fix) | `snc4-twomodes_smoke-20261213T170256Z` | 18:03 | COMPLETED 18:03–18:05; 6/6 accepted; timing ratio 1.01; **gate passed** |
-| 6098426 | q3a | `snc4-twomodes_q3a-20261213T170631Z` | 18:06 | running |
+| 6098426 | q3a | `snc4-twomodes_q3a-20261213T170631Z` | 18:06 | COMPLETED 18:06–18:31; 90/90 accepted |
+| 6101223 | q3b | `snc4-twomodes_q3b-20261213T173312Z` | 18:33 | running |
