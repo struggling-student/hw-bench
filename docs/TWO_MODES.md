@@ -219,7 +219,7 @@ local DDR node (13, plus one for a node with CPUs and one for a lower-numbered n
 
 ## 5. Evaluation
 
-Written after the data, from `data/processed/two_modes/predictions.csv` (notebook 08 at `79ac4df`). Sections 3, 3.1 and
+Written after the data, from `data/processed/two_modes/predictions.csv` (notebook 08 at `f7b625b`). Sections 3, 3.1 and
 3.2 are unchanged. SNC4 data: the blocks of 2026-12-13 on cresco8-hbm13 listed in `configs/two_modes.json` (8 measurement
 blocks and 3 gap blocks, 576 result launches, all accepted; the drift anchor stayed within ±1.1% of its median). No
 Quadrant block ran (deviation D1 in `SNC4_CAMPAIGN_LOG.md`): every Quadrant half is rated against the reference table
@@ -249,28 +249,28 @@ Gap predictions G1–G17: 9 held, 1 partly held, 7 failed, 0 inconclusive.
 
 | Id | Verdict | Measured | Why |
 | --- | --- | --- | --- |
-| P1a | inconclusive | SNC4 222 GB/s vs Quadrant reference 225 GB/s (flat-bandwidth-search-20261101T112108Z, 2026-11-01); ratio 0.989; no difference (within 5%); factors (a description, none attributed) clock 0.979 × per GHz 1.012 × bytes 0.998 | (SNC4 half: held) SNC4 half held: SNC4 222 GB/s measured (frozen 215–265); can't separate mode from node: Quadrant on hbm14, SNC4 on hbm13, so neither a difference nor a 'no difference' across the nodes is separable from the node |
+| P1a | inconclusive | SNC4 222 GB/s vs Quadrant reference 225 GB/s (flat-bandwidth-search-20261101T112108Z, 2026-11-01); ratio 0.989; no difference (within 5%); factors (a description, none attributed) clock 0.979 × per GHz 1.012 × bytes 0.998 | SNC4 half held: SNC4 222 GB/s inside the frozen 215–265; can't separate mode from node: Quadrant on hbm14, SNC4 on hbm13, so neither a difference nor a 'no difference' across the nodes is separable from the node |
 | P1b | held | SNC4 raw read 222 [219–225] GB/s = 1.27 × 175 (derived 172–178) | the raw rate exceeds the derived 172–178 by more than 5% |
 | P1c | held | SNC4 67 [66–67] GB/s | inside 55–75 GB/s |
-| P2a | **failed** | SNC4 691 GB/s vs Quadrant reference 571 GB/s (flat-bandwidth-search-20261101T112108Z, 2026-11-01); ratio 1.210; SNC4 higher (× 1.210, beyond the 9.7% Quadrant campaign spread); can't separate mode from node; factors (a description, none attributed) clock 1.079 × per GHz 1.119 × bytes 1.002 | SNC4 691 against the frozen 545–615; the 1.21 × over Quadrant cannot be separated from the node formally (different chips), evidence points to the mode (see node-confound section) |
+| P2a | **failed** | SNC4 691 GB/s vs Quadrant reference 571 GB/s (flat-bandwidth-search-20261101T112108Z, 2026-11-01); ratio 1.210; SNC4 higher (× 1.210, beyond the 9.7% Quadrant campaign spread); can't separate mode from node; factors (a description, none attributed) clock 1.079 × per GHz 1.119 × bytes 1.002 | SNC4 691 outside the frozen 545–615; the 1.21× over Quadrant is not separable from the node |
 | P2b | **partly held** | per domain 173 GB/s with 4 domains vs 222 alone; ratio 0.777 | the per-domain rate falls by more than 5%; frozen range missed: 0.777 is 0.027 above 0.550–0.750 |
 | P3a | inconclusive | — | Quadrant-only: needs a Quadrant Q3 block on the same protocol (the reference rows are the November search and E7c values this prediction was built from) |
 | P3b | **partly held** | ratio to k = 14 (691 GB/s): k=4: 0.428, k=6: 0.609, k=8: 0.749, k=10: 0.830, k=12: 0.921 | no reduced k beats k = 14 by 5%; frozen range missed: k = 12 at 0.921, 0.029 beyond the ±5% band |
 | P3c | **partly held** | SNC4: max GB/s q3_read_hbm_k14_d4_spread_random at 526 pJ/B, min pJ/B q3_read_hbm_k14_d4_spread_random 526; 56 cores 526 pJ/B (socket-0 package) | SNC4 only (the statement names no mode); minimum pJ/B at the GB/s maximum; frozen range missed: 526 pJ/B is 74 pJ/B below 600–700 pJ/B |
 | P3d | **partly held** | SNC4 read: package 339–363 W at 16–56 cores; 16 cores clip 1%, uncore 2.47 GHz; ≥ 32 cores uncore 1.74–2.03 GHz, clip ≥ 86%. Clipping at 32 cores: read packed 32 86% [83%–88%], read spread 4 × 8 94% [91%–95%], triad packed 32 96% [95%–97%], triad spread 4 × 8 98% [96%–98%] | rated on the read, SNC4 only (the statement names no mode): package near 350 W, uncore near its maximum at 16 cores and pulled down from 32; frozen range missed: read t32_packed (32 cores) clips 86%, 4.5% short of 90% |
-| P3e | inconclusive | SNC4: 395 at 56 cores, 30 at 4 | (SNC4 half: held) SNC4 half held: falls by more than 5%; but it compares the clipped 56-core point (clip 100%) with the unclipped 4-core point (clip 0%), so the fall mixes the core count with the power limit; the Quadrant half needs a Quadrant block (the reference holds only the prior it was built from) |
+| P3e | inconclusive | SNC4: 395 at 56 cores, 30 at 4 | SNC4 half held: falls by more than 5%; but it compares the clipped 56-core point (clip 100%) with the unclipped 4-core point (clip 0%), so the fall mixes the core count with the power limit; the Quadrant half needs a Quadrant block (the reference holds only the prior it was built from) |
 | P3f | inconclusive | q3_read_hbm_k14_d3_spread_random: 1.93 vs 1.81 GHz (+0.12); q3_read_hbm_k14_d4_spread_random: 1.74 vs 1.61 GHz (+0.13); q3_read_hbm_t40_packed_random: 1.96 vs 1.81 GHz (+0.15); q4_read_hbm_interleave_k56_s0_thpon_random: 1.80 vs 1.61 GHz (+0.19); q5_read_hbm_k14_d8_random: 1.74 vs 1.64 GHz (+0.10); q5_read_hbm_k14_s1_random: 1.82 vs 1.65 GHz (+0.17) | can't separate mode from node: the SNC4 − Quadrant uncore clock is the clock factor of the node confound (Quadrant on hbm14, SNC4 on hbm13), and now neither can the per-GHz factor be separated from the node: the two sockets of hbm13 differ by up to 11% in controller GB/s per uncore GHz (socket_spread) |
 | P4a | held | cross-tile 143 [142–144] GB/s vs local 222 [219–225] GB/s; ratio 0.643 | inside the range |
 | P4b | held | cross-socket 40 [40–41] GB/s vs local 222 [219–225] GB/s; ratio 0.182 | inside the range |
 | P4c | held | interleaved 191 [189–192] GB/s = 0.860 × local, cross-tile 0.643 × local | between cross-tile and local, inside the range |
 | P4d | **failed** | THP on / off: 14 cores 0.872, 56 cores 0.883 | THP changes the rate by 5% or more |
-| P4e | **partly held** | first touch 691 [687–693] GB/s over interleave: THP off: 1.600, THP on: 1.813 | first touch at least the interleave; frozen range missed: outside first touch 1.05–1.25 × interleave |
+| P4e | **partly held** | first touch 691 [687–693] GB/s over interleave: THP off: 1.600, THP on: 1.813 | first touch at least the interleave; frozen range missed: THP off 1.600 is 0.350 above 1.050–1.250; THP on 1.813 is 0.563 above 1.050–1.250 |
 | P4f | inconclusive | SNC4 381 GB/s vs Quadrant reference 571 GB/s (flat-bandwidth-search-20261101T112108Z, 2026-11-01); ratio 0.668; SNC4 lower (× 0.668, beyond the 9.7% Quadrant campaign spread); can't separate mode from node | can't separate mode from node: Quadrant on hbm14, SNC4 on hbm13, so neither a difference nor a 'no difference' across the nodes is separable from the node |
-| P5 | inconclusive | read: both 1381 GB/s = 1.007 × the sum; triad: both 1461 GB/s = 1.000 × the sum | (SNC4 half: partly held) SNC4 half held: within 5% of the sum; the Quadrant half needs a Quadrant block (the reference holds only the prior it was built from, and its two-socket and socket-1 Triad references have 1 launch each); SNC4 half's frozen range missed: read 1381 GB/s is 151 GB/s above 1080–1230 GB/s |
+| P5 | inconclusive | read: both 1381 GB/s = 1.007 × the sum; triad: both 1461 GB/s = 1.000 × the sum | SNC4 half partly held: within 5% of the sum; frozen range missed: read 1381 GB/s is 151 GB/s above 1080–1230 GB/s; the Quadrant half needs a Quadrant block (the reference holds only the prior it was built from, and its two-socket and socket-1 Triad references have 1 launch each) |
 | P6a | inconclusive | SNC4 127 ns vs Quadrant reference 140 ns (flat-thesis-20261011T182357Z, 2026-10-11); ratio 0.910; reference has 1 launch; can't separate mode from node; Quadrant − SNC4 +12.5 ns | the Quadrant reference has 1 launch(es) (3 needed); can't separate mode from node |
-| P6b | inconclusive | SNC4 HBM local 127 ns, tile +12, remote +121; Quadrant reference HBM local 140 ns, remote +111 (1 launch each, not rated); SNC4 DDR local 104 ns, tile +10, remote +117; Quadrant reference DDR local 116 ns, remote +106 (1 launch each, not rated) | (SNC4 half: partly held) SNC4 half held: local < cross-tile < cross-socket on both tiers; the Quadrant half needs a Quadrant block on the same protocol (the Quadrant reference latencies have 1 launch each and Quadrant has no cross-tile role); SNC4 half's frozen range missed: SNC4 HBM cross-socket 121.0 ns is 1.0 ns above 60.0–120.0 ns |
-| P6c | **failed** | SNC4 127 → 161 ns (1.27 ×); Quadrant reference 139.5 → 152.2 ns (1.09 ×; flat-uloaded-20261019T211812Z, 1 launch(es), not the 56-core prior) | (SNC4 half: failed) SNC4 half failed: outside 1.3–2.0 × (1.27 × is 0.03 × below 1.30–2.00 ×); the Quadrant half needs a Quadrant block on the same protocol (the 13-neighbour reference is one SSH launch, and a prediction needs three) |
-| P7 | **failed** | random below constants: q7_read_hbm_k08_d4_spread_const +2.6%, q7_read_hbm_k14_d1_const +0.4%, q7_read_hbm_k14_d4_const +4.9% | (SNC4 half: failed) SNC4 half failed: no difference (within 5%, random lower by less) in q7_read_hbm_k08_d4_spread_const, q7_read_hbm_k14_d1_const, q7_read_hbm_k14_d4_const; the Quadrant half needs a Quadrant block (the reference holds only the prior it was built from) |
+| P6b | inconclusive | SNC4 HBM local 127 ns, tile +12, remote +121; Quadrant reference HBM local 140 ns, remote +111 (1 launch each, not rated); SNC4 DDR local 104 ns, tile +10, remote +117; Quadrant reference DDR local 116 ns, remote +106 (1 launch each, not rated) | SNC4 half partly held: local < cross-tile < cross-socket on both tiers; frozen range missed: SNC4 HBM cross-socket 121.0 ns is 1.0 ns above 60.0–120.0 ns; the Quadrant half needs a Quadrant block on the same protocol (the Quadrant reference latencies have 1 launch each and Quadrant has no cross-tile role) |
+| P6c | **failed** | SNC4 127 → 161 ns (1.27 ×); Quadrant reference 139.5 → 152.2 ns (1.09 ×; flat-uloaded-20261019T211812Z, 1 launch(es), not the 56-core prior) | SNC4 half failed: outside 1.3–2.0 × (1.27 × is 0.03 × below 1.30–2.00 ×); the Quadrant half needs a Quadrant block on the same protocol (the 13-neighbour reference is one SSH launch, and a prediction needs three) |
+| P7 | **failed** | random below constants: q7_read_hbm_k08_d4_spread_const +2.6%, q7_read_hbm_k14_d1_const +0.4%, q7_read_hbm_k14_d4_const +4.9% | SNC4 half failed: no difference (within 5%, random lower by less) in q7_read_hbm_k08_d4_spread_const, q7_read_hbm_k14_d1_const, q7_read_hbm_k14_d4_const; the Quadrant half needs a Quadrant block (the reference holds only the prior it was built from) |
 | P8 | held | top-group share s0.0 DDR 100%, s0.1 DDR 100%, s0.2 DDR 100%, s0.3 DDR 100%, s0.0 HBM 100%, s0.1 HBM 100%, s0.2 HBM 100%, s0.3 HBM 100%; groups disjoint | ≥ 90% in disjoint groups |
 
 ### 5.4 Gap predictions (sections 3.1 and 3.2)
@@ -278,7 +278,7 @@ Gap predictions G1–G17: 9 held, 1 partly held, 7 failed, 0 inconclusive.
 | Id | Verdict | Measured | Why |
 | --- | --- | --- | --- |
 | G1 | held | s1d0 223 (1.004), s1d1 220 (0.991), s1d2 227 (1.021), s1d3 227 (1.020) GB/s against s0d0 | every domain within 5% |
-| G2 | **partly held** | max/min 1.185 (121–143 GB/s); ratios to local 0.53–0.65 | the pair matters; frozen range missed: ratios to local 0.530–0.649 against 0.55–0.75 |
+| G2 | **partly held** | max/min 1.185 (121–143 GB/s); ratios to local 0.53–0.65 | the pair matters; frozen range missed: s0d0 → tile 3 0.545 is 0.005 below 0.550–0.750; s0d1 → tile 2 0.549 is 0.001 below 0.550–0.750; s0d2 → tile 1 0.530 is 0.020 below 0.550–0.750; s0d3 → tile 0 0.534 is 0.016 below 0.550–0.750 |
 | G3 | **failed** | tile + 2 HBM +16.6 ns; tile + 3 HBM +28.3 ns; tile + 2 DDR +17.5 ns; tile + 3 DDR +28.2 ns; tile spread DDR 17.9 ns, HBM 16.1 ns | a tile outside +5–25 ns |
 | G4 | **failed** | tile + 1: 268 GB/s = 0.384 × 697; tile + 2: 326 GB/s = 0.467 × 697 | outside 0.55–0.80 |
 | G5 | held | 100.0% of pages on DDR; 67 GB/s = 1.000 × local DDR 67 | pages on DDR, DDR rate |
@@ -298,14 +298,15 @@ Gap predictions G1–G17: 9 held, 1 partly held, 7 failed, 0 inconclusive.
 ### 5.5 What the failures say
 
 - **P2a** (SNC4 ≈ Quadrant per socket): SNC4 reads 691–702 GB/s, outside 545–615, and 1.16–1.23 × Quadrant on hbm14,
-  socket-matched. The prediction assumed that one power limit gives one rate whatever the mode; it does not hold
+  socket-matched (read). The prediction assumed that one power limit gives one rate whatever the mode; it does not hold
   across these two nodes. Mode and node are not separable (`SNC4_FINDINGS.md` §9).
 - **P4d, G7, G8**: page placement matters more and capacity less than predicted. THP off makes page interleave 13–15%
   faster, and a 28 GiB preferred allocation spills to the neighbouring tile's HBM, not to DDR, at no cost. G7 was
   frozen at 18:08, before the 18:35 finding (smoke topology) that a CPU-less HBM node falls back to the other HBM nodes
   first, so its failure was foreseeable once that was known.
 - **P6c, P7**: the loaded-latency rise (1.27 ×) is smaller than the prior. Against its own block's anchor the
-  data-pattern effect is +4.9% for constants at 56 cores and smaller elsewhere, so no Q7 cell clears 5%.
+  data-pattern effect at 56 cores is random 4.9% below constants and 5.6% below zeros, smaller elsewhere; no
+  constants cell clears 5%, and the one-domain cell does not move.
 - **G3, G4, G10**: tile distance and crossing under load cost more than predicted. The diagonal tile adds 28 ns, all four
   domains crossing at once fall to 0.38–0.47 ×, and a socket bound to one HBM node reads 123 GB/s.
 - **G14**: on an unclipped domain a small DDR share adds rate (1.07 ×); under the socket clip (G15, held) it does not.
