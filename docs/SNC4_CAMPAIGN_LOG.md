@@ -301,6 +301,25 @@ holding shared per-domain queue entries (CHA), which this campaign has no counte
 - 20:37 submitted `gsmoke` from `hw-bench-gstage` (`65a670a`): job **6101257**, campaign
   `snc4-twomodes_gsmoke-20261213T193708Z`. Gate for the gap blocks: every launch accepted, timing within ±25%.
 
+### Analysis review 2 (21:12): merged up to `a9d7c7a`
+
+The slide author's data checks and mine led to these fixes:
+- the PL1 limitation range had included two-socket launches;
+- the energy scope is now explicit for cross-socket cases (both packages, because the memory is on socket 1);
+- decomposition shares are given only when both sides clip at least 90% and the bytes factor is within 0.98–1.02; the
+  one-domain interleave and the E7c Triad rows had nonsensical shares before;
+- a column of estimated mechanisms, with verdicts unchanged;
+- G16/G17 and a Q1c table;
+- Q9 per member.
+
+The analyst caught one error of mine (the q9 h = 10 baseline, corrected above). Re-rating with all eight q-blocks:
+P1a–P8 give 7 held, 7 partly held, 4 failed (P2a, P4d, P6c, P7) and 5 inconclusive (Quadrant halves or the node
+confound). Ratings checked against the frozen wording:
+- P7 names every Q7 cell, and random data matches constants on one domain (0.4%) and at 4 × 8 cores (2.6%), so it
+  fails, although the clipped 56-core cell (5.6%) lies inside its range;
+- P6c fails on its SNC4 half (1.27 × against 1.3–2.0), and a both-modes statement fails when either half fails;
+- P5 stays inconclusive because its SNC4 half is only partly held and its Quadrant half has no new data.
+
 ## Phase 4: gap blocks
 
 ### gsmoke (job 6101257, 20:37–20:41, `COMPLETED`): gate passed
