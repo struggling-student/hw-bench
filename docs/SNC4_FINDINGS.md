@@ -30,7 +30,7 @@ Two kinds of statement appear below:
 | own DDR node | 67 | 0.30 | 104 |
 
 - SLIT gives every cross-tile pair distance 14, but the pairs differ. Under the 5% rule the bandwidth shows two
-  classes: the row neighbour (140–143 GB/s) above column and diagonal (126 and 121, 3.5–4.5% apart). Idle DDR latency
+  classes: the row neighbour (140–143 GB/s) above column and diagonal (126 and 121, 3.5–4.4% apart). Idle DDR latency
   separates all three (114 / 121 / 132 ns); HBM latency separates the diagonal only (139 / 144 / 155 ns). The order is
   that of a 2 × 2 tile grid (rows, columns, diagonals). `numactl -H` cannot tell a scheduler which neighbour is cheap.
 - With all four domains crossing tiles at once, the socket reads 268 GB/s (offset 1) or 326 GB/s (offset 2), that is
