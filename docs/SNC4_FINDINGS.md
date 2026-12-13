@@ -26,7 +26,7 @@ Two kinds of statement appear below:
 | column neighbour's HBM (0↔2, 1↔3) | 126 | 0.55–0.57 | 144 |
 | diagonal tile's HBM (0↔3, 1↔2) | 121 | 0.53–0.55 | 155 |
 | other socket's HBM | 40 | 0.18 | 248 |
-| page interleave over the socket's 4 HBM nodes | 191 (THP on) / 218 (THP off) | 0.86 / 0.98 | — |
+| page interleave over the socket's 4 HBM nodes | 191 (THP on) / 219 (THP off) | 0.86 / 0.99 | — |
 | own DDR node | 67 | 0.30 | 104 |
 
 - SLIT gives every cross-tile pair distance 14. The bandwidth and latency show three classes, as on a 2 × 2 tile grid
@@ -40,9 +40,9 @@ Two kinds of statement appear below:
 | --- | --- | --- |
 | 4 processes, each bound to its domain's HBM node (the anchor) | 691–705 | 1.00 |
 | 1 process, first touch over the 4 HBM nodes (`--membind 8-11`) | 692 | 1.00 |
-| … the same with 48 GiB (12 GiB per node) | 691 | 1.00 |
+| … the same with 48 GiB (12 GiB per node) | 692 | 1.00 |
 | 1 process bound to one HBM node | 123 | 0.18 |
-| 1 process, page interleave over the 4 HBM nodes | 381 (THP on) / 433 (THP off) | 0.55 / 0.62 |
+| 1 process, page interleave over the 4 HBM nodes | 381 (THP on) / 432 (THP off) | 0.55 / 0.62 |
 | 1 process on DDR, no policy | 267 | 0.38 |
 | one process over both sockets' 8 HBM nodes, first touch | 1,368 | 1.98 × one socket |
 
@@ -57,40 +57,48 @@ Two kinds of statement appear below:
   - Residency from the records: 20 GiB went 15.97 + 4.03 GiB, and 28 GiB 15.97 + 12.03 GiB.
   - The domain reads 1.04–1.05 × its 2 GiB rate (G7, G8 failed: predicted a DDR spill and 0.65–0.95 ×).
 
-## 3. The socket is power-bound from about 28 streaming cores (within SNC4)
+## 3. The socket is power-bound from about 20–24 streaming cores (within SNC4)
 
-- Socket 0 sits at 360–365 W (m) from about 28 streaming cores on, with PCU power clipping at 96–100% from 3 domains
-  on. The uncore falls from 2.5 GHz to 1.53–1.74 GHz and the busy core clock from 2.6 to 1.4 GHz at 56 cores.
+- Socket 0 sits at 357–365 W (m) from about 20–24 streaming cores on, with PCU power clipping at 96–100% from 3 domains
+  on. The uncore falls from 2.5 GHz to 1.52–1.74 GHz and the busy core clock from 2.6 to 1.4 GHz at 56 cores.
   - The package reads about 12 W above PL1 = 350 W in every clipped launch; the Quadrant node reads the same, so it is
     a property of the measurement.
 - **No reduced core count beats 14 per domain.** 4 domains × k = 4…14 read 296 / 421 / 518 / 574 / 637 / 691 GB/s.
-  Spread layouts beat packed at 16 (+14%) and 32 cores (+6%) and equal them from 40.
+  Spread layouts beat packed at 16 (+14%), 24 (+10%) and 32 cores (+6%) and equal them from 40.
 - **The lowest energy per byte is at the highest rate:** 526 pJ per useful byte (d, socket-0 package) at 56 cores. A
   pinned package power turns pJ/B into the inverse of GB/s.
 - **Adding domains slows each one:** 222 → 216 → 195 → 173 GB/s per domain for 1–4 domains (0.78 × at 4).
-- **Triad:** 724 GB/s at 56 cores, above the read (697), with ctrl/useful 0.995. The same kernel and byte model show
+- **Triad:** 725 GB/s at 56 cores, above the read (691 in the same block), with ctrl/useful 0.994. The same kernel and byte model show
   Triad ≥ read in the Quadrant campaigns that ran both (0.996–1.033).
 
 ## 4. Two sockets add up (within SNC4)
 
-- Both sockets together read 1,381 GB/s = 1.007 × the two sockets alone (d); Triad 1,460 GB/s (m).
-- That Triad is within 1% of Reguly's two-socket SNC4 BabelStream Triad, 1,446 GB/s. Benchmark and memory mode still
+- Both sockets together read 1,381 GB/s = 1.007 × the two sockets alone (d); Triad 1,461 GB/s (m).
+- That Triad is 1.0% above Reguly's two-socket SNC4 BabelStream Triad, 1,446 GB/s. Benchmark and memory mode still
   differ, so read it as consistency, not identity.
-- Socket 1's four domains read 220–227 GB/s, like socket 0's 218–228 (G1 held).
+- Socket 1's four domains read 220–227 GB/s, like socket 0's 220–228 (block medians; G1 held).
 
 ## 5. DDR per domain is 2 channels, with a step at 2–4 cores (within SNC4)
 
-- One domain's DDR saturates at 67–68 GB/s (m) from 7 cores, 0.32 × Quadrant's 8-channel socket. Four domains give
+- One domain's DDR saturates at 67–68 GB/s (m) from 7 cores, about a quarter of Quadrant's 8-channel socket DDR (262–268 GB/s at saturation). Four domains give
   267 GB/s, the socket's DDR.
 - **The read rises in a step.** k = 1 / 2 / 3 / 4 / 5 / 6 / 7 cores read 19.4 / 37.4 / 39.8 / 39.8 / 52.4 / 64.6 /
   68.2 GB/s, 3 launches each, spread under 1%.
   - Four cores barely beat two. From k = 4 each added core gives about 12.4 GB/s.
   - Page size changes nothing (THP off 39.6).
-  - Pages, CPUs, busy cycles and controller bytes are all as expected, so it is the hardware, not the harness.
-  - Little's law (e) puts the effective latency near 115 ns up to k = 2 and near 220 ns from k = 4 on: a jump, not a
-    queueing curve.
+  - Pages, CPUs, busy cycles and controller bytes are as expected in every q1 and Q1c record.
+  - **But the campaign contradicts it.** In q6, 4 DDR readers on CPUs 1–4 of the same domain, next to a pointer
+    chaser on CPU 0, read 56.1 GB/s (same 2 GiB per member, same policy and kernel); with the chaser reading another
+    tile's DDR they read 51.8. 4 readers on CPUs 0–3 (q1), on CPUs 10–13 (q9 h = 10) and per domain in q3b read
+    39.1–39.8. So the step is not a function of the reader count alone. Whether it is the hardware, the CPU set or
+    the harness is not established; a run of 4 readers on CPUs 1–4 alone, and on CPUs 0–3 with an idle chaser, would
+    decide it.
+  - Little's law (e), calibrated on the measured 104 ns idle latency, puts the effective latency near 105 ns up to
+    k = 2 and at 185–205 ns from k = 4 on: a jump, not a queueing curve.
   - **Mechanism not identified.** Prefetch throttling and controller page policy are candidates (e).
-  - G16 partly held: the predicted step and ranges hold, but the per-core increment is 12.4 against "about 10".
+  - G16 failed: the drop holds, but the per-core increment is 12.4 against "about 10" (8–12, set before the data).
+    A post-hoc reading that rated it "partly held" was reverted after the independent review. The k = 3/5/6 ranges
+    were frozen after q1 had measured k = 2, 4 and 7, so their holding is weak support.
 - **DDR latency quadruples under load.** Idle 104 ns, 214 ns with 4 streaming neighbours, 410 ns with 13. HBM goes
   127 → 138 → 161 ns.
 
@@ -112,42 +120,51 @@ Two kinds of statement appear below:
   h = 12 reads 237 GB/s, 1.07 × HBM-only (G14 failed: predicted ≤ 1.00 ×). On the whole socket, under the package
   clip, no split beats HBM-only: h = 13 0.997 ×, h = 12 0.96 ×, h = 10 0.76 ×, h = 7 0.75 × (G15 held).
 
-## 7. Data pattern matters only when the package clips (within SNC4)
+## 7. Data pattern: at most about 5%, and only where the package clips (within SNC4)
 
-- Constant or zero data against random: +5–6% at 56 cores (uncore 1.80 against 1.70 GHz), +3% at 4 × 8 cores, none
-  on one unclipped domain (m).
-- Same direction as Quadrant's E6 (+9%), smaller. P7 failed: its statement covered every Q7 cell, and only the
-  clipped one moved.
+- Constant data against random, each against its own block's random case: +4.9% at 56 cores (zero data +5.5%; uncore
+  1.80 against 1.71 GHz), +2.6% at 4 × 8 cores, +0.4% on one unclipped domain (m). Only the zero-data cell clears 5%,
+  barely.
+- Same direction as Quadrant's E6 (+9%), smaller. P7 failed: no constant-data cell clears 5%.
 
 ## 8. Uncore boxes follow the domain (within SNC4)
 
 - One domain's HBM traffic lands 99.9% on its own tile's 8 HBM boxes (smoke, q7q8).
-- Domains read 218–228 GB/s HBM and 67.2 GB/s DDR each (Q8: a 4% spread over the four HBM domains, none over DDR).
+- Domains read 220–228 GB/s HBM (block medians) and 67.2 GB/s DDR each (Q8: a 4% spread over the four HBM domains, none over DDR).
 - One-domain page interleave shows ctrl/useful 0.964–0.971: about 3.5% of the useful bytes never reach a controller.
-  - Every domain's local read is at 0.997–1.000, so no counter box is missing.
+  - Every domain's local read is at 0.998–0.999, so no counter box is missing.
   - Candidate (e): LLC hits in the slices of the three idle tiles, where those lines are homed.
 
 ## 9. SNC4 against Quadrant (different nodes: hbm13 against hbm14)
 
-- **Unclipped, they match.** One domain's 14 cores read 222 GB/s against Quadrant's 225 on 14 cores (0.99 ×; P1a
-  held). Socket 1's domains, 220–227. The chips behave alike when power does not bind.
-- **Clipped, SNC4 is higher.**
-  - Per socket, socket-matched: 1.21 × on socket 0 (697 against 571 GB/s) and 1.16 × on socket 1 (679 against 587).
-  - Two sockets 1.19 × (1,381 against 1,163); Triad 1.31 × at 56 cores (725 against 553).
+Every statement here compares two machines. Mode and node are not separable in any of them.
+
+- **Unclipped, about equal.** One domain's 14 cores read 222 GB/s against Quadrant's 225 on 14 cores (0.99 ×; P1a
+  inconclusive, SNC4 half held). This is a local SNC4 stack against Quadrant's hash over 4 stacks, so it does not show
+  that the two chips are alike.
+- **Clipped, SNC4 on hbm13 is higher.**
+  - Per socket, socket-matched (d): 1.20–1.23 × on socket 0 (691–702 against 571–578 GB/s) and 1.16–1.18 × on
+    socket 1 (679–688 against 585–587).
+  - Two sockets 1.19 × (1,381 against 1,163). Triad 1.31 × at 56 cores (725 against 553, a one-launch SSH reference
+    at ≤ 357 W).
   - All beyond Quadrant's 9.7% cross-campaign spread. P2a failed: SNC4 691 against its frozen 545–615.
-- **The cause cannot be separated from the node.** Evidence that it is the mode (e):
-  - (a) the unclipped match above;
-  - (b) clipped GB/s differs between the two sockets of either node by ≤ 3%, far below a 16–21% gain;
-  - (c) both hbm13 sockets move 1.04–1.17 × more controller bytes per uncore cycle than either hbm14 socket;
-  - (d) TinyLlama.c decode on hbm13 itself is 1.175 × faster with SNC4 domain ranks than with Quadrant.
+- **Observations consistent with a mode effect, none decisive (e):**
+  - (b) clipped useful GB/s differs between the two sockets of either node by ≤ 3.4%, well below the 16–23% gap; this
+    bounds chip-to-chip variation within a node, not node-level differences (cooling, firmware settings);
+  - (c) both hbm13 sockets move 1.04–1.17 × more controller bytes per uncore cycle than either hbm14 socket; within
+    one case on hbm13 this quantity moves about 3.5% with die temperature, and the two uncore clock sources differ by
+    up to 4%;
+  - (d) TinyLlama.c decode on hbm13 itself is 1.175 × faster with SNC4 domain ranks than with Quadrant (outside this
+    repository; it also changes the software decomposition, so it is not a pure memory-mode test).
 - **Withdrawn during the analysis.** An earlier split that attributed the per-cycle factor to the mode did not hold: the
-  two sockets of hbm13, in one mode, differ by 6–11% per uncore cycle. No mode share is claimed.
-- **Latency.** Idle local latency is about 12 ns lower than Quadrant's (HBM 127 against 139.5, DDR 104 against 116),
-  and cross-tile equals Quadrant's averages. This fits the mesh path: Quadrant hashes most lines to another tile.
-  Node confound as above (P6a inconclusive).
-- **Cross-socket HBM.** One domain's 14 cores read the other socket at 40 GB/s against Quadrant's 112 (0.36 ×), and the
-  engine study's 34–40 GB/s agrees. Candidate (e): one remote stack against a hashed remote socket, or UPI routing per
-  SNC domain.
+  two sockets of hbm13, in one mode, differ by 5–11% per uncore cycle. No mode share is claimed.
+- **Latency.** Idle local latency on hbm13 is about 12 ns lower than Quadrant's on hbm14 (HBM 127 against 139.5, DDR 104
+  against 116), and cross-tile is close to Quadrant's averages. The Quadrant values are single launches. A shorter mesh
+  path is a candidate (e), not a finding (P6a inconclusive).
+- **Cross-socket HBM.** One domain's 14 cores read the other socket at 40 GB/s against Quadrant's 112 (0.36 ×, a
+  one-launch reference); the engine study's 34–40 GB/s agrees with the SNC4 value. Loaded remote latency is 594 ns,
+  which at 40.5 GB/s over 13 readers means about 29 lines in flight per core (d), against about 40 locally (222 GB/s at
+  161 ns); the remote read is mostly latency-bound, with at most a moderate request limit. Candidate (e): one remote stack against a hashed remote socket, or UPI routing per SNC domain.
 
 ## Most and least certain
 
@@ -160,8 +177,34 @@ Most certain:
    (sections 3, 6). Two independent blocks (q3a/q3b and ghybrid) agree.
 
 Least certain:
-1. **That SNC4 itself raises the clipped socket read by 16–21%** (section 9). It is formally not separable from the
-   node. The evidence is consistent but indirect, and the per-cycle argument had to be withdrawn.
+1. **That SNC4 itself raises the clipped socket read by 16–23%** (section 9). It is not separable from the node; the
+   observations are consistent with a mode effect but none decides it, and the per-cycle argument had to be withdrawn.
 2. **The mechanism of the hybrid interference** (section 6). The effect is measured and repeated; the queue-occupancy
    reading has no counter behind it.
-3. **The mechanism of the DDR step at 2–4 cores** (section 5). The effect is measured; its cause is open.
+3. **The DDR step at 2–4 cores** (section 5). It is repeatable within q1, Q1c, q3b and q9, but q6 reads 56 GB/s
+   with 4 readers on other CPUs next to a chaser, so even whether it is a hardware effect is open.
+
+## Quadrant runs needed
+
+129 SNC4 cases have no same-protocol Quadrant counterpart and 46 more have only a one-launch reference
+(`comparison.csv`; the run each one
+needs is in `analysis/two_modes/quadrant_reference.csv`, column `needed_quadrant_run`). Eight of them, the cross-tile
+roles, have none possible. By value, most valuable first:
+
+1. **hbm13 back in Quadrant, anchor + Q3 at 56 cores + Q5 + Q6 idle.** This is the only run that removes the node
+   confound behind every cross-mode GB/s and latency difference (section 9). It needs the node reconfigured (BIOS),
+   so it is Lucian's call. About 1 h.
+2. **Q3 core-count ladder on Quadrant** (39 cases): the same CPU sets as SNC4's k = 4…12 × 1–4 domains and the packed
+   16/24/40 layouts, on the socket's HBM node. This rates P3a and the "no reduced k beats 14" claim in both modes.
+3. **Counters on both sides for Q4 cross-socket and the Q5 Triad.** The Quadrant cross-socket read (112 GB/s) and
+   two-socket Triad (`flat-thesis-20261011T183750Z`) have no uncore counters, so their gaps (0.36 × and 1.29 ×) cannot
+   be decomposed.
+4. **Q6 loaded latency and Q7 data pattern with the SNC4 neighbour sets** (14 cases), for P6c and P7 in both modes.
+5. **Q9/Q9b hybrid and Q10 placement analogues** (15 cases): an HBM + DDR split per socket and the one-process
+   policies on Quadrant's single HBM node per socket. They would show whether the hybrid interference (section 6) is
+   an SNC4 effect or a property of the shared request path.
+6. **Q11 spill** has no direct analogue (Quadrant's HBM node is 64 GiB). A 70 GiB `--preferred` on one socket would
+   show where Quadrant spills.
+
+Not a Quadrant run, but needed before the DDR step is reported anywhere: on hbm13 in SNC4, 4 DDR readers on CPUs 1–4
+alone, and on CPUs 0–3 with an idle pointer chaser on CPU 4 (one short block, under 5 min).

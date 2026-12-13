@@ -127,7 +127,9 @@ COLUMN_LABELS.update({
                               "ctrl_over_useful_low", "ctrl_over_useful_high", "added_per_core",
                               "effective_latency_ns", "mixed_per_core", "alone_per_core", "mixed_over_alone",
                               "slowdown")},
-    **{k: "estimated" for k in ("confound_bound", "ref_confound_bound", "mechanism", "lines_per_core", "evidence")},
+    **{k: "estimated" for k in ("confound_bound", "ref_confound_bound", "mechanism", "lines_per_core", "evidence",
+                                "resolution", "clock_reading", "per_ghz_reading")},
+    "idle_ns": "measured",
     **{k: "measured" for k in ("gbs_min", "gbs_max", "gbs_median", "node_gib", "alone_pcu_clip", "alone_uncore_ghz",
                                "s0_gbs", "s1_gbs", "s0_uncore_ghz", "s1_uncore_ghz", "s0_pcu_clip", "s1_pcu_clip")},
     **{k: "derived" for k in ("gbs_ratio", "uncore_ratio", "s0_ctrl_per_ghz", "s1_ctrl_per_ghz", "per_ghz_ratio")},
@@ -527,6 +529,7 @@ def load_campaigns(root: str | Path, manifest: Mapping[str, Any] | str | Path | 
                 row["domain_gbs"] = dict(summary.get("domain_gbs") or {})
                 row["socket_gbs"] = dict(summary.get("socket_gbs") or {})
                 row["member_gbs"] = {m["name"]: m.get("gbs", m.get("ns_per_load")) for m in summary["members"]}
+                row["member_cpus"] = {m["name"]: list(m.get("cpus") or []) for m in case["members"] if m.get("name")}
                 node_socket = {n["node"]: n.get("socket") for n in topology.get("numa_nodes", [])}
                 memory_sockets = {node_socket.get(node) for m in case["members"] for node in m.get("nodes", [])}
                 energy_sockets = sorted(set(sockets) | {s for s in memory_sockets if s is not None})
@@ -614,7 +617,7 @@ def case_table(runs: pd.DataFrame, minimum_launches: int = MINIMUM_LAUNCHES,
 
     columns = ["mode", "name", *DESCRIPTORS, "same_as", "campaigns", "launches", "rankable", "synthetic", "gbs", "low", "high",
                "latency_ns", "latency_low", "latency_high", "gbs_per_core", "per_domain_gbs", "domain_gbs",
-               "socket_gbs", "member_gbs", *TELEMETRY, "energy_scope", *PAGE_COLUMNS, "labels"]
+               "socket_gbs", "member_gbs", "member_cpus", *TELEMETRY, "energy_scope", *PAGE_COLUMNS, "labels"]
     if runs.empty:
         return pd.DataFrame(columns=columns)
     data = runs[~runs.block.isin(exclude_blocks)]
@@ -638,6 +641,8 @@ def case_table(runs: pd.DataFrame, minimum_launches: int = MINIMUM_LAUNCHES,
                        latency_high=float(group.latency_high.max()))
         for key in ("domain_gbs", "socket_gbs", "member_gbs"):
             row[key] = _dict_median(list(group[key]))
+        if "member_cpus" in group:
+            row["member_cpus"] = first["member_cpus"]  # one definition per case name (checked above)
         if row["domain_gbs"]:
             row["per_domain_gbs"] = st.mean(row["domain_gbs"].values())
         for key in TELEMETRY:
@@ -960,14 +965,25 @@ _PATTERN_FREE = ("kind", "mem_role", "domains_active", "cores_per_domain", "tota
 
 
 def q7_table(cases: pd.DataFrame) -> pd.DataFrame:
-    """Q7: constants and zeros against the same cell with random data (``random_over_pattern``, derived)."""
+    """Q7: constants and zeros against the same cell with random data (``random_over_pattern``, derived).
+
+    The random base is the block's own anchor when it is the same cell (56 cores, 4 domains: the q7q8 anchor
+    ran in the same allocation as the constants), else the q1/q3 random case of that cell.
+    """
 
     if cases.empty:
         return pd.DataFrame()
     rows = []
     for _, row in cases[cases.question.eq("Q7")].iterrows():
         attrs = {k: row[k] for k in _PATTERN_FREE if _present(row[k])}
-        random, why = pick(cases, row["mode"], ("Q1", "Q3"), pattern="random", **attrs)
+        anchor = cases[cases.name.eq(f"anchor_{row.get('block')}_read_hbm_k14_d4_random") & cases["mode"].eq(row["mode"])]
+        same_cell = len(anchor) == 1 and all(
+            k not in anchor or (_present(anchor.iloc[0][k]) and anchor.iloc[0][k] == v)
+            for k, v in attrs.items() if k not in ("layout", "cores_per_domain"))
+        if same_cell and anchor.iloc[0]["launches"] >= MINIMUM_LAUNCHES:
+            random, why = anchor.iloc[0], None
+        else:
+            random, why = pick(cases, row["mode"], ("Q1", "Q3"), pattern="random", **attrs)
         ratio = random["gbs"] / row["gbs"] if random is not None else math.nan
         rows.append(dict(mode=row["mode"], name=row["name"], pattern=row["pattern"], kind=row["kind"],
                          total_cores=row["total_cores"], gbs=row["gbs"], low=row["low"], high=row["high"],
@@ -1677,6 +1693,17 @@ VERDICT_SAME = "no difference (within 5%)"
 VERDICT_CONFOUNDED = "can't separate mode from node"
 VERDICT_NO_REFERENCE = "no reference"
 VERDICT_FEW = "fewer than 3 launches"
+
+
+def few_reference_verdict(launches: float) -> str:
+    """The verdict of a comparison whose Quadrant reference has fewer than 3 launches (the ratio is kept)."""
+
+    n = int(launches)
+    return f"reference has {n} launch{'' if n == 1 else 'es'}; {VERDICT_CONFOUNDED}"
+
+
+def is_few_reference(verdict: Any) -> bool:
+    return str(verdict).startswith("reference has ")
 NO_DATA = "no data yet"
 #: Every Quadrant reference campaign ran on cresco8-hbm14 (quadrant_node_states.csv, column ``node``), every
 #: SNC4 campaign on cresco8-hbm13. The campaign-to-campaign spread of hbm14 does not bound chip-to-chip
@@ -2056,7 +2083,9 @@ def reference_comparison(cases: pd.DataFrame, reference: pd.DataFrame,
     unbounded different-node confound (:data:`NODE_CONFOUND`), so no difference beyond 5% reads plain "SNC4
     higher". ``verdict``: within 5% "no difference"; "can't separate mode from node" when another confound
     explains the difference (``confound_bound``, estimated; ``inf`` for a different CPU layout or kernel) or
-    otherwise "SNC4 higher (× r); can't separate mode from node". Where counters exist on both sides the
+    otherwise "SNC4 higher (× r); can't separate mode from node". A reference with fewer than 3 launches
+    (``n_launches``) gives "reference has n launch(es); can't separate mode from node", its ratio kept. Where
+    counters exist on both sides the
     ratio is described by :func:`decompose_ratio` (clock × per GHz × bytes); no factor is attributed to the
     mode.
     ``counters`` (from :func:`counter_references`) supply Quadrant counters for a case whose reference has
@@ -2121,6 +2150,10 @@ def reference_comparison(cases: pd.DataFrame, reference: pd.DataFrame,
                        confounds="; ".join(confounds), confound_bound=bound,
                        verdict=_node_verdict(ratio, bound, case.get("launches"), regime, latency, per_core,
                                              spread=_num(ref.get("cross_campaign_spread_pct"))))
+            q_launches = _num(ref.get("n_launches"))
+            if q_launches is not None and q_launches < MINIMUM_LAUNCHES and row["verdict"] != VERDICT_FEW:
+                # A comparison needs three launches on each side; the reference's ratio stays shown.
+                row["verdict"] = few_reference_verdict(q_launches)
         rows.append(row)
     frame = pd.DataFrame(rows)
     for column in COMPARISON_COLUMNS:
@@ -2983,6 +3016,7 @@ def build_snc4_tables(runs: pd.DataFrame, reference: pd.DataFrame | None = None,
         limitations=limitations_table(runs, comparison),
         ctrl_useful=ctrl_useful_table(runs),
         q1c=q1c_table(cases),
+        q1c_context=q1c_context_table(cases),
     )
     tables["node_confound"] = node_confound_table(tables["decomposition"], comparison)
     tables["socket_spread"] = socket_spread_table(cases, quadrant_sockets, tables["q1b"])
@@ -3085,7 +3119,29 @@ DECOMPOSITION_COLUMNS = [
     "name", "socket", "kind", "total_cores", "regime", "snc4_value", "decomposition_quadrant_value",
     "decomposition_reference", "decomposition_ratio", "snc4_uncore_ghz", "decomposition_quadrant_uncore",
     "uncore_diff_ghz", "clock_factor", "per_ghz_factor", "bytes_factor", "factor_product", "residual",
+    "resolution", "clock_reading", "per_ghz_reading",
     "snc4_ctrl_over_useful", "quadrant_ctrl_over_useful", "confounds", "verdict"]
+#: The resolution of the clock and per-GHz factors (estimated): on hbm13 the cooler first launch (about 59 °C)
+#: reads about 1.1% faster at a lower uncore clock than launches 2 and 3, and the CHA and turbostat uncore clocks
+#: differ by up to about 4%, so a factor within 1 ± 0.04 is not resolved from 1.
+FACTOR_RESOLUTION = 0.04
+WITHIN_RESOLUTION = "within resolution"
+BEYOND_RESOLUTION = "beyond resolution"
+
+
+def _resolution_reading(factor: Any) -> str | None:
+    value = _num(factor)
+    if value is None:
+        return None
+    return WITHIN_RESOLUTION if abs(value - 1) <= FACTOR_RESOLUTION + 1e-9 else BEYOND_RESOLUTION
+
+
+def _with_resolution(frame: pd.DataFrame) -> pd.DataFrame:
+    frame = frame.copy()
+    frame["resolution"] = FACTOR_RESOLUTION
+    frame["clock_reading"] = [_resolution_reading(v) for v in frame.clock_factor]
+    frame["per_ghz_reading"] = [_resolution_reading(v) for v in frame.per_ghz_factor]
+    return frame
 #: The two-socket read whose per-socket halves are matched against the Quadrant two-socket halves.
 TWO_SOCKET_READ = "q5_read_hbm_k14_d8_random"
 #: The cases of the factor figure, socket-matched: socket 0 (the q2q5 anchor, the 56-core read and Triad, the
@@ -3108,7 +3164,9 @@ def decomposition_table(comparison: pd.DataFrame, cases: pd.DataFrame | None = N
     socket (``socket``): socket 0 against Quadrant socket 0, socket 1 against Quadrant socket 1, and the two
     halves of the two-socket read (:data:`TWO_SOCKET_READ`) against the halves of the Quadrant two-socket read
     (``quadrant_sockets``, from :func:`quadrant_socket_counters`). ``factor_product`` reproduces
-    ``decomposition_ratio`` up to ``residual``. A description: no factor is attributed to the mode.
+    ``decomposition_ratio`` up to ``residual``. ``resolution`` (±4%, :data:`FACTOR_RESOLUTION`, estimated) is
+    the resolution of the clock and per-GHz factors; ``clock_reading`` and ``per_ghz_reading`` flag a factor
+    within 1 ± 0.04 as "within resolution". A description: no factor is attributed to the mode.
     """
 
     if comparison is None or comparison.empty or "per_ghz_factor" not in comparison:
@@ -3122,9 +3180,10 @@ def decomposition_table(comparison: pd.DataFrame, cases: pd.DataFrame | None = N
     rows["socket"] = [str(sockets.get(n) or "0") for n in rows.name]
     rows["snc4_ctrl_over_useful"] = rows.snc4_ctrl_gbs.astype(float) / rows.snc4_value.astype(float)
     rows["quadrant_ctrl_over_useful"] = rows.quadrant_ctrl_gbs.astype(float) / rows.decomposition_quadrant_value.astype(float)
+    rows = _with_resolution(rows)
     out = rows[DECOMPOSITION_COLUMNS].reset_index(drop=True)
     halves = _two_socket_halves(comparison, cases, quadrant_sockets)
-    return pd.concat([out, halves], ignore_index=True) if len(halves) else out
+    return pd.concat([out, _with_resolution(halves)], ignore_index=True)[DECOMPOSITION_COLUMNS] if len(halves) else out
 
 
 def _two_socket_halves(comparison: pd.DataFrame, cases: pd.DataFrame | None,
@@ -3350,14 +3409,9 @@ def _untested_quadrant(snc4: _Outcome, what: str = "a Quadrant block",
     return _Outcome(snc4.measured, verdict, snc4.in_range, reason, half, snc4.miss)
 
 
-def _mode_part(row: Mapping[str, Any]) -> str:
-    """The cross-mode reading of a case: "same" within 5%, else "not separable".
-
-    Quadrant ran on hbm14 and SNC4 on hbm13, and no factor of a difference is attributed to the mode
-    (:func:`decompose_ratio`): beyond 5% a difference cannot be separated from the node.
-    """
-
-    return "same" if row.get("verdict") == VERDICT_SAME else "not separable"
+#: Quadrant ran on hbm14 and SNC4 on hbm13: a cross-node comparison rates nothing, whatever its direction.
+CROSS_NODE = (f"{VERDICT_CONFOUNDED}: Quadrant on hbm14, SNC4 on hbm13, so neither a difference nor a 'no "
+              "difference' across the nodes is separable from the node")
 
 
 def _factors_text(row: Mapping[str, Any]) -> str:
@@ -3370,11 +3424,12 @@ def _factors_text(row: Mapping[str, Any]) -> str:
 def _g_p1a(c, t, b):
     s = _need(c, "snc4", ("Q1", "Q3"), kind="read", **DOMAIN_HBM)
     row = _comparison_row(t, s["name"])
-    part = _mode_part(row)
-    verdict = {"same": HELD, "higher": HELD, "lower": FAILED}.get(part, INCONCLUSIVE)
-    reason = {HELD: "SNC4 is at least the reference (within 5%)"}.get(verdict, VERDICT_CONFOUNDED)
-    return _Outcome(_ref_text(row) + _factors_text(row), verdict, _within(s.gbs, b["snc4"]), reason,
-                    miss=_miss(s.gbs, b["snc4"], "GB/s", 0))
+    lo, hi = b["snc4"]
+    # The SNC4 half is the measured one-domain read against its frozen range; the comparison is cross-node.
+    snc4 = _Outcome(_ref_text(row) + _factors_text(row), HELD, _within(s.gbs, b["snc4"]),
+                    f"SNC4 {s.gbs:.0f} GB/s measured (frozen {lo:.0f}–{hi:.0f})", miss=_miss(s.gbs, b["snc4"], "GB/s", 0))
+    return _Outcome(snc4.measured, INCONCLUSIVE, snc4.in_range, f"SNC4 half held: {snc4.reason}; {CROSS_NODE}",
+                    HELD, snc4.miss)
 
 
 def _g_p1b(c, t, b):
@@ -3509,8 +3564,15 @@ def _g_p3d(c, t, b):
 
 def _g_p3e(c, t, b):
     measured, verdict, _ = _snc4_only(_p3e)(c, t, b)
+    points = _q3_points(c, "snc4").dropna(subset=["ctrl_per_ghz"])
+    ends = [points[points.total_cores.eq(f(points.total_cores))] for f in (pd.Series.max, pd.Series.min)]
+    clip = [_num(e.pcu_clip.astype(float).median()) if "pcu_clip" in e else None for e in ends]
+    cores = [int(e.total_cores.iloc[0]) for e in ends]
+    state = [f"{'' if (x or 0) >= 0.5 else 'un'}clipped {n}-core point" + ("" if x is None else f" (clip {x:.0%})")
+             for n, x in zip(cores, clip)]
+    caveat = f"; but it compares the {state[0]} with the {state[1]}, so the fall mixes the core count with the power limit"
     return _untested_quadrant(_Outcome(measured, _yes_no(verdict), None,
-                                       "falls by more than 5%" if verdict == YES else "does not fall"))
+                                       ("falls by more than 5%" if verdict == YES else "does not fall") + caveat))
 
 
 def _g_p3f(c, t, b):
@@ -3548,14 +3610,8 @@ def _g_p4f(c, t, b):
             pass
     if not rows:
         raise _Missing("no 56-core interleave case with a reference")
-    verdicts = [_mode_part(r) for r in rows]
-    if any(v == "same" for v in verdicts):
-        verdict, reason = FAILED, "SNC4 interleave not below the reference"
-    else:
-        verdict, reason = INCONCLUSIVE, (f"{VERDICT_CONFOUNDED}: SNC4 is below the Quadrant interleave, but no "
-                                         "factor of the difference is attributed to the mode")
-    return _Outcome("; ".join(_ref_text(r) for r in rows), verdict,
-                    all(_within(r.ratio, b["ratio"]) for r in rows), reason)
+    return _Outcome("; ".join(_ref_text(r) for r in rows), INCONCLUSIVE,
+                    all(_within(r.ratio, b["ratio"]) for r in rows), CROSS_NODE)
 
 
 def _g_p5(c, t, b):
@@ -3569,20 +3625,26 @@ def _g_p5(c, t, b):
     misses = [f"{r.kind} {m}" for r in rows.itertuples() if r.kind == "read" and (m := _miss(r.both_gbs, b["snc4"], "GB/s", 0))]
     return _untested_quadrant(_Outcome(shown, HELD if holds else FAILED, in_range,
                                        "within 5% of the sum" if holds else "beyond 5% of the sum",
-                                       miss="; ".join(misses) or None))
+                                       miss="; ".join(misses) or None),
+                              why="the reference holds only the prior it was built from, and its two-socket and "
+                                  "socket-1 Triad references have 1 launch each")
 
 
 def _g_p6a(c, t, b):
     s = _need(c, "snc4", ("Q6",), question="Q6", mem_role="local_hbm", neighbours=0)
     row = _comparison_row(t, s["name"])
-    verdict = {VERDICT_SAME: FAILED}.get(row.verdict, INCONCLUSIVE)  # a latency difference beyond 5% sits in the node confound
     diff = row.quadrant_value - row.snc4_value
-    return _Outcome(_ref_text(row, "ns") + f"; Quadrant − SNC4 {diff:+.1f} ns", verdict, _within(diff, b["diff"]),
-                    {FAILED: "SNC4 not lower by 5%"}.get(verdict, f"{VERDICT_CONFOUNDED}: a latency has no factor split, "
-                                                             "so a difference beyond 5% stays inside the node confound"))
+    reason = (f"the Quadrant reference has {_num(row.get('quadrant_launches')) or 0:.0f} launch(es) (3 needed); "
+              f"{VERDICT_CONFOUNDED}" if is_few_reference(row.verdict) else CROSS_NODE)
+    return _Outcome(_ref_text(row, "ns") + f"; Quadrant − SNC4 {diff:+.1f} ns", INCONCLUSIVE, _within(diff, b["diff"]),
+                    reason)
 
 
 def _g_p6b(c, t, b):
+    """P6b names both modes. The SNC4 half is rated (local < cross-tile < cross-socket, with the frozen steps);
+    the Quadrant half cannot be: its reference latencies have one launch each and Quadrant has no cross-tile
+    role. The reference values are shown, not rated."""
+
     texts, holds, ranges, misses = [], [], [], []
     for tier in ("hbm", "ddr"):
         local, tile, remote = (_latency(c, "snc4", f"{p}_{tier}") for p in ("local", "tile", "remote"))
@@ -3595,16 +3657,19 @@ def _g_p6b(c, t, b):
                    if (m := _miss(d, bounds, "ns", 1))]
         texts.append(f"SNC4 {tier.upper()} local {local.latency_ns:.0f} ns, tile {tile.latency_ns - local.latency_ns:+.0f}, "
                      f"remote {remote.latency_ns - local.latency_ns:+.0f}")
-        q_local = _comparison_row(t, local["name"]).quadrant_value
-        q_remote = _comparison_row(t, remote["name"]).quadrant_value
-        holds.append(q_local < q_remote)
-        ranges.append(_within(q_remote - q_local, b["remote"]))
-        if (m := _miss(q_remote - q_local, b["remote"], "ns", 1)):
-            misses.append(f"Quadrant reference {tier.upper()} cross-socket {m}")
-        texts.append(f"Quadrant reference {tier.upper()} local {q_local:.0f} ns, remote {q_remote - q_local:+.0f}")
-    return _Outcome("; ".join(texts), HELD if all(holds) else FAILED, all(ranges),
-                    "order holds (Quadrant half from the reference latencies)" if all(holds) else "order broken",
+        try:
+            q_local = _comparison_row(t, local["name"])
+            q_remote = _comparison_row(t, remote["name"])
+            texts.append(f"Quadrant reference {tier.upper()} local {q_local.quadrant_value:.0f} ns, remote "
+                         f"{q_remote.quadrant_value - q_local.quadrant_value:+.0f} "
+                         f"({_num(q_remote.get('quadrant_launches')) or 0:.0f} launch each, not rated)")
+        except _Missing:
+            pass
+    snc4 = _Outcome("; ".join(texts), HELD if all(holds) else FAILED, all(ranges),
+                    "local < cross-tile < cross-socket on both tiers" if all(holds) else "order broken",
                     miss="; ".join(misses) or None)
+    return _untested_quadrant(snc4, "a Quadrant block on the same protocol",
+                              "the Quadrant reference latencies have 1 launch each and Quadrant has no cross-tile role")
 
 
 def _g_p6c(c, t, b):
@@ -3849,23 +3914,34 @@ Q1C_CASES = {1: "q1_read_ddr_k01_d1_random", 2: "q1_read_ddr_k02_d1_random", 3: 
              4: "q1_read_ddr_k04_d1_random", 5: "ghybrid_read_ddr_k05_d1_random", 6: "ghybrid_read_ddr_k06_d1_random",
              7: "q1_read_ddr_k07_d1_random", 10: "q1_read_ddr_k10_d1_random", 14: "q1_read_ddr_k14_d1_random"}
 Q1C_THP_OFF = "ghybrid_read_ddr_k04_d1_thpoff_random"
-#: The latency behind §3.2's "about 34 lines in flight per core" (18.7 GB/s per core at k ≤ 2, about 116 ns).
+#: §3.2's basis for "about 34 lines in flight per core" (18.7 GB/s per core at k ≤ 2): 116 ns is Quadrant's idle
+#: local DDR latency, used only when the SNC4 one (:data:`Q1C_IDLE_CASE`) is not measured.
 Q1C_IDLE_NS = 116.0
+#: The measured SNC4 idle local DDR latency (one dependent-load chaser on s0d0, no neighbours, block q6).
+Q1C_IDLE_CASE = "q6_latency_local_ddr_n00"
 LINE_BYTES = 64
 Q1C_COLUMNS = ["k", "thp", "name", "block", "launches", "gbs", "low", "high", "gbs_per_core", "added_per_core",
-               "lines_per_core", "effective_latency_ns", "status"]
+               "lines_per_core", "effective_latency_ns", "idle_ns", "idle_basis", "status"]
 
 
-def q1c_table(cases: pd.DataFrame, idle_ns: float = Q1C_IDLE_NS) -> pd.DataFrame:
+def q1c_table(cases: pd.DataFrame, idle_ns: float | None = None) -> pd.DataFrame:
     """Q1c: the one-domain DDR read at k = 1…7, 10, 14 (and k = 4 with THP off), so the step shows.
 
     ``gbs_per_core`` and ``added_per_core`` (GB/s per core added since the previous k) are derived from the
     measured rates. ``lines_per_core`` (estimated) is the concurrency of one core from Little's law at k ≤ 2,
-    rate × ``idle_ns`` / 64 B (§3.2's basis: about 34 lines at 116 ns); ``effective_latency_ns`` (derived) is
-    then lines × 64 B / per-core rate at each k, the latency the cores would see at that concurrency.
-    A case not yet measured shows "no data yet".
+    rate × ``idle_ns`` / 64 B; ``effective_latency_ns`` (derived) is then lines × 64 B / per-core rate at each
+    k, the latency the cores would see at that concurrency. ``idle_ns`` is the measured SNC4 idle local DDR
+    latency (:data:`Q1C_IDLE_CASE`, read from ``cases``) unless given; without it §3.2's Quadrant 116 ns, and
+    ``idle_basis`` says which. A case not yet measured shows "no data yet".
     """
 
+    basis = "given"
+    if idle_ns is None:
+        idle = _snc4(cases, name=Q1C_IDLE_CASE) if cases is not None and len(cases) else pd.DataFrame()
+        if len(idle) and _num(idle.iloc[0].get("latency_ns")):
+            idle_ns, basis = float(idle.iloc[0]["latency_ns"]), f"measured SNC4 idle local DDR ({Q1C_IDLE_CASE})"
+        else:
+            idle_ns, basis = Q1C_IDLE_NS, "§3.2's Quadrant idle local DDR (SNC4 not measured)"
     rows = []
     for k, name in [*Q1C_CASES.items(), (4, Q1C_THP_OFF)]:
         hit = _snc4(cases, name=name)
@@ -3882,6 +3958,7 @@ def q1c_table(cases: pd.DataFrame, idle_ns: float = Q1C_IDLE_NS) -> pd.DataFrame
     lines = float(base.gbs_per_core.astype(float).mean()) * idle_ns / LINE_BYTES if len(base) else math.nan
     frame["lines_per_core"] = lines
     frame["effective_latency_ns"] = lines * LINE_BYTES / frame.gbs_per_core.astype(float)
+    frame["idle_ns"], frame["idle_basis"] = idle_ns, basis
     measured = frame[frame.thp.eq("default") & frame.gbs.notna()].sort_values("k")
     previous = None
     for index, r in measured.iterrows():
@@ -3889,6 +3966,72 @@ def q1c_table(cases: pd.DataFrame, idle_ns: float = Q1C_IDLE_NS) -> pd.DataFrame
             frame.loc[index, "added_per_core"] = (r.gbs - previous.gbs) / (r.k - previous.k)
         previous = r
     return frame
+
+
+#: Q1c context: the members that read DDR with 4 cores on one domain, in any SNC4 block.
+Q1C_CONTEXT_CORES = 4
+Q1C_CONTEXT_COLUMNS = ["name", "block", "member", "cpus", "domain", "memory", "other_active", "gbs", "launches", "status"]
+#: The G16/G17 sentence on the reader-count question (measured).
+Q1C_NEIGHBOUR_NOTE = ("the q6 neighbour set (4 readers on CPUs 1–4 plus a chaser on CPU 0) reads {gbs:.1f}, so the "
+                      "step is not a function of the reader count alone; mechanism and harness role unexplained")
+
+
+def _cpu_text(cpus: Sequence[int]) -> str:
+    """``[0, 1, 2, 3, 7]`` -> ``"0–3, 7"``."""
+
+    out, run = [], []
+    for cpu in sorted(int(c) for c in cpus):
+        if run and cpu == run[-1] + 1:
+            run.append(cpu)
+            continue
+        if run:
+            out.append(f"{run[0]}–{run[-1]}" if len(run) > 1 else str(run[0]))
+        run = [cpu]
+    if run:
+        out.append(f"{run[0]}–{run[-1]}" if len(run) > 1 else str(run[0]))
+    return ", ".join(out)
+
+
+def q1c_context_table(cases: pd.DataFrame) -> pd.DataFrame:
+    """Every SNC4 measurement of 4 cores reading DDR on one domain (useful GB/s of that member, measured).
+
+    One row per member: its CPUs, its domain, the memory it reads (the domain's own DDR, or a tile neighbour's),
+    and the other active cores on that domain in the same case (``other_active``), so the reader count can be
+    held against what else ran beside it. Smoke and check blocks are not in ``cases``.
+    """
+
+    if cases is None or cases.empty or "member_cpus" not in cases:
+        return pd.DataFrame(columns=Q1C_CONTEXT_COLUMNS)
+    rows = []
+    for _, case in cases[cases["mode"].eq("snc4")].iterrows():
+        cpus = case.get("member_cpus") if isinstance(case.get("member_cpus"), Mapping) else {}
+        rates = case.get("member_gbs") if isinstance(case.get("member_gbs"), Mapping) else {}
+        for member, member_cpus in cpus.items():
+            match = re.match(r"^(s\d+d\d+)_read_((?:local|tile)_ddr)$", str(member))
+            if not match or len(member_cpus) != Q1C_CONTEXT_CORES or not _present(rates.get(member)):
+                continue
+            domain, role = match.groups()
+            others = [f"{_cpu_text(v)} ({other.split('_', 1)[1].replace('_', ' ')})"
+                      for other, v in cpus.items() if other != member and str(other).startswith(f"{domain}_") and v]
+            rows.append(dict(name=case["name"], block=case.get("block"), member=member, cpus=_cpu_text(member_cpus),
+                             domain=domain, memory="own DDR" if role == "local_ddr" else "tile neighbour's DDR",
+                             other_active="; ".join(others) or "none", gbs=float(rates[member]),
+                             launches=case.get("launches"),
+                             status="measured" if case.get("rankable") else f"{case.get('launches')} launches (3 needed)"))
+    if not rows:
+        return pd.DataFrame(columns=Q1C_CONTEXT_COLUMNS)
+    return pd.DataFrame(rows, columns=Q1C_CONTEXT_COLUMNS).sort_values(["block", "name", "member"]).reset_index(drop=True)
+
+
+def _neighbour_note(c) -> str:
+    """The q6 neighbour set's DDR rate against the step (empty when q6 is not measured)."""
+
+    hit = _snc4(c, name="q6_latency_local_ddr_n04")
+    if hit.empty:
+        return ""
+    rates = hit.iloc[0].get("member_gbs")
+    gbs = _num(rates.get("s0d0_read_local_ddr")) if isinstance(rates, Mapping) else None
+    return "" if gbs is None else "; " + Q1C_NEIGHBOUR_NOTE.format(gbs=gbs)
 
 
 def _g16(c, t, b):
@@ -3908,20 +4051,20 @@ def _g16(c, t, b):
     about = all(_within(d, b["step"]) for _, d in steps) and bool(steps)
     if not steps:  # saturated in the first step: that step is the evidence
         steps = [(5, rates[5] - rates[4])]
-    # The qualitative claim is the drop between k = 2 and 4; "about 10 GB/s per added core" is a number, rated with
-    # the frozen k ranges (the lead's call, logged 21:45): ranges inside and steps in 8-12 together make the range.
-    holds = drop
-    ranges = all(_within(rates[k], b[f"k{k}"]) for k in (3, 5, 6))
-    in_range = ranges and about
+    # The rule frozen before the data (04cf21f): the statement is the drop and the step of about 10 GB/s per core,
+    # 8-12 as set before ghybrid ran; the frozen k ranges are the numeric part.
+    holds = drop and about
+    in_range = all(_within(rates[k], b[f"k{k}"]) for k in (3, 5, 6))
     measured = (", ".join(f"k = {k}: {rates[k]:.1f}" for k in (2, 3, 4, 5, 6, 7)) + f" GB/s (saturation "
                 f"{saturation:.1f}); per core k = 2 {per_core[2]:.1f}, k = 4 {per_core[4]:.1f}; added per core "
-                + ", ".join(f"to k = {k} {d:+.1f}" for k, d in steps) + " GB/s")
+                + ", ".join(f"to k = {k} {d:+.1f}" for k, d in steps) + " GB/s" + _neighbour_note(c))
+    step_text = "/".join(f"{d:+.1f}" for _, d in steps)
     if not drop:
         reason = "the per-core rate does not drop by 5% between k = 2 and k = 4"
-    elif in_range:
+    elif about:
         reason = "per-core rate drops from k = 2 to 4 and each core adds 8–12 GB/s from k = 4 until saturation"
     else:
-        reason = "per-core rate drops from k = 2 to 4 (the statement holds)"
+        reason = f"per-core step {step_text} against about 10 (8–12, set before ghybrid)"
     misses = [f"k = {k} {m}" for k in (3, 5, 6) if (m := _miss(rates[k], b[f"k{k}"], "GB/s", 1))]
     if not about:
         misses.append("an added core gives " + ", ".join(f"{d:+.1f}" for _, d in steps)
@@ -3934,7 +4077,7 @@ def _g17(c, t, b):
     on = _gname(c, Q1C_CASES[4])
     ratio = float(off["gbs"]) / float(on["gbs"])
     holds = abs(ratio - 1) < b["rate"]
-    return _Outcome(f"k = 4 THP off {_fmt(off)} against q1's {_fmt(on)}; ratio {ratio:.3f}",
+    return _Outcome(f"k = 4 THP off {_fmt(off)} against q1's {_fmt(on)}; ratio {ratio:.3f}" + _neighbour_note(c),
                     HELD if holds else FAILED, holds,
                     "within 5%: the step does not depend on the page size" if holds
                     else "THP off moves the k = 4 rate by 5% or more")
@@ -4533,6 +4676,9 @@ def decomposition_figure(decomposition: pd.DataFrame, palette: Mapping[str, str]
                                  customdata=part.decomposition_ratio.astype(float),
                                  hovertemplate="%{y}: SNC4 ÷ Quadrant %{customdata:.3f}<extra></extra>"), row=i, col=1)
         fig.update_yaxes(autorange="reversed", row=i, col=1)
+        fig.add_vrect(x0=math.log(1 - FACTOR_RESOLUTION), x1=math.log(1 + FACTOR_RESOLUTION), fillcolor=palette["range"],
+                      opacity=0.6, line_width=0, layer="below", row=i, col=1,
+                      annotation_text="±4% resolution" if i == 1 else None, annotation_position="top left")
     ticks = [0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.4]
     fig = _figure_style(fig, "SNC4 ÷ Quadrant split into clock, bytes per cycle and accounting, socket-matched "
                         "(derived; log scale)", "", "", height=220 + 48 * len(rows))

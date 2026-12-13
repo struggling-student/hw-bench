@@ -460,7 +460,9 @@ def test_cross_mode_predictions_follow_the_confound_rule():
     assert run("P2a", 590.0).verdict == "held"
     out = run("P2a", 620.0)  # +8.6%: beyond 5% but inside the 9.7% campaign spread
     assert (out.verdict, out.reason) == ("inconclusive", tm.VERDICT_CONFOUNDED)
-    assert run("P1a", 700.0, 222.0).verdict == "held"
+    # A cross-node "no difference" is not separable either: P1a rates only its SNC4 half.
+    out = run("P1a", 700.0, 222.0)
+    assert (out.verdict, out.snc4_half) == ("inconclusive", "held") and out.reason.endswith(tm.CROSS_NODE)
     # Lower beyond 5%: not separable from the node, the per-core ratio given.
     out = run("P1a", 700.0, 180.0)
     assert out.verdict == "inconclusive" and "per core 0.80" in out.measured
@@ -661,6 +663,13 @@ def test_g16_g17_and_the_q1c_table():
     assert table.lines_per_core.iloc[0] == pytest.approx(lines)  # about 34 lines per core
     assert table.loc[(4, "default"), "effective_latency_ns"] == pytest.approx(lines * 64 / (39.8 / 4))
     assert table.loc[(4, "default"), "added_per_core"] == pytest.approx((39.8 - 37.4) / 2)
+    assert table.idle_ns.iloc[0] == 116.0 and table.idle_basis.iloc[0].startswith("§3.2's Quadrant")
+    # With the SNC4 idle local DDR latency measured (q6), Little's law uses it.
+    idle = row(tm.Q1C_IDLE_CASE, question="Q6", gbs=None, latency_ns=104.0, mem_role="local_ddr", neighbours=0,
+               kind="chase")
+    measured = tm.q1c_table(pd.concat([only_q1, frame(idle)], ignore_index=True)).set_index(["k", "thp"])
+    assert measured.idle_ns.iloc[0] == 104.0 and measured.idle_basis.iloc[0].startswith("measured SNC4")
+    assert measured.lines_per_core.iloc[0] == pytest.approx(lines * 104 / 116)
 
     # The frozen prediction: per core drops from k = 2 to 4, then +10 GB/s per core until saturation.
     held = _q1c_cases({**Q1C_Q1, 3: 40.0, 5: 49.8, 6: 59.5}, thp_off=40.5)
@@ -669,9 +678,13 @@ def test_g16_g17_and_the_q1c_table():
     partly = g16(_q1c_cases({**Q1C_Q1, 3: 48.0, 5: 49.8, 6: 59.5}), {}, bounds["G16"])
     assert (partly.verdict, partly.in_range) == ("held", False) and partly.miss.startswith("k = 3 48.0 GB/s is 3.0")
     failed = g16(_q1c_cases({**Q1C_Q1, 3: 40.0, 5: 66.0, 6: 67.0}), {}, bounds["G16"])
-    # the step size is the numeric part: a 26 GB/s step misses it, the drop between k = 2 and 4 still holds
-    assert (failed.verdict, failed.in_range) == ("held", False)
+    # the rule frozen before the data: the step of about 10 GB/s (8–12) is part of the statement
+    assert (failed.verdict, failed.in_range) == ("failed", False)
+    assert failed.reason == "per-core step +26.2 against about 10 (8–12, set before ghybrid)"
     assert "+26.2 GB/s from k = 4 until saturation, not about 10" in failed.miss
+    real = g16(_q1c_cases({**Q1C_Q1, 3: 39.8, 5: 52.4, 6: 64.6}), {}, bounds["G16"])
+    assert (real.verdict, real.in_range) == ("failed", True)
+    assert real.reason == "per-core step +12.6/+12.2 against about 10 (8–12, set before ghybrid)"
     no_drop = g16(_q1c_cases({**Q1C_Q1, 3: 56.0, 4: 74.0, 5: 84.0, 6: 94.0}), {}, bounds["G16"])
     assert no_drop.verdict == "failed" and "does not drop" in no_drop.reason
     # The step that ends at saturation is capped by it and not counted.
@@ -859,3 +872,79 @@ def test_p3f_says_neither_factor_separates_from_the_node():
     out = tm.CAMPAIGN_CHECKS["P3f"](pd.DataFrame(), dict(comparison=comparison), bounds)
     assert out.verdict == "inconclusive" and "+0.13" in out.measured
     assert "neither can the per-GHz factor be separated from the node" in out.reason
+
+
+def test_a_reference_with_fewer_than_three_launches_gives_no_verdict():
+    cases = frame(row("q3_triad_hbm_k14_d4_spread_random", gbs=725.3, pcu_clip=1.0, **{**SOCKET, "kind": "triad"}),
+                  row("q3_read_hbm_k14_d1_spread_random", gbs=222.0, pcu_clip=0.0, **DOMAIN))
+    ref = reference(q3_triad_hbm_k14_d4_spread_random=dict(quadrant_value=554.2, kind="triad", n_launches=1),
+                    q3_read_hbm_k14_d1_spread_random=dict(quadrant_value=224.7, n_launches=3))
+    out = tm.reference_comparison(cases, ref).set_index("name")
+    triad = out.loc["q3_triad_hbm_k14_d4_spread_random"]
+    assert triad.verdict == "reference has 1 launch; " + tm.VERDICT_CONFOUNDED
+    assert triad.ratio == pytest.approx(725.3 / 554.2) and tm.is_few_reference(triad.verdict)
+    assert not tm.is_higher(triad.verdict)
+    assert out.loc["q3_read_hbm_k14_d1_spread_random", "verdict"] == tm.VERDICT_SAME
+    assert tm.few_reference_verdict(2) == "reference has 2 launches; " + tm.VERDICT_CONFOUNDED
+
+
+def test_p6b_rates_only_its_snc4_half():
+    lat = {"local_hbm": 127.0, "tile_hbm": 139.2, "remote_hbm": 248.0, "local_ddr": 104.0, "tile_ddr": 114.2,
+           "remote_ddr": 221.0}
+    cases = frame(*(row(f"q6_latency_{r}_n00", question="Q6", gbs=None, latency_ns=v, mem_role=r, neighbours=0,
+                        kind="chase") for r, v in lat.items()))
+    bounds = {p.id: p.bounds for p in tm.PREDICTIONS}["P6b"]
+    out = tm.CAMPAIGN_CHECKS["P6b"](cases, {}, bounds)
+    # the half's statement holds; the four-level rule makes it "partly held" from the miss
+    assert out.verdict == "inconclusive" and out.snc4_half == "held" and not out.in_range
+    assert "Quadrant has no cross-tile role" in out.reason
+    assert out.miss == "SNC4 HBM cross-socket 121.0 ns is 1.0 ns above 60.0–120.0 ns"
+
+
+def test_q7_uses_the_block_anchor_as_its_random_base():
+    kw = {**SOCKET, "question": "Q7", "block": "q7q8"}
+    cases = frame(row("q7_read_hbm_k14_d4_const", gbs=732.6, **{**kw, "pattern": "const"}),
+                  row("anchor_q7q8_read_hbm_k14_d4_random", gbs=696.6, **{**kw, "question": "anchor"}),
+                  row("q1_read_hbm_k14_d4_random", gbs=691.4, **{**SOCKET, "question": "Q1", "block": "q1"}),
+                  row("q7_read_hbm_k14_d1_const", gbs=223.2, **{**DOMAIN, "question": "Q7", "block": "q7q8",
+                                                                 "pattern": "const"}),
+                  row("q1_read_hbm_k14_d1_random", gbs=222.3, **{**DOMAIN, "question": "Q1", "block": "q1"}))
+    table = tm.q7_table(cases).set_index("name")
+    assert table.loc["q7_read_hbm_k14_d4_const", "random_name"] == "anchor_q7q8_read_hbm_k14_d4_random"
+    assert table.loc["q7_read_hbm_k14_d4_const", "random_over_pattern"] == pytest.approx(696.6 / 732.6)
+    assert table.loc["q7_read_hbm_k14_d1_const", "random_name"] == "q1_read_hbm_k14_d1_random"
+
+
+def test_decomposition_factors_within_resolution_are_flagged():
+    assert tm._resolution_reading(1.035) == tm.WITHIN_RESOLUTION
+    assert tm._resolution_reading(0.96) == tm.WITHIN_RESOLUTION
+    assert tm._resolution_reading(1.042) == tm.BEYOND_RESOLUTION
+    assert tm._resolution_reading(None) is None
+    frame_ = tm._with_resolution(pd.DataFrame(dict(clock_factor=[1.02, 1.08], per_ghz_factor=[1.12, 0.99])))
+    assert frame_.resolution.eq(0.04).all()
+    assert list(frame_.clock_reading) == [tm.WITHIN_RESOLUTION, tm.BEYOND_RESOLUTION]
+    assert list(frame_.per_ghz_reading) == [tm.BEYOND_RESOLUTION, tm.WITHIN_RESOLUTION]
+    assert {"resolution", "clock_reading", "per_ghz_reading"} <= set(tm.DECOMPOSITION_COLUMNS)
+
+
+def test_q1c_context_lists_every_four_reader_ddr_member():
+    alone = row("q1_read_ddr_k04_d1_random", gbs=39.8, **{**DOMAIN, "question": "Q1", "block": "q1"},
+                member_gbs={"s0d0_read_local_ddr": 39.8}, member_cpus={"s0d0_read_local_ddr": [0, 1, 2, 3]})
+    chase = row("q6_latency_local_ddr_n04", question="Q6", gbs=56.1, latency_ns=214.0, mem_role="local_ddr",
+                neighbours=4, kind="chase", block="q6",
+                member_gbs={"s0d0_latency_local_ddr": 214.0, "s0d0_read_local_ddr": 56.1},
+                member_cpus={"s0d0_latency_local_ddr": [0], "s0d0_read_local_ddr": [1, 2, 3, 4]})
+    hybrid = row("q9_read_hybrid_h10_k14_d1_random", question="Q9", gbs=210.7, block="q9",
+                 member_gbs={"s0d0_read_local_hbm": 171.5, "s0d0_read_local_ddr": 39.1},
+                 member_cpus={"s0d0_read_local_hbm": list(range(10)), "s0d0_read_local_ddr": [10, 11, 12, 13]})
+    eight = row("q1_read_ddr_k08_d1_random", gbs=60.0, block="q1", member_gbs={"s0d0_read_local_ddr": 60.0},
+                member_cpus={"s0d0_read_local_ddr": list(range(8))})
+    table = tm.q1c_context_table(frame(alone, chase, hybrid, eight)).set_index("name")
+    assert list(table.index) == ["q1_read_ddr_k04_d1_random", "q6_latency_local_ddr_n04", "q9_read_hybrid_h10_k14_d1_random"]
+    assert table.loc["q1_read_ddr_k04_d1_random", "cpus"] == "0–3"
+    assert table.loc["q1_read_ddr_k04_d1_random", "other_active"] == "none"
+    assert table.loc["q6_latency_local_ddr_n04", "other_active"] == "0 (latency local ddr)"
+    assert table.loc["q6_latency_local_ddr_n04", "gbs"] == 56.1
+    assert table.loc["q9_read_hybrid_h10_k14_d1_random", "other_active"] == "0–9 (read local hbm)"
+    assert tm._cpu_text([0, 1, 2, 3, 7, 9, 10]) == "0–3, 7, 9–10"
+    assert "reads 56.1, so the step is not a function of the reader count alone" in tm._neighbour_note(frame(chase))

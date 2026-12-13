@@ -129,7 +129,7 @@ December (6 vs 0) and was not recorded in October.
 All values measured, single launches (smoke never enters a result table).
 
 **Surprise, investigated before going on.** The 56-core anchor is 705 GB/s, outside P2a (545–615) and 23–37% above
-the Quadrant 56-core read (571 constants in November, 515–526 random in October/December). It is not a counting
+the Quadrant 56-core read (571 with the thesis arithmetic pattern in November, `s0_split_h56`; 515–526 random in October/December). It is not a counting
 artefact: controller CAS bytes agree with useful bytes within 0.7%, each domain's 2 GiB sits entirely on its own HBM
 node (THP 2 MiB pages), and the package is clipped 100% at the power limit. What differs from Quadrant is the
 operating point: uncore 1.69 GHz (Quadrant 1.50–1.54 at 56 cores) and **415 controller GB/s per uncore GHz**
@@ -171,7 +171,7 @@ new mechanisms (gap blocks) get their own smoke.
 - 2026-12-13 18:06 submitted `q3a`: job **6098426**, campaign `snc4-twomodes_q3a-20261213T170631Z`, `--time 01:29:00`
   (estimate 24.5 min).
 
-### q3a (job 6098426, 18:06–18:31, `COMPLETED`)
+### q3a (job 6098426, 18:06–18:32, `COMPLETED`)
 
 QA: 90 of 90 accepted, no flags; launch time 23.6 min measured against 23.2 estimated (ratio 1.01); anchors 706.0 /
 696.5 / 697.0 GB/s (0.989–0.991 of the smoke anchors, within 5%); package ≤ 66 °C. Added to
@@ -215,7 +215,7 @@ since ctrl/useful is 0.994–0.996 for every Triad launch, so the controllers ca
 - 19:03 submitted `q1`: job **6101232**, campaign `snc4-twomodes_q1-20261213T180300Z`, `--time 01:39:00`, from
   `hw-bench-stage` (`6c5eced`).
 
-### q1 (job 6101232, 19:03–19:31, `COMPLETED`)
+### q1 (job 6101232, 19:03–19:33, `COMPLETED`)
 
 QA: 102 of 102 accepted, no flags; launch time 26.8 min against 26.7 (ratio 1.00); two launches 4 s over the ±25%
 band (`anchor_q1…_r2` 19.8 s, `q1_read_hbm_k02_d1_random_r3` 20.2 s against 16), isolated, no rule applies outside
@@ -233,7 +233,7 @@ diagnostic over k = 3, 5, 6 is considered for the gap blocks, see below.
 
 - 19:35 submitted `q2q5`: job **6101239**, campaign `snc4-twomodes_q2q5-20261213T183458Z`.
 
-### q2q5 (job 6101239, 19:35–19:39, `COMPLETED`)
+### q2q5 (job 6101239, 19:35–19:40, `COMPLETED`)
 
 QA: 15 of 15 accepted, no flags; timing ratio 1.01; anchors 703.0 / 701.7 / 700.7 GB/s (1.005 of q1); package ≤ 63 °C.
 Added to `configs/two_modes.json`. First reading (measured): both sockets, 8 domains × 14 cores, read 1381 GB/s
@@ -247,7 +247,7 @@ gap block runs from one smoke-gated commit.
 
 - 19:40 submitted `q4`: job **6101240**, campaign `snc4-twomodes_q4-20261213T184032Z`.
 
-### q4 (job 6101240, 19:41–19:47, `COMPLETED`)
+### q4 (job 6101240, 19:40–19:51, `COMPLETED`)
 
 QA: 21 of 21 accepted, no flags; timing ratio 1.05; anchors 702.6 / 695.7 / 693.5 GB/s (0.99–1.00 of every earlier
 block); package ≤ 63 °C. Added to `configs/two_modes.json`. First reading (measured, 3 launches): cross-tile read
@@ -337,7 +337,7 @@ all clipped (measured):
 - hbm13 SNC4: socket 0 414, socket 1 373 when each runs alone (`q5_read_hbm_k14_s1`, uncore s1 1.81 GHz against s0
   1.68); 407 against 383 when both run.
 
-The sockets of one node, in one mode, differ by 6–11% in bytes per uncore cycle, so the per-GHz factor carries chip
+The sockets of one node, in one mode, differ by 5–11% in bytes per uncore cycle, so the per-GHz factor carries chip
 variation too. Socket-matched, SNC4 ÷ Quadrant per GHz is about 1.17 on socket 0 and about 1.05 on socket 1. The gain in
 useful GB/s is 1.16–1.21 on each socket, and it becomes "SNC4 higher, can't separate mode from node" with the
 mode-consistent evidence stated separately (estimated):
@@ -407,7 +407,7 @@ QA: 33 of 33 accepted, no flags; timing ratio 1.01; anchors 705.4 / 691.9 / 696.
   64.6 GB/s. The step is a plateau at about 40 for k = 2–4, then about +12.5 GB/s per core to saturation near 68, and
   page size does not change it.
 - **Q9b, one domain:** h = 12 HBM + 2 DDR cores read 237.0 GB/s and h = 13 231.6, above the HBM-only 222. At h = 12 the
-  rates add up: 199.6 + 37.4.
+  rates add up: 198.5 + 38.5 (block medians; the first draft had 199.6 + 37.4).
 - **Q9b, whole socket:** h = 13 695 (the anchor), h = 12 669, h = 10 532, h = 7 522, so no split beats HBM-only under
   the package clip.
 
@@ -439,11 +439,14 @@ table. Accepted rating choices: P3d is rated on SNC4 alone (its statement names 
 ## Phase 6: lead's sceptical review (22:10)
 
 Physics cross-checks of results not checked block by block (derived):
-- 363 W / 690 GB/s = 526 pJ/B, as reported.
+- 363 W / 690 GB/s = 526 pJ/B, package per useful byte (the thesis's 679 is package + DRAM per controller byte; in
+  that scope SNC4 is 560–563; corrected after the independent review).
 - A one-domain page interleave over local DDR and local HBM reads 135 GB/s: half the pages are on DDR, which caps at
   67, so the alternating stream is DDR-bound (2 × 67 = 134).
-- Cross-socket read at 40 GB/s with 248 ns idle latency means about 11 lines in flight per core, against about 34
-  locally, which points to a concurrency limit on remote requests (mechanism estimated).
+- ~~Cross-socket read at 40 GB/s with 248 ns idle latency means about 11 lines in flight per core, against about 34
+  locally, which points to a concurrency limit on remote requests.~~ Wrong, caught by the independent review: it used
+  the idle latency at a loaded rate. With the measured loaded remote latency (594 ns, 13 readers at 40.5 GB/s) it is
+  about 29 lines per core against about 40 locally (d): mostly latency-bound, at most a moderate request limit.
 - The anchor is about 175 GB/s per HBM stack, 43% of a stack's 409.6 GB/s peak, plausible under power clipping.
 - Triad moves more controller bytes per uncore cycle than read (473 against 414 on socket 0); writes are posted, so a
   Triad byte needs fewer request round trips.
@@ -452,8 +455,42 @@ Nothing contradicts physics. The open items are mechanisms, not numbers: the DDR
 cross-socket gap and the 3.5% of one-domain interleave bytes that bypass the controllers.
 
 Analysis review 3 (`a057c9f`…`31627f5`, merged `f133aa7`) also moved P4f from partly held to inconclusive, because its
-rating rested on the withdrawn attribution. Final totals: 40 predictions, 16 held, 8 partly held, 10 failed,
-6 inconclusive (`TWO_MODES.md` §5).
+rating rested on the withdrawn attribution. Totals at that point: 16 held, 8 partly held, 10 failed, 6 inconclusive;
+superseded by Phase 8.
+
+## Phase 8: independent review (23:05) and resolution
+
+A fresh reviewer, given only the repository, checked numbers against the raw records, the verdict logic against the
+freeze history, the physics and the commit metadata. It traced over 25 numbers to raw and confirmed:
+- 594/594 records, 0 rejected, no rerun;
+- §3 unchanged since 2026-12-12;
+- predictions.csv reproducible;
+- no AI-tool names in any commit.
+
+18 points; resolution:
+
+| # | Point | Resolution |
+| --- | --- | --- |
+| 1 | G16 rating rule loosened after the ghybrid data (`e533bbe`, 21:46) | Accepted. Reverted to the 20:53 rule (`dbf4442`): G16 failed. The lead's 21:45 call was post-hoc. |
+| 2 | The DDR step is contradicted by q6 (4 readers on CPUs 1–4 next to a chaser read 56.1 GB/s) | Accepted, checked in the records (same 2 GiB, policy and kernel). "Hardware, not harness" removed; `q1c_context.csv` added (`50f168d`); a discriminating run listed as needed. |
+| 3 | Energy compared across scopes (526 package per useful byte against 679 package + DRAM per controller byte) | Accepted, recomputed from raw: 560–563 in the thesis's scope; 526 against the Quadrant anchor's 634 in package per useful byte. |
+| 4 | Verbatim test broken by the §5 table | Accepted (`eac1888`). |
+| 5 | Quadrant launch minimum not applied | Accepted (`b602fe1`): 46 comparisons now "reference has 1 launch". |
+| 6 | P6b uses 1-launch Quadrant latencies | Accepted (`2d1af3c`): inconclusive. |
+| 7 | Remote concurrency inferred from idle latency | Accepted: with the loaded 594 ns it is about 29 lines per core against about 40 locally; the claim is struck through in Phase 6. |
+| 8 | Cross-node differences still read as mode effects | Accepted: "SNC4 on hbm13 higher; mode and node not separable" everywhere; supporting observations labelled (e), none decisive, each with its caveat. Proposal 4 gives the Quadrant Triad as 1,130–1,173 (three campaigns); `QUADRANT_REFERENCE.md` mislabels 1,129.9 as supersede, which is left as found (reference file, not this campaign's) and noted here. |
+| 9 | Per-GHz factor within thermal and clock-source error | Accepted (`578865d`): ±4% resolution, factors inside it flagged. |
+| 10 | P1a held on a cross-node "no difference" while P6a is inconclusive | Accepted (`b34424e`): one cross-node rule, P1a, P4f and P6a inconclusive; dead branch removed. |
+| 11 | P4e should be failed (3× miss) | Declined: the four-level rule (statement holds, range missed, miss stated) gives partly held; changing it for one case would repeat point 1. |
+| 12 | "Equal package power" for the Triad | Accepted: "similar, 357–363 W". |
+| 13 | Little's law on Quadrant's 116 ns; DDR ratio on the wrong divisor | Accepted (`aba7fa5`): measured 104 ns; "about a quarter of Quadrant's socket DDR (262–268)". |
+| 14 | P7 against another block's anchor; P3e mixes clipping and core count | Accepted (`2b674ba`): same-block anchor (const +4.9%), P3e caveat. |
+| 15 | Freeze timeline wording | Accepted: exact commit times in `TWO_MODES.md` §5.6, status line updated. The §3.2 heading's "19:45" is left as frozen; §5.6 gives 19:38. |
+| 16 | Numbers not matching raw medians | Accepted: all corrected in FINDINGS, proposals and log. |
+| 17 | campaign.json lacks the code commit; mixed time zones | Accepted as a harness gap for the next campaign, not fixed here (the fetched records are not edited). |
+| 18 | Site details in older raw campaigns (September–October) | Outside this branch; proposed to Lucian as a separate task (extend `scrub_raw.py`, re-scrub; history rewrite is his call). |
+
+Final totals: 40 predictions, 15 held, 6 partly held, 11 failed, 8 inconclusive.
 
 ## Jobs
 

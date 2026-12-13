@@ -6,8 +6,8 @@ here; Lucian decides what goes in. Each proposal names the passage, the change a
 `configs/two_modes.json`; the evaluation is `docs/TWO_MODES.md` §5 and the findings are `docs/SNC4_FINDINGS.md`.
 
 Every Quadrant number in the thesis comes from cresco8-hbm14 and every SNC4 number from cresco8-hbm13. A cross-mode
-difference is never stated as a mode effect: it is "SNC4 higher (× r), can't separate mode from node", with the
-evidence that points to the mode given separately (`TWO_MODES.md` §5.1, `SNC4_FINDINGS.md` §9).
+difference is never stated as a mode effect: it is "SNC4 on hbm13 higher (× r); mode and node not separable", with
+the observations consistent with a mode effect listed separately and labelled estimated (`SNC4_FINDINGS.md` §9).
 
 ## 1. State the clustering mode in the scope (summary, claims row 1)
 
@@ -22,18 +22,19 @@ evidence that points to the mode given separately (`TWO_MODES.md` §5.1, `SNC4_F
 ## 2. Socket bandwidth depends on the clustering mode (summary "Steady bandwidth", claims row 2)
 
 - **Change.** After the HBM 56-core rate, add one sentence. Under SNC4, with one process per domain bound to its own
-  HBM node, socket 0 reads 691–705 GB/s (m) at the same locked PL1 350 W and with the PCU clipping 100%, against 571
+  HBM node, socket 0 reads 691–702 GB/s (m, block medians) at the same locked PL1 350 W and with the PCU clipping 100%, against 571
   GB/s (m) on Quadrant hbm14 (`flat-bandwidth-search-20261101T112108Z`).
-- **How to state it.** 1.21× on socket 0 and 1.16× on socket 1, socket-matched (d), beyond Quadrant's 9.7%
-  campaign spread. Formally it cannot be separated from the node (different chips). The evidence points to the mode (e):
-  - unclipped domains read alike on both nodes (within 1–3%);
-  - the sockets of one node differ by ≤ 3% in clipped GB/s;
+- **How to state it.** 1.20–1.23× on socket 0 and 1.16–1.18× on socket 1, socket-matched (d), beyond Quadrant's
+  9.7% campaign spread. It cannot be separated from the node (different machines). Consistent with a mode effect, none
+  decisive (e):
+  - the sockets of one node differ by ≤ 3.4% in clipped GB/s (this bounds chip variation within a node, not cooling or
+    firmware differences between nodes);
   - both hbm13 sockets move 1.04–1.17× more controller bytes per uncore cycle than either hbm14 socket;
   - TinyLlama.c decode on hbm13 itself is 1.175× faster with SNC4 domain ranks.
 
-  Do not state a mode share. The per-GHz factor also varies by 6–11% between the two sockets of hbm13.
-- **Unclipped.** One domain alone reads like Quadrant's 14 cores: 222 against 225 GB/s (m), with a per-GHz factor of
-  1.01 (d).
+  Do not state a mode share. The per-GHz factor also varies by 5–11% between the two sockets of hbm13.
+- **Unclipped.** One domain alone reads about like Quadrant's 14 cores: 222 against 225 GB/s (m). That compares one
+  local stack with a hash over four, so it does not show the chips are alike.
 - **Why it matters.** It narrows "the HBM plateau is set by power" to "the plateau is set by power **and** by how far
   each line travels on the mesh". Quadrant's hash sends most lines to another tile.
 
@@ -42,26 +43,29 @@ evidence that points to the mode given separately (`TWO_MODES.md` §5.1, `SNC4_F
 - **Passage.** Summary, "Defensible mechanism" ("… They leave the relative roles of mesh links, controller queues
   and component-level power unresolved").
 - **Change.** Keep the power-limit statement and add the SNC4 control, worded as consistent with, not proof of. At
-  equal package power (363 W), SNC4 on hbm13 moves 1.04–1.17× (read, per socket) and about 1.27× (Triad, socket 0)
+  similar package power (357–363 W), SNC4 on hbm13 moves 1.04–1.17× (read, per socket) and about 1.27× (Triad, socket 0)
   more controller bytes per uncore cycle than Quadrant on hbm14 (d). That is consistent with mesh distance being part
-  of the cost per byte under clipping, but the two nodes' chips differ (hbm13's own sockets differ by 6–11% per
-  cycle), so the mesh role is suggested, not isolated.
+  of the cost per byte under clipping, but the two nodes' chips differ (hbm13's own sockets differ by 5–11% per
+  cycle, and the quantity moves about 3.5% with die temperature within one case), so the mesh role is suggested, not
+  isolated.
 - **Evidence.** `data/processed/two_modes/decomposition.csv`.
 
-## 4. Reguly's SNC4 figure is now reproduced (summary, literature paragraph)
+## 4. Reguly's SNC4 figure is now matched on this machine (summary, literature paragraph)
 
 - **Passage.** "Reguly reported 1,446 GB/s … The comparison helps establish configuration sensitivity. It mixes
   benchmark, memory mode, clustering and thread policy."
-- **Change.** Add: on this machine, Flat + SNC4 with one process per domain reaches 1,460 GB/s (m) for the two-socket
-  Triad (8 domains × 14 cores, random data, useful bytes, `snc4-twomodes_q2q5-20261213T183458Z`), within 1% of
-  Reguly's 1,446 GB/s. The closest Quadrant counterpart is 1,130 GB/s (m, `flat-thesis-20261011T183750Z`, two-socket Triad). Clustering mode accounts for most of the
-  difference that the current text attributes to a mix of causes. Benchmark (BabelStream against the native kernel)
-  and memory mode (HBM-only against Flat) still differ, so state it as "consistent with", not "explains".
+- **Change.** Add: on hbm13, Flat + SNC4 with one process per domain reaches 1,461 GB/s (m) for the two-socket Triad
+  (8 domains × 14 cores, random data, useful bytes, `snc4-twomodes_q2q5-20261213T183458Z`), 1.0% above Reguly's
+  1,446 GB/s. The three Quadrant thesis campaigns on hbm14 give 1,130–1,173 GB/s (m, `flat-thesis-20261011T180753Z`,
+  `…182357Z`, `…183750Z`). Clustering is one of the configuration differences the current text lists; it cannot be
+  separated here from the node, and benchmark (BabelStream against the native kernel) and memory mode (HBM-only
+  against Flat) still differ. State it as "consistent with", not "explains".
 
-## 5. Latency: SNC4 removes the average mesh hop (claims row "Does HBM lower dependent-load latency?")
+## 5. Latency under SNC4 (claims row "Does HBM lower dependent-load latency?")
 
 - **Change.** Add the SNC4 idle latencies (m):
-  - local HBM 127 ns and local DDR 104 ns, about 12 ns below Quadrant's 139.5 and 116.1;
+  - local HBM 127 ns and local DDR 104 ns, about 12 ns below Quadrant's 139.5 and 116.1 on hbm14 (single-launch
+    references; mode and node not separable; a shorter mesh path is a candidate, e);
   - cross-tile HBM 139 ns and DDR 114 ns, equal to Quadrant's averages;
   - cross-socket HBM 248 ns and DDR 221 ns.
 - **What does not change.** The thesis claim that HBM is slower than DDR at idle and faster under load holds in both
@@ -81,9 +85,11 @@ evidence that points to the mode given separately (`TWO_MODES.md` §5.1, `SNC4_F
 
 ## 7. Energy per byte (claims row "Does higher local bandwidth reduce energy per streamed byte?")
 
-- **Change.** Add: at 56 cores the SNC4 read costs 526 pJ per useful byte (d, socket-0 package), against the
-  thesis's 679 for Quadrant. The package power is the same, so the energy follows the bandwidth.
-- **Label.** Node caveat as in proposal 2.
+- **Change.** Add, in the thesis's own scope (RAPL package + DRAM, per controller byte, computing socket): the SNC4
+  56-core read on hbm13 costs 560–563 pJ/B (d) against the thesis's 679 for Quadrant. In package per useful byte it is
+  526 against 634 for the Quadrant anchor on hbm14 (362 W / 571 GB/s). The package power is the same in both, so the
+  energy follows the bandwidth.
+- **Label.** Node caveat as in proposal 2; never mix the two scopes.
 
 ## 8. Data pattern (summary "Steady bandwidth", E6 sentence)
 
@@ -92,8 +98,9 @@ evidence that points to the mode given separately (`TWO_MODES.md` §5.1, `SNC4_F
 
 ## 9. New observations with no thesis counterpart (proposed as a short SNC4 section or an appendix)
 
-- **One-domain DDR read step:** 19.4 / 37.4 / 39.8 / 39.8 / 52.4 / 64.6 / 68.2 GB/s for 1–7 cores (m), the same with
-  4 KiB pages. Four cores barely beat two; the mechanism is not identified.
+- **One-domain DDR read step:** do not report yet. 19.4 / 37.4 / 39.8 / 39.8 / 52.4 / 64.6 / 68.2 GB/s for 1–7 cores
+  (m), the same with 4 KiB pages, but 4 readers on other CPUs next to a pointer chaser read 56.1 GB/s (q6), so it is
+  not yet known whether this is a hardware effect.
 - **Hybrid interference:** DDR readers that saturate their domain's 2 channels slow the HBM readers of the same
   domain to 0.41–0.85× (m). Neither power nor placement explains it; the mechanism is estimated.
 - **Hybrid split:** on one unclipped domain 12 HBM + 2 DDR cores read 1.07× HBM-only (m); under the socket clip no

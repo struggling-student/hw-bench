@@ -123,7 +123,7 @@ if not listed:
 SECTION_TABLES = ['cases', 'comparison', 'drift', 'audit_blocks', 'node_state', 'snc4_q1', 'snc4_q2', 'snc4_q3', 'rank_q3',
                   'snc4_q4', 'q4_thp', 'snc4_q5', 'snc4_q6', 'snc4_q7', 'snc4_q8', 'q8_shares', 'q9', 'q1b', 'q4b',
                   'q4b_all', 'q6b', 'q9b', 'q10', 'q11', 'decomposition', 'node_confound', 'triad_read', 'limitations',
-                  'ctrl_useful', 'q1c', 'q4b_classes', 'q9_members', 'socket_spread']
+                  'ctrl_useful', 'q1c', 'q1c_context', 'q4b_classes', 'q9_members', 'socket_spread']
 if listed:
     for name, frame in dict(launches=runs, acceptance=audit_all, predictions=predictions,
                             labels=tm.label_table(*tables.values(), predictions, synthetic=SYNTHETIC),
@@ -190,11 +190,18 @@ if ready(q1, 'Q1 (block q1)'):
 """),
         md("""### 3b. The one-domain DDR read step (Q1c, labelled diagnostic)
 
-q1 measured the one-domain DDR read at k = 1, 2, 4, 7, 10 and 14 cores; four cores barely beat two. `ghybrid` adds k = 3, 5, 6 and k = 4 with THP off (G16 and G17, §3.2, frozen before it ran). Per core the rate is derived; `lines_per_core` (estimated) is the concurrency of one core by Little's law at k ≤ 2 with §3.2's 116 ns basis; `effective_latency_ns` (derived) is the latency each core would see at that concurrency, so a step in it is the step in the rate. With the measured SNC4 idle local DDR latency (q6, 104 ns) the lines drop to about 31 and every effective latency scales by 104/116."""),
+q1 measured the one-domain DDR read at k = 1, 2, 4, 7, 10 and 14 cores; four cores barely beat two. `ghybrid` adds k = 3, 5, 6 and k = 4 with THP off (G16 and G17, §3.2, frozen before it ran). Per core the rate is derived; `lines_per_core` (estimated) is the concurrency of one core by Little's law at k ≤ 2, with the measured SNC4 idle local DDR latency (`idle_ns`, q6 `q6_latency_local_ddr_n00`, about 104 ns; `idle_basis` names the source). §3.2's 116 ns, and its "about 34 lines", were Quadrant's idle DDR latency. `effective_latency_ns` (derived) is the latency each core would see at that concurrency, so a step in it is the step in the rate."""),
         code("""q1c = tables['q1c']
 if ready(q1c[q1c.status.ne('no data yet')], 'Q1c (blocks q1 and ghybrid)'):
     table(q1c)
     say('Cases not measured yet: ' + (', '.join(f"`{n}`" for n in q1c[q1c.status.eq('no data yet')].name) or 'none') + '.')
+"""),
+        md("""### 3c. Four DDR readers on one domain, wherever they ran
+
+Every SNC4 measurement of 4 cores reading DDR on one domain (useful GB/s of that member, measured): its CPUs, the memory it reads, and the other active cores on the same domain in that case (`other_active`). The q1 and q3b readers on CPUs 0–3 (alone on the domain) read about 39.7–39.8 GB/s, at k = 4 in the step. The q9 and ghybrid h10 DDR members on CPUs 10–13 run beside 10 HBM readers on the same domain. The q6 neighbour set (4 readers on CPUs 1–4 plus a dependent-load chaser on CPU 0) reads 56.1 GB/s from its own DDR, and 51.8 from the tile neighbour's: the step is not a function of the reader count alone. Its mechanism, and the harness's role in it, are not explained by these data."""),
+        code("""q1c_context = tables['q1c_context']
+if ready(q1c_context, 'the 4-reader DDR context (blocks q1, q3b, q6, q9, ghybrid)'):
+    table(q1c_context)
 """),
         md("""## 4. Domains streaming at once (Q2)
 
@@ -284,7 +291,7 @@ if ready(q6, 'Q6 (block q6)'):
 """),
         md("""## 9. Data pattern (Q7)
 
-Constants and zeros in three control cells against the same cell with random data. `random_over_pattern` below 1 means random data delivers less (derived)."""),
+Constants and zeros in three control cells against the same cell with random data. `random_over_pattern` below 1 means random data delivers less (derived). The 56-core cell's random base is the q7q8 block's own anchor (`random_name`), run in the same allocation; the other two cells have no same-block random case and use q1/q3's."""),
         code("""q7 = tables['snc4_q7']
 if ready(q7, 'Q7 (block q7q8)'):
     table(q7)
@@ -405,7 +412,7 @@ if ready(q11, 'Q11 (block gplace)'):
 """),
         md("""## 13. SNC4 against the Quadrant reference
 
-Every SNC4 case with its Quadrant reference value, the ratio (derived), the match quality, the confounds and the verdict. Every Quadrant reference ran on cresco8-hbm14 (`quadrant_node_states.csv`, column `node`) and every SNC4 campaign on cresco8-hbm13, so every case carries the **different-node confound**, which no Quadrant campaign spread bounds (the 9.7% of the 56-core read is campaign-to-campaign spread on hbm14, not chip-to-chip variation). No GB/s difference therefore reads plain "SNC4 higher". Verdicts: "no difference (within 5%)"; "can't separate mode from node" when a bounded confound (`confound_bound`, estimated; `inf` for a different CPU layout or kernel) explains the difference; otherwise, clipped on both sides, "SNC4 higher (× r, beyond the 9.7% Quadrant campaign spread); can't separate mode from node" (or "bounded confounds" when the bound is not that spread), and elsewhere "SNC4 higher (× r; per core r ×); can't separate mode from node"; "no reference". For the clipped cases, `evidence` (estimated) lists what bounds a chip's share of the difference: (a) unclipped one-domain reads agree across the nodes, (b) clipped useful GB/s differs between the sockets of one node far less than the difference, (c) both sockets of hbm13 move more bytes per uncore cycle than the same socket of hbm14, (d) the same-node decode study. Indications, not a separation. Where controller and uncore counters exist on both sides, section 13b describes the ratio as clock × bytes per cycle × accounting, socket-matched; no factor is attributed to the mode. Aliases (`same_as`) repeat a measured case under a second name and are shown, not counted twice."""),
+Every SNC4 case with its Quadrant reference value, the ratio (derived), the match quality, the confounds and the verdict. Every Quadrant reference ran on cresco8-hbm14 (`quadrant_node_states.csv`, column `node`) and every SNC4 campaign on cresco8-hbm13, so every case carries the **different-node confound**, which no Quadrant campaign spread bounds (the 9.7% of the 56-core read is campaign-to-campaign spread on hbm14, not chip-to-chip variation). No GB/s difference therefore reads plain "SNC4 higher". Verdicts: "no difference (within 5%)"; "can't separate mode from node" when a bounded confound (`confound_bound`, estimated; `inf` for a different CPU layout or kernel) explains the difference; otherwise, clipped on both sides, "SNC4 higher (× r, beyond the 9.7% Quadrant campaign spread); can't separate mode from node" (or "bounded confounds" when the bound is not that spread), and elsewhere "SNC4 higher (× r; per core r ×); can't separate mode from node"; "reference has n launch(es); can't separate mode from node" when the Quadrant reference has fewer than 3 launches (`quadrant_launches`; the ratio is kept, but a comparison needs three launches on each side); "no reference". For the clipped cases, `evidence` (estimated) lists what bounds a chip's share of the difference: (a) unclipped one-domain reads agree across the nodes, (b) clipped useful GB/s differs between the sockets of one node far less than the difference, (c) both sockets of hbm13 move more bytes per uncore cycle than the same socket of hbm14, (d) the same-node decode study. Indications, not a separation. Where controller and uncore counters exist on both sides, section 13b describes the ratio as clock × bytes per cycle × accounting, socket-matched; no factor is attributed to the mode. Aliases (`same_as`) repeat a measured case under a second name and are shown, not counted twice."""),
         code("""comparison = tables['comparison']
 if ready(comparison, 'the comparison'):
     table(comparison[['name', 'question', 'metric', 'snc4_value', 'snc4_low', 'snc4_high', 'launches', 'quadrant_value',
@@ -436,12 +443,16 @@ Useful GB/s = uncore GHz × (controller GB/s per uncore GHz) × (useful ÷ contr
 * **controller GB/s per uncore GHz factor**: the bytes moved per uncore cycle;
 * **useful ÷ controller bytes factor**: the kernel's byte accounting.
 
-The split is a **description**: no factor is attributed to the mode. The uncore clock difference cannot be separated from the node (a different chip of the same SKU reaches a different clock at its limit), and now neither can the per-GHz factor: within hbm13 the two sockets differ by up to 11% in controller GB/s per uncore GHz while hbm14's agree within 0.4% (13c), so a chip moves the bytes per cycle too, and "a different chip shifts the clock, not the bytes per cycle" does not hold. Each row is socket-matched: SNC4 socket 0 against Quadrant socket 0 (the q2q5 anchor, the 56-core read and the rest), SNC4 socket 1 against Quadrant socket 1 (`q5_read_hbm_k14_s1`), and the two halves of the two-socket read (`q5_read_hbm_k14_d8`) against the two halves of the Quadrant two-socket read (`s01_split_h56`, per-socket controller CAS from the raw records of `flat-bandwidth-search-20261101T112108Z`). The product of the medians of the factors must reproduce the measured ratio: `residual` is the check. A case without counters on both sides has its per-core ratio instead. The Triad on 4 × 14 cores has no counters in its primary reference (`flat-thesis-20261011T183750Z`, one launch); its factors use the same harness's `flat-ustreams-20261019T205225Z` 56-core Triad (SSH, 19 October 2026; median of the steady windows with the socket-0 package within 2% of PL1, measured). P3f's uncore comparison has its own row for every clipped read (`P3f: SNC4 − Quadrant uncore clock (GHz)`)."""),
+The split is a **description**: no factor is attributed to the mode. The uncore clock difference cannot be separated from the node (a different chip of the same SKU reaches a different clock at its limit), and now neither can the per-GHz factor: within hbm13 the two sockets differ by up to 11% in controller GB/s per uncore GHz while hbm14's agree within 0.4% (13c), so a chip moves the bytes per cycle too, and "a different chip shifts the clock, not the bytes per cycle" does not hold. Each row is socket-matched: SNC4 socket 0 against Quadrant socket 0 (the q2q5 anchor, the 56-core read and the rest), SNC4 socket 1 against Quadrant socket 1 (`q5_read_hbm_k14_s1`), and the two halves of the two-socket read (`q5_read_hbm_k14_d8`) against the two halves of the Quadrant two-socket read (`s01_split_h56`, per-socket controller CAS from the raw records of `flat-bandwidth-search-20261101T112108Z`). The product of the medians of the factors must reproduce the measured ratio: `residual` is the check. **Resolution:** the clock and per-GHz factors resolve to about ±4% (`resolution`, estimated). On hbm13 the cooler first launch (about 59 °C) reads about 1.1% faster at a lower uncore clock than launches 2 and 3, and the CHA and turbostat uncore clocks differ by up to about 4%; a factor within 1 ± 0.04 is flagged "within resolution" (`clock_reading`, `per_ghz_reading`) and is not distinguished from 1. The figure shades that band. A case without counters on both sides has its per-core ratio instead. The Triad on 4 × 14 cores has no counters in its primary reference (`flat-thesis-20261011T183750Z`, one launch); its factors use the same harness's `flat-ustreams-20261019T205225Z` 56-core Triad (SSH, 19 October 2026; median of the steady windows with the socket-0 package within 2% of PL1, measured). P3f's uncore comparison has its own row for every clipped read (`P3f: SNC4 − Quadrant uncore clock (GHz)`)."""),
         code("""decomposition, node_rows = tables['decomposition'], tables['node_confound']
 if ready(decomposition, 'the factor split (counters on both sides)'):
     table(decomposition.drop(columns=['confounds']))
     worst = decomposition.residual.abs().max()
     say(f'**Check:** the product of the three factors reproduces every measured ratio within {worst:.2%} (derived).')
+    within = decomposition[decomposition.clock_reading.eq(tm.WITHIN_RESOLUTION) | decomposition.per_ghz_reading.eq(tm.WITHIN_RESOLUTION)]
+    say(f'**Within the ±{tm.FACTOR_RESOLUTION:.0%} resolution (estimated):** ' + ('; '.join(
+        f"`{r.name}` clock {r.clock_factor:.3f} ({r.clock_reading}), per GHz {r.per_ghz_factor:.3f} ({r.per_ghz_reading})"
+        for r in within.itertuples()) or 'no row') + '.')
     figure(tm.decomposition_figure(decomposition, PALETTE), 'node_confound_factors')
 if ready(node_rows, 'the node-confound rows'):
     table(node_rows)
