@@ -2547,11 +2547,41 @@ def build_snc4_tables(runs: pd.DataFrame, reference: pd.DataFrame | None = None,
         q10=placement_table(cases), q11=capacity_table(cases),
         decomposition=decomposition_table(comparison), node_confound=node_confound_table(comparison),
         triad_read=triad_read_table(cases, comparison, quadrant_pairs, counters),
+        limitations=limitations_table(runs, comparison),
     )
     if len(tables["snc4_q5"]):
         tables["snc4_q5"] = _q5_reference(tables["snc4_q5"], comparison)
     tables["snc4_q8"] = _q8_reference(q8, comparison) if len(q8) else q8
     return tables
+
+
+LIMITATION_COLUMNS = ["limitation", "snc4", "quadrant", "label", "effect"]
+
+
+def limitations_table(runs: pd.DataFrame, comparison: pd.DataFrame) -> pd.DataFrame:
+    """Measurement limitations that hold in both modes and change no verdict.
+
+    Package power above PL1: socket-0 package W of the clipped launches (PCU clipping ≥ 90%), SNC4 per launch
+    and Quadrant per reference campaign (measured).
+    """
+
+    rows = []
+    snc4 = runs[runs["mode"].eq("snc4") & runs.pcu_clip.ge(CLIPPED)].pkg_w.dropna() \
+        if runs is not None and len(runs) and "pcu_clip" in runs else pd.Series(dtype=float)
+    quadrant = []
+    if comparison is not None and len(comparison):
+        clipped = comparison[comparison.quadrant_pcu_clip.astype(float).ge(CLIPPED) & comparison.quadrant_pkg_w.notna()]
+        for campaign, group in clipped.groupby("quadrant_campaign"):
+            w = group.quadrant_pkg_w.astype(float)
+            quadrant.append(f"{w.min():.1f}–{w.max():.1f} W ({campaign})")
+    if len(snc4) or quadrant:
+        rows.append(dict(
+            limitation=f"socket-0 package power reads above PL1 = {PL1_W:.0f} W while the PCU clips",
+            snc4=f"{snc4.min():.1f}–{snc4.max():.1f} W over {len(snc4)} clipped launches" if len(snc4) else "—",
+            quadrant="; ".join(quadrant) or "—", label="measured (RAPL package energy over the windows)",
+            effect="the same in both modes on the Slurm campaigns (the SSH stream_gap campaign reads 350–352 W); "
+                   "cause not identified; not a mode effect. No verdict changes."))
+    return pd.DataFrame(rows, columns=LIMITATION_COLUMNS)
 
 
 DECOMPOSITION_COLUMNS = [

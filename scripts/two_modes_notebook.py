@@ -121,7 +121,7 @@ if not listed:
         'to analyse. List the fetched block campaigns there, by mode, and rebuild this notebook.')
 SECTION_TABLES = ['cases', 'comparison', 'drift', 'audit_blocks', 'node_state', 'snc4_q1', 'snc4_q2', 'snc4_q3', 'rank_q3',
                   'snc4_q4', 'q4_thp', 'snc4_q5', 'snc4_q6', 'snc4_q7', 'snc4_q8', 'q8_shares', 'q9', 'q1b', 'q4b',
-                  'q4b_all', 'q6b', 'q9b', 'q10', 'q11', 'decomposition', 'node_confound', 'triad_read']
+                  'q4b_all', 'q6b', 'q9b', 'q10', 'q11', 'decomposition', 'node_confound', 'triad_read', 'limitations']
 if listed:
     for name, frame in dict(launches=runs, acceptance=audit_all, predictions=predictions,
                             labels=tm.label_table(*tables.values(), predictions, synthetic=SYNTHETIC),
@@ -157,6 +157,9 @@ if ready(state, 'the SNC4 node state'):
 if len(quadrant_states):
     table(quadrant_states[['campaign', 'date', 'launch_method', 'cpufreq_driver_governor', 'idle_pkg_w_s0_s1',
                            'uncore_ghz_at_rest', 'pl1_pl2', 'cells_used']])
+if len(tables['limitations']):
+    say('**Limitation (measured, both modes):** the package power read while clipped is above PL1; it changes no verdict.')
+    table(tables['limitations'])
 """),
         md("""## 2. Data audit and drift
 

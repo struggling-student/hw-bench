@@ -219,6 +219,16 @@ def test_triad_against_read_in_both_modes(tmp_path):
     assert tm.triad_read_table(pd.DataFrame(), pd.DataFrame()).empty
 
 
+def test_limitation_row_for_package_power_above_pl1():
+    runs = pd.DataFrame([dict(mode="snc4", pcu_clip=c, pkg_w=w) for c, w in ((1.0, 362.7), (0.95, 364.8), (0.2, 340.0))])
+    comparison = pd.DataFrame([dict(quadrant_pcu_clip=0.988, quadrant_pkg_w=362.3, quadrant_campaign="search"),
+                               dict(quadrant_pcu_clip=0.0, quadrant_pkg_w=342.9, quadrant_campaign="search")])
+    out = tm.limitations_table(runs, comparison).iloc[0]
+    assert out.snc4 == "362.7–364.8 W over 2 clipped launches" and out.quadrant == "362.3–362.3 W (search)"
+    assert out.label.startswith("measured") and "No verdict changes" in out.effect
+    assert tm.limitations_table(pd.DataFrame(), pd.DataFrame()).empty
+
+
 def test_repository_reference_loads_and_every_row_has_a_known_quality():
     ref = tm.load_reference(ROOT)
     assert len(ref) and set(ref.match_quality) <= {"close", "none", "exact"}
