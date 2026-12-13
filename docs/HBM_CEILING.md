@@ -145,3 +145,33 @@ pages are reserved on any node (2 MiB and 1 GiB pools 0); THP `always`. BMC powe
 **Sampling probes (idle node).** perf accepts `-I 10` with `FAST_EVENTS`; the real interval is 11.6 ms (86
 intervals in 1 s: each read takes about 1.6 ms), and `msr/aperf/` and `msr/mperf/` count per socket. turbostat runs
 at 10.3 ms intervals. Both resolutions are usable for the burst test.
+
+### 2.2 `e7c` (job 6101229, `flat-nocap_e7c-20261213T175157Z`, 17:52–18:02)
+
+54 of 54 launches accepted (0 wrong, no thermal-limit cycles, ≥ 5 phase intervals). Reduction:
+`analysis/ceiling/e7c_compare.py`, E7c's own convention (`uncore.kernel_phase(..., write_cap=None)`) on both
+campaigns, because these launches carry only about 3.6 s of kernel (the 2 s steady window of `launches.py` would leave
+9–14 intervals). It reproduces the October baseline (Copy 657.3 / 639.6, 28 cores 452.4 / 439.9 GB/s kernel / ctrl).
+
+| HBM, socket 0 (constants unless stated) | Oct kernel | Dec kernel [range] | Dec/Oct | Oct / Dec ctrl | Oct / Dec uncore GHz | Dec pkg W | Dec ctrl/GHz |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| Copy NT (1 read per write) | 657.3 | **673.8** [673.6–675.3] | 1.025 | 639.6 / 670.6 | 1.74 / 1.84 | 374 | 364 |
+| Triad NT (reference) | 641.4 | 640.0 [639.2–640.7] | 0.998 | 621.3 / 627.3 | 1.68 / 1.69 | 359 | 370 |
+| Triad NT, 67-line stagger | 647.6 | 641.9 [640.0–643.4] | 0.991 | 631.9 / 627.5 | 1.68 / 1.68 | 359 | 373 |
+| 4 reads per write | 601.9 | 613.7 [611.1–615.1] | 1.020 | 590.3 / 600.6 | 1.65 / 1.69 | 356 | 356 |
+| read-only | 579.7 | 592.7 [590.7–598.1] | 1.022 | 576.2 / 595.3 | 1.64 / 1.68 | 368 | 354 |
+| Triad, varied data | 576.2 | 587.1 [575.6–591.6] | 1.019 | 567.7 / 576.9 | 1.53 / 1.56 | 361 | 369 |
+| Triad, ymm / ordinary stores | 635.0 / 636.8 | 632.4 / 623.8 | 0.996 / 0.980 | 622.6 / 630.9; 590.4 / 597.3 | 1.68 / 1.70; 1.65 / 1.66 | 363 / 354 | 370 / 360 |
+| Triad, 52 / 48 / 42 / 36 / 28 cores | 637.7 / 617.7 / 597.1 / 524.9 / 452.4 | 632.9 / 630.5 / 593.7 / 532.4 / 453.7 | 0.99–1.02 | — | 1.76→1.78 … 2.17→2.19 | 356–360 | 347 / 325 / 290 / 247 / 198 |
+| DDR, all 6 configurations | | | 0.999–1.000 | | | | |
+
+PCU power clipping 100% in every HBM configuration (0% only for the DDR Copy and DDR 28-core cases).
+
+**Against the predictions.** Dec/Oct for HBM: predicted 0.94–1.01, measured 0.980–1.025: six configurations miss
+on the high side by up to 1.5 points (Copy 1.025, read 1.022, 48 cores 1.021, 4 reads 1.020, varied 1.019, 36 cores
+1.014), all within the 5% level, so none is an effect. Copy: predicted 620–660, measured 673.8 (miss, +2%). κ at
+52–56 cores 347–373 (predicted 340–385: hit). Uncore at 28 / 36 cores 2.19 / 2.06 GHz (hit). DDR 0.999–1.000 (hit).
+
+**Caveat on short launches.** The package medians here are 354–374 W, not 350: a 3.6 s launch spends its first second
+above PL1 (the 1 s running average starts from the previous launch's idle gap). Short-launch rates are therefore
+slightly optimistic against sustained ones; the time-based lever blocks (6 s) and `sustained` (120 s) bound this.
