@@ -272,6 +272,17 @@ Quadrant hashes each line to any tile. DDR latency doubles with 4 neighbours, co
 
 - 20:15 submitted `q7q8`: job **6101253**, campaign `snc4-twomodes_q7q8-20261213T191544Z`.
 
+### q7q8 (job 6101253, 20:15–20:28, `COMPLETED`)
+
+QA: 45 of 45 accepted, no flags; timing ratio 1.00; anchors 704.1 / 694.7 / 696.6 GB/s (0.99–1.00 of every earlier
+block); package ≤ 68 °C. Added to `configs/two_modes.json`. First reading (measured): Q7, constant or zero data
+against random at 56 cores 732–740 against 697 GB/s (+5%, uncore 1.80 against 1.70 GHz), at 4 × 8 cores 531–533
+against 518 (+3%), on one unclipped domain 222–225 against 222 (no difference). Same direction as Quadrant's E6, which
+moved 531 → 580 (+9%). Q8, one domain at a time: DDR 67.2 GB/s on each of the 4 domains; HBM 218–228 GB/s (s0d1
+lowest, s0d2/s0d3 highest), a 4% spread. Per-box shares go to the analysis.
+
+- 20:29 submitted `q9`: job **6101255**, campaign `snc4-twomodes_q9-20261213T192922Z`.
+
 ### Analysis review 1 (19:20): notebook 08 merged (`c7a0416`…`b5c1765`)
 
 Rejected in the first draft and fixed:
@@ -306,4 +317,5 @@ table. Accepted rating choices: P3d is rated on SNC4 alone (its statement names 
 | 6101239 | q2q5 | `snc4-twomodes_q2q5-20261213T183458Z` | 19:35 | COMPLETED 19:35–19:39; 15/15 accepted |
 | 6101240 | q4 | `snc4-twomodes_q4-20261213T184032Z` | 19:40 | COMPLETED 19:41–19:47; 21/21 accepted |
 | 6101246 | q6 | `snc4-twomodes_q6-20261213T185207Z` | 19:52 | COMPLETED 19:52–20:13; 57/57 accepted |
-| 6101253 | q7q8 | `snc4-twomodes_q7q8-20261213T191544Z` | 20:15 | running |
+| 6101253 | q7q8 | `snc4-twomodes_q7q8-20261213T191544Z` | 20:15 | COMPLETED 20:15–20:28; 45/45 accepted |
+| 6101255 | q9 | `snc4-twomodes_q9-20261213T192922Z` | 20:29 | running |
