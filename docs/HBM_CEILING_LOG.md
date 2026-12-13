@@ -82,3 +82,11 @@ campaign ids are the directory names under `data/raw/nocap/`.
   for a core-clock cap become the most informative items. Uncore readings > 2.5 GHz occur only in onset intervals
   (timing artefact) and are excluded.
 - 18:48 `mix` submitted: job 6101243, `flat-nocap_mix-20261213T184750Z`.
+- 18:58 `mix` (job 6101243, `flat-nocap_mix-20261213T184750Z`) COMPLETED 18:48–18:58, 42/42 accepted; fetched,
+  scrubbed. **Bug check:** the read's median-pass rate was 3–4% above its controller bytes. Traced to the median of a
+  skewed per-pass distribution (14 ms passes); timings themselves exact (passes are barrier-closed parallel regions,
+  summed times = span). Fixed in the reduction, not by rerunning: `launches.py` gains `useful_gbs` (bytes over time
+  in the steady window), used for every lever comparison from here on; median kept as a column. Tests green (520).
+  Result: Copy-shaped traffic is the one traffic lever that passes the 5% rule (+12.4% useful over the read, random
+  data; best 652.3 useful with constants). Write-only NT runs the uncore at 2.09 GHz but at κ 240 (499 GB/s).
+- 18:58 `conc` submitted: job 6101247, `flat-nocap_conc-20261213T185840Z`.

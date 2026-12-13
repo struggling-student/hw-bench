@@ -277,3 +277,57 @@ peak 642, single-interval peak 730 (miss on the bin median, inside on the single
 380–420 (392: hit), κ 150–175 (164: hit). Kernel against controller within 5%: hit. The central assumption behind
 the burst predictions, that the above-PL1 headroom would raise the uncore clock, is **wrong**: on this node the PCU
 spends it on the core clock.
+
+### 2.6 `mix` (job 6101243, `flat-nocap_mix-20261213T184750Z`, 18:48–18:58)
+
+42 of 42 launches accepted (0 wrong, 0 thermal-limit cycles, max package 58 °C). All 56 cores on socket 0, HBM,
+6 s per launch, 3 rotated repeats; `useful` is useful (modelled) bytes over the time of the passes inside the steady
+window (see the reduction note below), `ctrl` the controller bytes of socket 0 in the same window.
+
+| Traffic (56 cores, random unless stated) | useful GB/s [range] | ctrl GB/s | uncore GHz | Bzy MHz | pkg W | ctrl/GHz | Δ useful vs read |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| read (reference) | 543.1 [541.4–555.3] | 543.1 | 1.56 | 1767 | 351 | 349 | — |
+| 4 reads : 1 NT write | 541.5 [541.0–542.7] | 541.3 | 1.53 | 1666 | 347 | 354 | −0.3% |
+| 3 : 1 NT | 561.6 [559.7–565.5] | 560.9 | 1.54 | 1585 | 348 | 365 | +3.4% |
+| 2 : 1 NT (Triad shape) | 571.8 [570.7–574.1] | 564.3 | 1.54 | 1544 | 349 | 369 | +5.3% |
+| **1 : 1 NT (Copy shape)** | **610.7 [609.5–617.6]** | 602.2 | 1.64 | 2105 | 349 | 369 | **+12.4%** |
+| 2 : 1 ordinary stores | 561.5 [561.1–564.6] | 558.9 | 1.50 | 1599 | 349 | 375 | +3.4% |
+| 1 : 1 ordinary stores | 599.5 [598.0–599.9] | 590.5 | 1.55 | 1918 | 349 | 380 | +10.4% |
+| write only, NT (constant written) | 499.3 [498.5–500.5] | 499.6 | 2.09 | 2600 | 348 | 240 | −8.1% |
+| write only, ordinary stores | 481.8 [480.5–483.5] | 462.5 | 1.91 | 2558 | 348 | 241 | −11.3% |
+| read, constants | 583.6 [581.0–585.1] | 578.3 | 1.65 | 1908 | 350 | 351 | +7.5% |
+| 1 : 1 NT, constants | **652.3** [650.9–653.4] | 641.5 | 1.73 | 2212 | 349 | 371 | +20.1% |
+| 2 : 1 / 3 : 1 / 4 : 1 NT, constants | 628.9 / 610.2 / 587.5 | 622.9 / 609.0 / 586.9 | 1.68 / 1.67 / 1.65 | | 348–350 | 371 / 364 / 355 | |
+
+PCU power clipping 100% in every configuration. Decision rule (more than 5% over the same-block reference, launch
+ranges apart, consistent with controller bytes): **Copy-shaped traffic (1 : 1, NT or ordinary) passes** (+12.4% and
++10.4% useful, +10.9% and +8.7% controller); 2 : 1 NT passes narrowly (+5.3% useful, but only +3.9% controller: not
+consistent, so not counted); constants against random are a data-pattern effect (section 2.10), not a traffic lever.
+The gain of the Copy shape has two parts: κ is 6% higher than for the read (369 against 349: a read and a write per
+line pair keep the controllers busier per uncore cycle) and the uncore runs 5% faster at the same 350 W. Write-only
+traffic shows the opposite: the uncore runs at 1.9–2.1 GHz but κ falls to 240, so the controllers, not the uncore
+clock, limit pure writes.
+
+**Write-allocate.** Ordinary (non-NT) full-line 512-bit stores generate no read-for-ownership traffic: controller
+bytes equal the useful bytes for Copy and Triad with ordinary stores (−1.5%, −0.5%) and are *below* them for pure
+writes (462.5 against 481.8, −4%). The 4% gap of the pure-write case is not explained (the kernel's useful bytes are
+exact; possibly writes still resident in the LLC at the window edges or a write-CAS counting gap); it is the largest
+controller/useful disagreement of the campaign and is reported, not used.
+
+**Reduction note (bug found and fixed before use).** With the median-pass convention (`kernel`, as E6/E7) the read
+came out 3–4% *above* its controller bytes (601.0 against 578.3), which is impossible for an 8 GiB array. Cause:
+the per-pass rates of 14 ms read passes are skewed (5th/50th/95th percentile 504 / 601 / 656 GB/s) and their
+median overstates the throughput; each pass is its own parallel region with an implicit barrier, and the pass times
+add up to the launch span, so bytes over time (the mean) is exact. `launches.py` now reports `useful_gbs`, bytes
+over time of the passes in the same steady window as perf, and the median as before. With it, useful and controller
+bytes agree within −1.5% to +1.3% across all NT and read configurations of this block. Anchor values under this
+reduction: constants 573.1, random 534.9 useful GB/s (median-pass 569.4 / 524.4; controller unchanged).
+
+**Against the predictions** (scored on useful GB/s; the predictions said "kernel"). Read random 515–535 → 543.1
+(miss, +1.5%); read constants 560–580 → 583.6 (miss, +0.6%); 4 : 1 random 545–575 → 541.5 (miss, −0.6%), constants
+585–615 → 587.5 (hit); 3 : 1 560–595 / 610–640 → 561.6 / 610.2 (hit / hit); 2 : 1 570–600 / 625–650 → 571.8 / 628.9
+(hit / hit); 1 : 1 590–625 / 640–665 → 610.7 / 652.3 (hit / hit). Write-only NT 620–700 → 499.3 (**miss**, −20%),
+controller within 3% of useful (hit), uncore 1.75–1.95 → 2.09 (miss). Ordinary-store Triad / Copy 560–600 / 550–600
+→ 561.5 / 599.5 (hit / hit), controller within ±10% (hit). Write-only ordinary stores 300–380 useful, 600–720
+controller → 481.8 / 462.5 (**miss**: no write-allocate). All configurations clipped at 345–365 W (hit); κ of Copy /
+Triad 1.06 × read (hit); best useful rate Copy NT constants 652 < 700 (hit); nothing reaches 1,000 (hit).

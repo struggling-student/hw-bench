@@ -158,6 +158,29 @@ def pass_rate(r: dict) -> tuple[float | None, float | None]:
     return r["bytes_per_iter"] / m / 1e9, r["bytes_per_iter"] / rest[0] / 1e9
 
 
+def steady_rate(r: dict, skip_start: float = SKIP_START_S, skip_end: float = SKIP_END_S) -> float | None:
+    """Useful GB/s as bytes over time of the passes inside the steady window (the throughput, not a median).
+
+    The window is the one of the perf intervals: passes that start at least ``skip_start`` s after the first pass
+    and end at least ``skip_end`` s before the last one ends. Launches with fewer than 3 such passes use every pass
+    after the first. Per-pass rates of 10-15 ms passes are skewed (a slow tail), so their median overstates the
+    throughput by up to about 3% (HBM_CEILING.md section 2.6); this mean is the quantity compared with controller
+    bytes.
+    """
+
+    times, starts = r.get("times_s") or [], r.get("starts_s") or []
+    if len(times) < 2:
+        return None
+    if len(starts) != len(times):
+        rest = times[1:]
+        return r["bytes_per_iter"] * len(rest) / sum(rest) / 1e9
+    t0, end = starts[0], starts[-1] + times[-1]
+    idx = [i for i in range(1, len(times)) if starts[i] - t0 >= skip_start and starts[i] + times[i] <= end - skip_end]
+    if len(idx) < 3:
+        idx = list(range(1, len(times)))
+    return r["bytes_per_iter"] * len(idx) / sum(times[i] for i in idx) / 1e9
+
+
 def span(r: dict) -> tuple[float, float] | None:
     """(start, end) of a process's timed passes on CLOCK_REALTIME, from epoch0 and its pass starts and times."""
 
@@ -210,6 +233,8 @@ def summarize(record: Path, campaign: str, one_socket: bool = True) -> dict:
         rates = [pass_rate(x) for x in memory]
         ok = bool(rates) and all(k is not None for k, _ in rates)
         row["kernel_gbs"] = sum(k for k, _ in rates) if ok else None
+        useful = [steady_rate(x) for x in memory]
+        row["useful_gbs"] = sum(useful) if useful and all(u is not None for u in useful) else None
         row["best_gbs"] = sum(b for _, b in rates) if ok else None
         for i, (k, _) in enumerate(rates):
             row[f"kernel_gbs_p{i}"] = k
@@ -252,8 +277,8 @@ def summarize(record: Path, campaign: str, one_socket: bool = True) -> dict:
         row["ctrl_per_uncore_ghz"] = row["ctrl_s0"] / row["uncore_ghz_s0"]
     if row.get("ctrl_s0") and row.get("pkg_w_s0"):
         row["pj_per_ctrl_byte_s0"] = row["pkg_w_s0"] / row["ctrl_s0"] * 1000
-    if row.get("kernel_gbs") and row.get("pkg_w_s0"):
-        row["pj_per_useful_byte_s0"] = row["pkg_w_s0"] / row["kernel_gbs"] * 1000
+    if row.get("useful_gbs") and row.get("pkg_w_s0"):
+        row["pj_per_useful_byte_s0"] = row["pkg_w_s0"] / row["useful_gbs"] * 1000
     row["accepted"] = int(not reasons)
     row["reasons"] = "; ".join(reasons)
     return row
@@ -269,7 +294,7 @@ def campaign_rows(directory: Path) -> list[dict]:
 
 COLUMNS = ["campaign", "label", "config", "rep", "kernel", "variant", "store", "init", "threads", "elements",
            "anon_huge_kb", "thp", "streams", "width", "pf_lines", "pf_hint", "processes", "spin", "overlap", "passes",
-           "wrong", "kernel_gbs", "kernel_gbs_p0", "kernel_gbs_p1", "best_gbs", "ctrl_s0", "hbm_rd_s0", "hbm_wr_s0",
+           "wrong", "useful_gbs", "kernel_gbs", "kernel_gbs_p0", "kernel_gbs_p1", "best_gbs", "ctrl_s0", "hbm_rd_s0", "hbm_wr_s0",
            "ddr_rd_s0", "ddr_wr_s0", "ctrl_s1", "uncore_ghz_s0", "uncore_ghz_s1", "ts_uncore_mhz_s0", "bzy_mhz_s0",
            "aperf_mhz_s0", "bzy_mhz_s1", "pkg_w_s0", "pkg_w_s1", "ram_w_s0", "ram_w_s1", "clip_s0", "clip_s1",
            "thermal_cycles", "max_pkg_c", "ctrl_per_uncore_ghz", "pj_per_ctrl_byte_s0", "pj_per_useful_byte_s0",
@@ -286,7 +311,7 @@ def by_config(rows: list[dict]) -> list[dict]:
             out.append(dict(config=config, n=0))
             continue
         agg = dict(config=config, n=len(group))
-        for key in ("kernel_gbs", "best_gbs", "ctrl_s0", "uncore_ghz_s0", "bzy_mhz_s0", "pkg_w_s0", "clip_s0",
+        for key in ("useful_gbs", "kernel_gbs", "best_gbs", "ctrl_s0", "uncore_ghz_s0", "bzy_mhz_s0", "pkg_w_s0", "clip_s0",
                     "max_pkg_c", "ctrl_per_uncore_ghz", "pj_per_ctrl_byte_s0", "hbm_rd_s0", "hbm_wr_s0",
                     "ddr_rd_s0", "ddr_wr_s0", "ctrl_s1", "pkg_w_s1", "uncore_ghz_s1"):
             values = [r[key] for r in group if r.get(key) is not None]
@@ -312,13 +337,14 @@ def main(argv: list[str] | None = None) -> int:
     def f(v, spec):
         return "-" if v is None else format(v, spec)
 
-    print("| config | n | kernel GB/s | ctrl GB/s s0 | uncore GHz | Bzy MHz | pkg W | clip | max C | ctrl/GHz |")
-    print("| --- | ---: | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |")
+    print("| config | n | useful GB/s | median-pass GB/s | ctrl GB/s s0 | uncore GHz | Bzy MHz | pkg W | clip | max C | ctrl/GHz |")
+    print("| --- | ---: | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |")
     for a in by_config(rows):
         if not a["n"]:
-            print(f"| {a['config']} | 0 | rejected | | | | | | | |")
+            print(f"| {a['config']} | 0 | rejected | | | | | | | | |")
             continue
-        print(f"| {a['config']} | {a['n']} | {f(a['kernel_gbs'], '.1f')} [{f(a['kernel_gbs_min'], '.1f')}–{f(a['kernel_gbs_max'], '.1f')}] "
+        print(f"| {a['config']} | {a['n']} | {f(a['useful_gbs'], '.1f')} [{f(a['useful_gbs_min'], '.1f')}–{f(a['useful_gbs_max'], '.1f')}] "
+              f"| {f(a['kernel_gbs'], '.1f')} "
               f"| {f(a['ctrl_s0'], '.1f')} [{f(a['ctrl_s0_min'], '.1f')}–{f(a['ctrl_s0_max'], '.1f')}] "
               f"| {f(a['uncore_ghz_s0'], '.2f')} | {f(a['bzy_mhz_s0'], '.0f')} | {f(a['pkg_w_s0'], '.0f')} "
               f"| {f(a['clip_s0'] * 100 if a['clip_s0'] is not None else None, '.0f')}% | {f(a['max_pkg_c'], '.0f')} "
