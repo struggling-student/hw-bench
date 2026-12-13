@@ -129,7 +129,7 @@ December (6 vs 0) and was not recorded in October.
 All values measured, single launches (smoke never enters a result table).
 
 **Surprise, investigated before going on.** The 56-core anchor is 705 GB/s, outside P2a (545–615) and 23–37% above
-the Quadrant 56-core read (571 constants in November, 515–526 random in October/December). It is not a counting
+the Quadrant 56-core read (571 with the thesis arithmetic pattern in November, `s0_split_h56`; 515–526 random in October/December). It is not a counting
 artefact: controller CAS bytes agree with useful bytes within 0.7%, each domain's 2 GiB sits entirely on its own HBM
 node (THP 2 MiB pages), and the package is clipped 100% at the power limit. What differs from Quadrant is the
 operating point: uncore 1.69 GHz (Quadrant 1.50–1.54 at 56 cores) and **415 controller GB/s per uncore GHz**
@@ -171,7 +171,7 @@ new mechanisms (gap blocks) get their own smoke.
 - 2026-12-13 18:06 submitted `q3a`: job **6098426**, campaign `snc4-twomodes_q3a-20261213T170631Z`, `--time 01:29:00`
   (estimate 24.5 min).
 
-### q3a (job 6098426, 18:06–18:31, `COMPLETED`)
+### q3a (job 6098426, 18:06–18:32, `COMPLETED`)
 
 QA: 90 of 90 accepted, no flags; launch time 23.6 min measured against 23.2 estimated (ratio 1.01); anchors 706.0 /
 696.5 / 697.0 GB/s (0.989–0.991 of the smoke anchors, within 5%); package ≤ 66 °C. Added to
@@ -215,7 +215,7 @@ since ctrl/useful is 0.994–0.996 for every Triad launch, so the controllers ca
 - 19:03 submitted `q1`: job **6101232**, campaign `snc4-twomodes_q1-20261213T180300Z`, `--time 01:39:00`, from
   `hw-bench-stage` (`6c5eced`).
 
-### q1 (job 6101232, 19:03–19:31, `COMPLETED`)
+### q1 (job 6101232, 19:03–19:33, `COMPLETED`)
 
 QA: 102 of 102 accepted, no flags; launch time 26.8 min against 26.7 (ratio 1.00); two launches 4 s over the ±25%
 band (`anchor_q1…_r2` 19.8 s, `q1_read_hbm_k02_d1_random_r3` 20.2 s against 16), isolated, no rule applies outside
@@ -233,7 +233,7 @@ diagnostic over k = 3, 5, 6 is considered for the gap blocks, see below.
 
 - 19:35 submitted `q2q5`: job **6101239**, campaign `snc4-twomodes_q2q5-20261213T183458Z`.
 
-### q2q5 (job 6101239, 19:35–19:39, `COMPLETED`)
+### q2q5 (job 6101239, 19:35–19:40, `COMPLETED`)
 
 QA: 15 of 15 accepted, no flags; timing ratio 1.01; anchors 703.0 / 701.7 / 700.7 GB/s (1.005 of q1); package ≤ 63 °C.
 Added to `configs/two_modes.json`. First reading (measured): both sockets, 8 domains × 14 cores, read 1381 GB/s
@@ -247,7 +247,7 @@ gap block runs from one smoke-gated commit.
 
 - 19:40 submitted `q4`: job **6101240**, campaign `snc4-twomodes_q4-20261213T184032Z`.
 
-### q4 (job 6101240, 19:41–19:47, `COMPLETED`)
+### q4 (job 6101240, 19:40–19:51, `COMPLETED`)
 
 QA: 21 of 21 accepted, no flags; timing ratio 1.05; anchors 702.6 / 695.7 / 693.5 GB/s (0.99–1.00 of every earlier
 block); package ≤ 63 °C. Added to `configs/two_modes.json`. First reading (measured, 3 launches): cross-tile read
@@ -407,7 +407,7 @@ QA: 33 of 33 accepted, no flags; timing ratio 1.01; anchors 705.4 / 691.9 / 696.
   64.6 GB/s. The step is a plateau at about 40 for k = 2–4, then about +12.5 GB/s per core to saturation near 68, and
   page size does not change it.
 - **Q9b, one domain:** h = 12 HBM + 2 DDR cores read 237.0 GB/s and h = 13 231.6, above the HBM-only 222. At h = 12 the
-  rates add up: 199.6 + 37.4.
+  rates add up: 198.5 + 38.5 (block medians; the first draft had 199.6 + 37.4).
 - **Q9b, whole socket:** h = 13 695 (the anchor), h = 12 669, h = 10 532, h = 7 522, so no split beats HBM-only under
   the package clip.
 
@@ -439,11 +439,14 @@ table. Accepted rating choices: P3d is rated on SNC4 alone (its statement names 
 ## Phase 6: lead's sceptical review (22:10)
 
 Physics cross-checks of results not checked block by block (derived):
-- 363 W / 690 GB/s = 526 pJ/B, as reported.
+- 363 W / 690 GB/s = 526 pJ/B, package per useful byte (the thesis's 679 is package + DRAM per controller byte; in
+  that scope SNC4 is 560–563; corrected after the independent review).
 - A one-domain page interleave over local DDR and local HBM reads 135 GB/s: half the pages are on DDR, which caps at
   67, so the alternating stream is DDR-bound (2 × 67 = 134).
-- Cross-socket read at 40 GB/s with 248 ns idle latency means about 11 lines in flight per core, against about 34
-  locally, which points to a concurrency limit on remote requests (mechanism estimated).
+- ~~Cross-socket read at 40 GB/s with 248 ns idle latency means about 11 lines in flight per core, against about 34
+  locally, which points to a concurrency limit on remote requests.~~ Wrong, caught by the independent review: it used
+  the idle latency at a loaded rate. With the measured loaded remote latency (594 ns, 13 readers at 40.5 GB/s) it is
+  about 29 lines per core against about 40 locally (d): mostly latency-bound, at most a moderate request limit.
 - The anchor is about 175 GB/s per HBM stack, 43% of a stack's 409.6 GB/s peak, plausible under power clipping.
 - Triad moves more controller bytes per uncore cycle than read (473 against 414 on socket 0); writes are posted, so a
   Triad byte needs fewer request round trips.
