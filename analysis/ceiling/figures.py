@@ -144,7 +144,7 @@ def gap_waterfall(steps: list[dict], references: dict[str, float]) -> go.Figure:
                       annotation_text=f"{label}: {value:.0f}",
                       annotation_position="bottom left" if value < 850 else "top left",
                       annotation_font=dict(size=12, color=INK_2))
-    style(fig, "Gap bridge, one socket, controller GB/s: what each step adds",
+    style(fig, "Gap bridge, one socket, controller GB/s: one ordering of interacting steps",
           "", "controller GB/s (one socket)", height=600)
     fig.update_layout(showlegend=False, margin=dict(b=120))
     fig.update_xaxes(tickfont=dict(size=12), tickangle=0)

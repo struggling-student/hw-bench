@@ -24,14 +24,18 @@ was not inspected.) The MSR and the counters below are the authoritative readbac
 
 ## 2. The PCU clips for power on every bandwidth-bound run
 
-* PCU counter `unc_p_freq_max_power_cycles` is at **100%** of cycles in every HBM run with 28 or more reading
-  cores (161 of 161 lever-block launches; 98.8–100% in the replica blocks). Package power is held at 347–355 W, and PCU thermal-limit cycles are 0 (hottest package 64 °C).
-* The clipped quantity is the uncore (mesh) clock. It falls from 2.5 GHz at idle to **1.5–1.65 GHz** with 56
-  reading cores. Controller bandwidth follows it at about 350 GB/s per uncore GHz (370 for Copy-shaped traffic).
-  One socket delivers 540 GB/s (read) to 652 GB/s (Copy, best case).
-* From idle, the clip starts within the first 12–23 ms of a 56-core read. For the next 1.7 s the package runs at
-  370–395 W (inside PL2). That headroom goes to the **cores** (2.6 GHz), not to the uncore (1.57 GHz). When PL1
-  pulls the cores down to 2.0 GHz, read bandwidth *rises* by 7%.
+* PCU counter `unc_p_freq_max_power_cycles` is at **99–100%** of cycles in 173 of the 174 HBM launches with 28 or
+  more reading cores in the lever blocks (one at 91%), and 98.8–100% in the replica blocks. Package power is held
+  at 348–350 W (time-weighted over the steady window); PCU thermal-limit cycles are 0 (hottest package 64 °C).
+* The clipped quantity is the uncore (mesh) clock: it falls from 2.5 GHz at idle to **1.5–1.7 GHz** with 56
+  reading cores. At 56 cores controller bandwidth follows it at about 347 GB/s per uncore GHz for a read (370 for
+  Copy-shaped traffic), within ±5%. One socket delivers 535–543 GB/s (read, random data) to 652 GB/s (Copy,
+  constants).
+* The clip starts in the first full 10 ms sampling interval. For the next ~1.7 s the package runs at 370–395 W
+  (inside PL2). Where that headroom goes varies: after 6 s idle it goes to the **cores** (2.6 GHz) while the uncore
+  stays at 1.5–1.6 GHz, and when PL1 later pulls the cores to 2.0 GHz the read rate rises 7% (constants; +2% with
+  random data). In back-to-back launches the uncore rises instead in about half the configurations (23 of 48,
+  +0.06 to +0.25 GHz).
 * Other OS state: no cpufreq driver (`intel_pstate=disable`, no HWP), EPB 0, `acpi_idle` with POLL + C1 only.
   The tuned profile `hpc-compute` holds `/dev/cpu_dma_latency` at 1 µs. `intel_uncore_frequency` is loaded,
   with limits 0.8–2.5 GHz.
@@ -40,9 +44,9 @@ was not inspected.) The MSR and the counters below are the authoritative readbac
 
 | # | Request | Expected effect on one socket's HBM bandwidth | Basis | Confidence |
 | --- | --- | --- | --- | --- |
-| 1 | **Raise the uncore minimum** for a 15-minute test: write `min_freq_khz` = 1800000, then 2000000, then 2200000 under `/sys/devices/system/cpu/intel_uncore_frequency/package_0{0,1}_die_00/`, then restore 800000. We run one read and one Copy at each setting. | **0 to +28%** (read 540 → up to about 690 GB/s at 2.0 GHz; Copy 650 → up to about 740), *if* the PCU honours the floor under PL1 by taking the power from the cores. If it clips below the floor anyway, 0. | measured κ ≈ 347 (read) and 371 (Copy) GB/s per GHz on the clipped line, up to 2.02 GHz | low: whether the floor survives RAPL clipping is the open question |
-| 2 | **Load a cpufreq driver (`acpi-cpufreq`) and allow a core-clock cap** (`scaling_max_freq`, e.g. 1.2–1.6 GHz) for memory-bound jobs. | 0 to +10% | the PCU spends package headroom on the core clock (burst: +7% when the cores fell from 2.6 to 2.0 GHz). Steady state already runs the cores at 1.8–1.9 GHz, so the remaining margin is smaller. | low |
-| 3 | **Read-only check of BMC / Node Manager power policy** (`ipmitool dcmi power reading`, `dcmi power get_limit`, any Node Manager policy). Not readable under our sudo rule. | 0 GB/s; it closes the question whether any platform cap sits below PL1 | the package sits exactly at PL1 = 350 W, which already explains the clip | high that it changes nothing; useful as confirmation |
+| 1 | **Raise the uncore minimum** for a 15-minute test: write `min_freq_khz` = 1800000, then 2000000, then 2200000 under `/sys/devices/system/cpu/intel_uncore_frequency/package_0{0,1}_die_00/`, then restore 800000. We run one read and one Copy at each setting. | **0** if the PCU does not honour the floor under RAPL clipping. If it does (read, controller GB/s, model range of `docs/HBM_CEILING.md` §3.2, from 538 at 1.55 GHz): 1.8 GHz +7% to +16%; 2.0 GHz +17% to +29%; 2.2 GHz +27% to +42%, where the upper values exceed the 756 GB/s concurrency estimate. Copy-shaped traffic from 600 at 1.63 GHz: 2.0 GHz +16% to +23%. | bandwidth follows the uncore clock at 56 cores (measured 1.38–2.02 GHz); the power for a higher floor would come from the cores, which slow down; slower cores raised κ by 2–5% in the burst block, so κ is not expected to fall | low: whether the floor holds under clipping is unknown |
+| 2 | **Load a cpufreq driver (`acpi-cpufreq`) and allow a core-clock cap** (`scaling_max_freq`, e.g. 1.6–2.0 GHz) for memory-bound jobs. | unmeasured; indication +2% to +7% | the only in-hand evidence: when the PCU itself lowered the cores from 2.6 to 2.0 GHz at the same uncore clock, the read rate rose 7% with constant data and 2% with random data. Steady-state cores already run at 1.6–2.1 GHz; a cap below 1.6 GHz is outside anything measured. | low |
+| 3 | **Read-only check of BMC / Node Manager power policy** (`ipmitool dcmi power reading`, `dcmi power get_limit`, any Node Manager policy). Not readable under our sudo rule. | 0 GB/s; it closes the question whether any platform cap sits below PL1 | the package sits exactly at PL1 = 350 W, which already explains the clip | high |
 | 4 | Release the `cpu_dma_latency` hold (tuned `hpc-compute` → a profile without `force_latency`) | ≈ 0 for full-socket jobs | ACPI exposes only C1, so there is no deeper state to enter. Idle neighbour cores in C1 already cost the readers less than spinning ones (−1% to −2%). | medium |
 | 5 | Reserve 1 GiB hugepages | ≤ 1.5% | 4 KiB pages cost only 1.5% against 2 MiB THP. Array size has no effect from 1 GiB up. | high |
 
@@ -53,10 +57,11 @@ Not requested: an EPB change. It is already 0 (performance), and turbostat decod
 
 | Setting | Why firmware | Measured or estimated effect |
 | --- | --- | --- |
-| **PL1 / PL2 values and the lock bit** | `MSR_PKG_POWER_LIMIT` bit 63 is set | *Estimated*: with the uncore at its 2.5 GHz maximum, a 56-core read would reach **830–960 controller GB/s** per socket and Copy-shaped traffic 850–990. This is a linear extrapolation of the clipped line beyond its highest measured point (2.02 GHz), so the power it would need is unknown. Even with the package above PL1 (up to 395 W, inside PL2) the 56-core uncore never exceeded 2.02 GHz. |
-| SNC4 sub-NUMA clustering | BIOS memory mode | *Measured* on node 13 (SNC4, same CPU, different OS power state): 691 GB/s read, 760 GB/s Copy per socket at the same 350 W clip. That is **+27%** over Quadrant here with the same traffic shape (useful bytes), from more bytes per uncore cycle (κ ≈ 395 read, 474 Copy, against 349 and 368 here). |
+| **PL1 / PL2 values and the lock bit** | `MSR_PKG_POWER_LIMIT` bit 63 is set | *Estimated*: with the uncore at its 2.5 GHz maximum, a 56-core read would reach **766–869 controller GB/s** per socket and Copy-shaped traffic 857–921 (model range: the spread between model forms, `docs/HBM_CEILING.md` §3.2). The 56-core line is measured only up to 2.02 GHz, so these are extrapolations, and the power they would need is unknown. Even with the package above PL1 (up to 395 W, inside PL2) the 56-core uncore never exceeded 2.02 GHz. |
+| SNC4 sub-NUMA clustering | BIOS memory mode | *Measured* on node 13 (SNC4, same CPU): 691 GB/s read, 760 GB/s Copy per socket, **+27%** over Quadrant here with the same traffic shape (useful bytes). Node 13 also differs in OS power state (acpi-cpufreq, EPB 6), runs its packages at 363 W rather than 349 W and its cores at 1.4–1.6 GHz, so not all of the +27% is the clustering mode. For the read, about half of it is a faster uncore (1.74 against 1.55 GHz) and half more bytes per uncore cycle (κ 395 against 347). |
 | HWP enable; deeper C-states (C6) in ACPI `_CST` | BIOS | none expected for full-socket bandwidth; partial-socket jobs only |
 
 Intel's "up to 1 TB/s" HBM figure is not reachable on this node as configured. No OS-side setting we can test
 moves the 350 W PL1. Requests 1 and 2 are the only software levers that could shift more of that fixed budget to
-the uncore.
+the uncore. By our estimate, 1,000 GB/s per socket would need SNC4, Copy-shaped traffic and an uncore at 2.1–2.4 GHz
+together, which means a firmware change to the power limit.

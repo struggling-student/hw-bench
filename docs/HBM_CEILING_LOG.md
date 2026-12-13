@@ -128,3 +128,17 @@ campaign ids are the directory names under `data/raw/nocap/`.
   rows were scored against a one-socket reference (now "control" / "node total"); two-socket pJ/B divided one
   package's power by the node's bytes (both packages now); the proposed thesis text claimed the κ line passes
   through the origin, which data spanning 1.4–2.0 GHz cannot show (removed).
+- 21:05 Independent review (fresh-context reviewer, read-only, given the data, code and documents at `3c39179`):
+  2 blocking, 6 major, 6 minor findings. Each one checked against the files before acting; all confirmed, the
+  burst-κ fraction only in part (90–96% of intervals within ±5% of their own κ, not of the launch κ).
+- 21:10 Decision: the reduction bug (window counted from perf start, 5 s before the kernels in `heat`/`tiers`;
+  floor + median biasing oscillating traces) is fixed in code and every table regenerated, not patched by hand.
+  Useful GB/s is unaffected; controller, uncore and power values change by up to 7% in `tiers`/`heat`, ≤ 1.7%
+  elsewhere. Two prediction evaluations flip to miss; `mix` 2 : 1 NT random now "moves" narrowly.
+- 21:20 Decision: the 2.5 GHz estimate becomes a model range (launch κ, burst κ, burst least squares per data
+  pattern; least squares only on point sets spanning ≥ 0.3 GHz), read 766–869 and Copy 857–926, used identically in
+  every document. The headline now names all three conditions for 1 TB/s (SNC4, Copy-shaped traffic, a 2.1–2.4 GHz
+  uncore) and holds in every model form. SNC4 is labelled confounded (node 13 at 363 W, slower cores, EPB 6).
+- 21:25 Not changed: the FQDN in raw `hostname` fields (finding 14). It follows the archive's existing practice and
+  the scrub rules name alias, account, user and paths; left to the user. Resolution table:
+  `docs/HBM_CEILING_REVIEW.md`.

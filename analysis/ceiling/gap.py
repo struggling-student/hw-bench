@@ -105,7 +105,7 @@ def bridge(raw: Path) -> list[dict]:
                   uncore_ghz=base_ghz),
              dict(step="+ Copy-shaped traffic (1 read : 1 NT write)", label="measured", factor=copy_ctrl / base,
                   ctrl_gbs=copy_ctrl, uncore_ghz=copy_ghz),
-             dict(step="+ SNC4 clustering (node 13, ordinary-store Copy, 363 W, slower cores)",
+             dict(step="+ SNC4 clustering (node 13, 363 W)",
                   label="measured, other node, confounded", factor=SNC4_COPY["ctrl_gbs"] / copy_ctrl,
                   ctrl_gbs=SNC4_COPY["ctrl_gbs"], uncore_ghz=SNC4_COPY["uncore_ghz"])]
     clock = UNCORE_MAX_GHZ / SNC4_COPY["uncore_ghz"]
