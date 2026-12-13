@@ -123,7 +123,7 @@ Two kinds of statement appear below:
 ## 7. Data pattern: at most about 5%, and only where the package clips (within SNC4)
 
 - Constant data against random, each against its own block's random case: +4.9% at 56 cores (zero data +5.5%; uncore
-  1.80 against 1.70 GHz), +2.6% at 4 × 8 cores, +0.4% on one unclipped domain (m). Only the zero-data cell clears 5%,
+  1.80 against 1.71 GHz), +2.6% at 4 × 8 cores, +0.4% on one unclipped domain (m). Only the zero-data cell clears 5%,
   barely.
 - Same direction as Quadrant's E6 (+9%), smaller. P7 failed: no constant-data cell clears 5%.
 
