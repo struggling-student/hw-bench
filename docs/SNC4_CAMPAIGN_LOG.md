@@ -232,6 +232,20 @@ diagnostic over k = 3, 5, 6 is considered for the gap blocks, see below.
 
 - 19:35 submitted `q2q5`: job **6101239**, campaign `snc4-twomodes_q2q5-20261213T183458Z`.
 
+### q2q5 (job 6101239, 19:35–19:39, `COMPLETED`)
+
+QA: 15 of 15 accepted, no flags; timing ratio 1.01; anchors 703.0 / 701.7 / 700.7 GB/s (1.005 of q1); package ≤ 63 °C.
+Added to `configs/two_modes.json`. First reading (measured): both sockets, 8 domains × 14 cores, read 1381 GB/s
+(1.98 × one socket; Quadrant two-socket reference 1163) and Triad 1460; socket 1 alone 679 GB/s (0.97 × socket 0) and
+Triad 735. Socket 1 runs clipped at 363 W while socket 0, idle, draws 167–185 W. (The QA table's clip and uncore
+columns are socket 0's, so the socket-1-only rows read 0%.)
+
+Process decision 19:45: Q1c diagnostic (`65a670a`) added to `ghybrid` with predictions G16 and G17 frozen in
+`TWO_MODES.md` §3.2 before it runs. `hw-bench-gstage` moved to `65a670a` before `gsmoke` (which has not run), so every
+gap block runs from one smoke-gated commit.
+
+- 19:40 submitted `q4`: job **6101240**, campaign `snc4-twomodes_q4-20261213T184032Z`.
+
 ### Analysis review 1 (19:20): notebook 08 merged (`c7a0416`…`b5c1765`)
 
 Rejected in the first draft and fixed:
@@ -263,4 +277,5 @@ table. Accepted rating choices: P3d is rated on SNC4 alone (its statement names 
 | 6098426 | q3a | `snc4-twomodes_q3a-20261213T170631Z` | 18:06 | COMPLETED 18:06–18:31; 90/90 accepted |
 | 6101223 | q3b | `snc4-twomodes_q3b-20261213T173312Z` | 18:33 | COMPLETED 18:33–19:01; 99/99 accepted |
 | 6101232 | q1 | `snc4-twomodes_q1-20261213T180300Z` | 19:03 | COMPLETED 19:03–19:31; 102/102 accepted |
-| 6101239 | q2q5 | `snc4-twomodes_q2q5-20261213T183458Z` | 19:35 | running |
+| 6101239 | q2q5 | `snc4-twomodes_q2q5-20261213T183458Z` | 19:35 | COMPLETED 19:35–19:39; 15/15 accepted |
+| 6101240 | q4 | `snc4-twomodes_q4-20261213T184032Z` | 19:40 | running |
