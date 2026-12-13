@@ -489,7 +489,7 @@ memory-bound configurations used here useful and controller bytes agree within 1
 
 ### 3.1 Lever table (`levers.csv`, figure `levers`)
 
-72 configurations over 8 blocks, each the median of 3 rotated launches, compared with the same block's reference
+60 lever configurations over 6 blocks (68 rows with the two anchors and `sustained`; the 2 rejected rows are its 1.5 s calibration launches), each the median of 3 rotated launches, compared with the same block's reference
 (constants with constants). Only one family passes the 5% rule:
 
 | Lever | Configuration | useful GB/s | ctrl GB/s | uncore GHz | pJ / useful B | Δ useful vs ref | verdict |
