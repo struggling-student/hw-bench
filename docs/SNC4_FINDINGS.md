@@ -57,9 +57,9 @@ Two kinds of statement appear below:
   - Residency from the records: 20 GiB went 15.97 + 4.03 GiB, and 28 GiB 15.97 + 12.03 GiB.
   - The domain reads 1.04–1.05 × its 2 GiB rate (G7, G8 failed: predicted a DDR spill and 0.65–0.95 ×).
 
-## 3. The socket is power-bound from about 28 streaming cores (within SNC4)
+## 3. The socket is power-bound from about 20–24 streaming cores (within SNC4)
 
-- Socket 0 sits at 360–365 W (m) from about 28 streaming cores on, with PCU power clipping at 96–100% from 3 domains
+- Socket 0 sits at 357–365 W (m) from about 20–24 streaming cores on, with PCU power clipping at 96–100% from 3 domains
   on. The uncore falls from 2.5 GHz to 1.52–1.74 GHz and the busy core clock from 2.6 to 1.4 GHz at 56 cores.
   - The package reads about 12 W above PL1 = 350 W in every clipped launch; the Quadrant node reads the same, so it is
     a property of the measurement.
@@ -132,7 +132,7 @@ Two kinds of statement appear below:
 - One domain's HBM traffic lands 99.9% on its own tile's 8 HBM boxes (smoke, q7q8).
 - Domains read 220–228 GB/s HBM (block medians) and 67.2 GB/s DDR each (Q8: a 4% spread over the four HBM domains, none over DDR).
 - One-domain page interleave shows ctrl/useful 0.964–0.971: about 3.5% of the useful bytes never reach a controller.
-  - Every domain's local read is at 0.997–1.000, so no counter box is missing.
+  - Every domain's local read is at 0.998–0.999, so no counter box is missing.
   - Candidate (e): LLC hits in the slices of the three idle tiles, where those lines are homed.
 
 ## 9. SNC4 against Quadrant (different nodes: hbm13 against hbm14)
@@ -157,7 +157,7 @@ Every statement here compares two machines. Mode and node are not separable in a
   - (d) TinyLlama.c decode on hbm13 itself is 1.175 × faster with SNC4 domain ranks than with Quadrant (outside this
     repository; it also changes the software decomposition, so it is not a pure memory-mode test).
 - **Withdrawn during the analysis.** An earlier split that attributed the per-cycle factor to the mode did not hold: the
-  two sockets of hbm13, in one mode, differ by 6–11% per uncore cycle. No mode share is claimed.
+  two sockets of hbm13, in one mode, differ by 5–11% per uncore cycle. No mode share is claimed.
 - **Latency.** Idle local latency on hbm13 is about 12 ns lower than Quadrant's on hbm14 (HBM 127 against 139.5, DDR 104
   against 116), and cross-tile is close to Quadrant's averages. The Quadrant values are single launches. A shorter mesh
   path is a candidate (e), not a finding (P6a inconclusive).
@@ -186,7 +186,8 @@ Least certain:
 
 ## Quadrant runs needed
 
-124 SNC4 cases have no same-protocol Quadrant counterpart (`comparison.csv`, verdict "no reference"; the run each one
+129 SNC4 cases have no same-protocol Quadrant counterpart and 46 more have only a one-launch reference
+(`comparison.csv`; the run each one
 needs is in `analysis/two_modes/quadrant_reference.csv`, column `needed_quadrant_run`). Eight of them, the cross-tile
 roles, have none possible. By value, most valuable first:
 

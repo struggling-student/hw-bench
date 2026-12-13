@@ -32,7 +32,7 @@ the observations consistent with a mode effect listed separately and labelled es
   - both hbm13 sockets move 1.04–1.17× more controller bytes per uncore cycle than either hbm14 socket;
   - TinyLlama.c decode on hbm13 itself is 1.175× faster with SNC4 domain ranks.
 
-  Do not state a mode share. The per-GHz factor also varies by 6–11% between the two sockets of hbm13.
+  Do not state a mode share. The per-GHz factor also varies by 5–11% between the two sockets of hbm13.
 - **Unclipped.** One domain alone reads about like Quadrant's 14 cores: 222 against 225 GB/s (m). That compares one
   local stack with a hash over four, so it does not show the chips are alike.
 - **Why it matters.** It narrows "the HBM plateau is set by power" to "the plateau is set by power **and** by how far
@@ -45,7 +45,7 @@ the observations consistent with a mode effect listed separately and labelled es
 - **Change.** Keep the power-limit statement and add the SNC4 control, worded as consistent with, not proof of. At
   similar package power (357–363 W), SNC4 on hbm13 moves 1.04–1.17× (read, per socket) and about 1.27× (Triad, socket 0)
   more controller bytes per uncore cycle than Quadrant on hbm14 (d). That is consistent with mesh distance being part
-  of the cost per byte under clipping, but the two nodes' chips differ (hbm13's own sockets differ by 6–11% per
+  of the cost per byte under clipping, but the two nodes' chips differ (hbm13's own sockets differ by 5–11% per
   cycle, and the quantity moves about 3.5% with die temperature within one case), so the mesh role is suggested, not
   isolated.
 - **Evidence.** `data/processed/two_modes/decomposition.csv`.

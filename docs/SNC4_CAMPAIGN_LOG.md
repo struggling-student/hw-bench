@@ -337,7 +337,7 @@ all clipped (measured):
 - hbm13 SNC4: socket 0 414, socket 1 373 when each runs alone (`q5_read_hbm_k14_s1`, uncore s1 1.81 GHz against s0
   1.68); 407 against 383 when both run.
 
-The sockets of one node, in one mode, differ by 6–11% in bytes per uncore cycle, so the per-GHz factor carries chip
+The sockets of one node, in one mode, differ by 5–11% in bytes per uncore cycle, so the per-GHz factor carries chip
 variation too. Socket-matched, SNC4 ÷ Quadrant per GHz is about 1.17 on socket 0 and about 1.05 on socket 1. The gain in
 useful GB/s is 1.16–1.21 on each socket, and it becomes "SNC4 higher, can't separate mode from node" with the
 mode-consistent evidence stated separately (estimated):
