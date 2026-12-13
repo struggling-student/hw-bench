@@ -117,4 +117,5 @@ campaign ids are the directory names under `data/raw/nocap/`.
   split beats HBM alone (best 48 + 8 = 539.2, equal); node totals 1,092.0 read and 1,237.4 Copy-shaped (useful).
 - 19:53 Closing anchor (job 6101261, `flat-nocap_anchor-20261213T194728Z`) COMPLETED 19:47–19:53, 6/6 accepted. Drift
   against the opening anchor +1.3% (constants) and +0.6% (random): pass. PL1 still 350 W, locked, at the end.
-  Lever chain finished: 8 blocks, 8 jobs, all COMPLETED, nothing rerun, no foreign job seen.
+  Lever chain finished: 8 blocks, 8 jobs, all COMPLETED, nothing rerun. No foreign Slurm job at any per-launch
+  check (`check_alone` runs before every launch and stops the block on one; every block ran to its end).

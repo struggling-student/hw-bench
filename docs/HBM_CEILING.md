@@ -476,6 +476,6 @@ closing values miss the constants ranges by under 1% on the high side (controlle
 against 1.55–1.63) and the random controller range by 0.8% (534.1 against 505–530); random uncore 1.53 is a hit.
 
 **Data pattern.** Constants against random data, same kernel and day: read +7.1% (anchor), +7.5% (`mix`); Copy NT
-+6.8%; Triad-shaped +10.0%; 3 : 1 +8.7%; 4 : 1 +8.5%. With constants the uncore runs 0.06–0.14 GHz faster at the same
++6.8%; Triad-shaped +10.0%; 3 : 1 +8.7%; 4 : 1 +8.5%. With constants the uncore runs 0.09–0.14 GHz faster at the same
 350 W, i.e. moving constant data costs less uncore power, which the clipped PCU turns into clock. Random mantissas are
 the default here because real data are not constant; every lever comparison above is made within one data pattern.
