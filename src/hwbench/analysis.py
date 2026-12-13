@@ -8,27 +8,10 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from plotly.subplots import make_subplots
 
 from hwbench.theory import Theory
 
 ROOT = Path(__file__).resolve().parents[2]
-COLORS = {
-    "ddr": "#2A78D6",
-    "hbm": "#EB6834",
-    "effective_cache": "#1BAF7A",
-    "fp64": "#B3ABF0",
-    "fp32": "#8754A1",
-    "native_amx_4_tiles": "#8754A1",
-    "onednn_numactl_only_omp_affinity_unset": "#B76C23",
-}
-LABELS = {
-    "ddr": "DDR",
-    "hbm": "HBM",
-    "effective_cache": "Cache effective",
-    "native_amx_4_tiles": "Native AMX tiles",
-    "onednn_numactl_only_omp_affinity_unset": "oneDNN GEMM (6144³)",
-}
 NUMERIC = [
     "socket",
     "memory_socket",
@@ -387,63 +370,6 @@ def style(fig, title, x, y, height=490):
     )
     fig.update_xaxes(title_text=x, showgrid=True, gridcolor="#E1E0D9", zeroline=False, linecolor="#C3C2B7")
     fig.update_yaxes(title_text=y, showgrid=True, gridcolor="#E1E0D9", zeroline=False, linecolor="#C3C2B7")
-    return fig
-
-
-def _trace(fig, part, col, label, color, scale=1, dash="solid"):
-    fig.add_scatter(
-        x=part.threads,
-        y=part["median"] / scale,
-        mode="lines+markers",
-        name=label,
-        legendgroup=label,
-        showlegend=col == 1,
-        line=dict(color=color, width=2.5, dash=dash),
-        marker=dict(size=7),
-        error_y=dict(type="data", array=part["std"].fillna(0) / scale),
-        row=1,
-        col=col,
-    )
-
-
-def compute_scaling(df, family):
-    a = df[df.socket_scope.eq("single") & df.notes.eq("compute_scaling")]
-    # Flat measurements provide the illustrated scaling; Cache values remain in numerical tables.
-    a = a[a.memory_mode.eq("flat")]
-    fig = make_subplots(rows=1, cols=2, subplot_titles=["Socket 0", "Socket 1"])
-    for col, socket in enumerate([0, 1], 1):
-        cases = (
-            [("fp64", "avx512_peak"), ("fp32", "avx512_peak")]
-            if family == "avx512"
-            else [("bf16", "amx_peak"), ("bf16", "amx_onednn_gemm")]
-        )
-        for dtype, benchmark in cases:
-            part = a[
-                a.socket.eq(socket) & a.dtype.eq(dtype) & a.benchmark.eq(benchmark)
-            ]
-            if part.empty:
-                continue
-            impl = part.implementation.iloc[0]
-            label = dtype.upper() if family == "avx512" else LABELS[impl]
-            result = stats(part, ["threads"], "performance_gops")
-            _trace(
-                fig,
-                result,
-                col,
-                label,
-                COLORS[dtype if family == "avx512" else impl],
-                1000,
-            )
-    style(
-        fig,
-        "AVX-512 register FMA throughput"
-        if family == "avx512"
-        else "BF16 · native AMX tiles and achieved GEMM",
-        "Physical cores",
-        "TFLOP/s",
-    )
-    fig.update_xaxes(type="log", tickmode="array", tickvals=[1, 2, 4, 8, 14, 28, 56])
-    fig.update_yaxes(rangemode="tozero")
     return fig
 
 
