@@ -86,10 +86,10 @@
   \end{minipage}\hfill}
 \newcommand{\predtable}[1]{%
   {\tiny\setlength{\tabcolsep}{3pt}\renewcommand{\arraystretch}{1.05}%
-  \begin{tabularx}{\textwidth}{@{}>{\bfseries}p{0.55cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{2.3cm}%
-      >{\raggedright\arraybackslash}p{4.6cm}>{\raggedright\arraybackslash}p{1.6cm}@{}}
+  \begin{tabularx}{\textwidth}{@{}>{\bfseries}p{0.5cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{2.0cm}%
+      >{\raggedright\arraybackslash}p{3.7cm}>{\raggedright\arraybackslash}p{3.9cm}@{}}
     \toprule
-    Id & Prediction (frozen) & Range \tage & Measured \tagm{} and derived \tagd{} & Verdict \\
+    Id & Prediction (frozen) & Range \tage & Measured \tagm{} and derived \tagd{} & Verdict and reason (size of the miss) \\
     \midrule
     #1
     \bottomrule
@@ -145,19 +145,19 @@ Q1c & DDR, 1--7 cores & flat from 2 to 4 cores on CPUs 0--3; unexplained, maybe 
 Q2 & shared socket & each domain slows, \R{\VperDomFourRatio} at four \\
 Q3 & operating point & no reduced core count beats 14 a domain \\
 Q4 & locality & tile \R{\VqFourTileRatio}, interleave \R{\VqFourIntOnRatio}, socket \R{\VqFourRemoteRatio} \\
-Q4b & tile pairs & row \R{\VclsRowRMax}, column \R{\VclsColRMax}, diagonal \R{\VclsDiagRMax} \\
+Q4b & tile pairs & SLIT 14 for all; row \R{\VclsRowRMin}--\R{\VclsRowRMax}, column and diagonal \R{\VclsDiagRMin}--\R{\VclsColRMax} \\
 Q5 & two sockets & add up: \R{\VsBothOverSum} the sum \\
 }
 \column{0.495\textwidth}
 \qatable{%
 Q6 & latency & HBM \M{\VlatHbmOwn}, DDR \M{\VlatDdrOwn} ns; DDR \M{\VlatDdrNThirteen} loaded \\
 Q6b & latency by tile & row, column, diagonal: +\D{\VlatHbmRowDelta}, +\D{\VlatHbmColDelta}, +\D{\VlatHbmDiagDelta} ns \\
-Q7 & data pattern & about 5\% where clipped (random \D{\VpatSockLossMin}--\D{\VpatSockLossMax}\% below constants), none unclipped \\
-Q8 & controllers & \D{\VboxHbmMin}\% on the domain's own boxes \\
+Q7 & data pattern & about 5\% where clipped (random \D{\VpatSockLossMin}\% below constants, \D{\VpatSockLossMax}\% below zeros), none unclipped \\
+Q8 & controllers & $\geq$ \D{\VboxMin}\% on the domain's own boxes \\
 Q9 & HBM + DDR & saturated DDR slows HBM readers \D{\VhybFourSlow}\x \\
 Q9b & hybrid split & \R{\VhybDomTwelveR} unclipped; none wins clipped \\
 Q10 & placement & 1 process + first touch = 4 ranks \\
-Q11 & over 16 GiB & spill to row neighbour's HBM, \R{\VcapTwentyEightR} \\
+Q11 & over 16 GiB & spill to row neighbour's HBM, \R{\VcapSpillRMin}--\R{\VcapSpillRMax} \\
 }
 \end{columns}
 \source{SNC4 on hbm13, 14 jobs on 13 Dec.\ 2026 (\texttt{docs/SNC4\_FINDINGS.md}); Quadrant on hbm14: \rSearch{} and older campaigns. Tags \tagm{} measured, \tagd{} derived, \tage{} estimated: slide~\ref{sl:read}.}
@@ -243,7 +243,7 @@ No factor is assigned to the mode: hbm13's own two sockets differ by up to \D{\V
 \column{0.38\textwidth}\small
 \begin{itemize}
 \item \M{\VdomRead} [\M{\VdomReadLo}--\M{\VdomReadHi}] against \M{\VdomReadQ} GB/s: \R{\VdomReadRatio}, within 5\%, across two nodes (P1a \verdictof{P1a}). One local stack against Quadrant's hash over 4: not a sign that the chips are alike. Package \M{\VdomPkg} W, not clipped.
-\item 1--4 cores: \R{\VfourCoreReadRatio}--\R{\VoneCoreReadRatio} Quadrant's older campaigns; the lower idle latency predicts \E{1.10}\x{} (Little's law); can't separate.
+\item 1--4 cores: \R{\VfourCoreReadRatio}--\R{\VoneCoreReadRatio} Quadrant's older campaigns (1-launch references); the lower idle latency predicts \E{1.10}\x{} (Little's law); can't separate.
 \item Triad \R{\VdomTriadRatio}: can't separate.
 \end{itemize}
 \end{columns}
@@ -256,11 +256,12 @@ No factor is assigned to the mode: hbm13's own two sockets differ by up to \D{\V
 \begin{columns}[T]
 \column{0.6\textwidth}
 \includegraphics[width=\linewidth]{figures/q1_domain_ddr.pdf}
-\column{0.38\textwidth}\small
+\column{0.38\textwidth}\scriptsize
 \begin{itemize}
 \item 7--14 cores: \M{\VddrKSeven}--\M{\VddrKFourteen} GB/s, \R{\VddrDomOverSockQ} Quadrant's socket DDR \M{\VddrSockQ}; four domains \M{\VddrSock} (\R{\VddrSockRatio}).
-\item Q1c, $k$ = 1--7: \M{\VddrKOne}, \M{\VddrKTwo}, \M{\VddrKThree}, \M{\VddrKFour}, \M{\VddrKFive}, \M{\VddrKSix}, \M{\VddrKSeven}; THP off at 4: \M{\VddrKFourOff} (G17 \verdictof{G17}). Little's law (idle \M{\VddrLatIdle} ns): \D{\VddrLatLowMin}--\D{\VddrLatLowMax} ns to $k$ = 2, \D{\VddrLatHighMin}--\D{\VddrLatHighMax} from 4.
-\item But 4 readers on CPUs 1--4 beside a chaser on CPU 0 (q6) read \M{\VchaseNbrLocal}, against \M{\VddrKFour} on CPUs 0--3: not the reader count alone; possibly not hardware (G16 \verdictof{G16}).
+\item Q1c: \M{\VddrKTwo}--\M{\VddrKFour} GB/s from 2 to 4 cores, then about +\D{\VddrStepPerCore} a core to \M{\VddrKSeven} at 7; THP off at 4: \M{\VddrKFourOff} (G17 \verdictof{G17}).
+\item Little's law, assuming constant lines in flight per core (calibrated at $k \leq 2$ on the \M{\VddrLatIdle} ns idle): \E{\VddrLatHighMin}--\E{\VddrLatHighMax} ns from $k$ = 4; the q6 neighbours don't fit that assumption.
+\item 4 readers on CPUs 1--4 beside a chaser on CPU 0 (q6) read \M{\VchaseNbrLocal}, against \M{\VddrKFour} on CPUs 0--3: not the reader count alone; possibly not hardware (G16 \verdictof{G16}).
 \end{itemize}
 \end{columns}
 \source{SNC4 \cQone, \cQthreeB, \cGhybrid{} ($k$ = 3, 5, 6; THP off), \cQsix{} (4 readers beside the chaser). Quadrant \rSearch{} (8, 14, 56 cores), \rRemote, \rBwTwo, \rThesisLat. G16, G17: TWO\_MODES.md 3.2.}
@@ -306,12 +307,12 @@ Q11 \texttt{-{}-preferred}, GiB & on own N8 + row N9 \tagm{} & GB/s \tagm & $\ti
 \source{SNC4 \cQfour, \cQone, \cGplace{} (3 launches each). Quadrant \rSearch, \rRemote.}
 \end{frame}
 
-\begin{frame}{Three cross-tile classes the SLIT hides: row \R{\VclsRowRMin}--\R{\VclsRowRMax}, column \R{\VclsColRMin}--\R{\VclsColRMax}, diagonal \R{\VclsDiagRMin}--\R{\VclsDiagRMax}}
-\framesubtitle{Q4b · cross-tile matrix of socket 0 (tiles 0 1 / 2 3); cells: ratio to the reader's own HBM \tagd{} and pair class}
+\begin{frame}{SLIT shows every cross-tile pair as 14; the row neighbour reads \R{\VclsRowRMin}--\R{\VclsRowRMax}, column and diagonal \R{\VclsDiagRMin}--\R{\VclsColRMax}}
+\framesubtitle{Q4b · cross-tile matrix of socket 0 (tiles 0 1 / 2 3); cells: ratio to the reader's own HBM \tagd{} and tile position}
 \label{sl:q4b}
 \centering\includegraphics[width=\linewidth]{figures/q4b_cross_tile.pdf}
 \begin{itemize}\small
-\item Row \M{\VclsRowMin}--\M{\VclsRowMax}, column \M{\VclsColMin}--\M{\VclsColMax}, diagonal \M{\VclsDiagMin}--\M{\VclsDiagMax} GB/s; SLIT \M{\VclsRowSlit} for every pair (G2 \verdictof{G2}).
+\item Row \M{\VclsRowMin}--\M{\VclsRowMax} GB/s; column \M{\VclsColMin}--\M{\VclsColMax} and diagonal \M{\VclsDiagMin}--\M{\VclsDiagMax}, \D{\VclsColDiagMin}--\D{\VclsColDiagMax}\% apart: two classes under the 5\% rule. SLIT \M{\VclsRowSlit} for every pair (G2 \verdictof{G2}).
 \item All four crossing at once: \R{\VallCrossOneR}--\R{\VallCrossTwoR} the all-local read, worse than one alone (G4 \verdictof{G4}: \E{0.55--0.80}).
 \end{itemize}
 \source{SNC4 \cGtile{} (cross-tile cells, all-crossing), \cQthreeA{} and \cQseven{} (own HBM). G2, G4: TWO\_MODES.md 3.1.}
@@ -327,13 +328,13 @@ Q11 \texttt{-{}-preferred}, GiB & on own N8 + row N9 \tagm{} & GB/s \tagm & $\ti
 \source{SNC4 \cQtwoQfive, \cQone, \cQseven, \cGtile. Quadrant \rSearch{} (read), \rThesis{} (Triad); 1130--1173: QUADRANT\_REFERENCE.md. Reguly: \texttt{docs/SNC4\_FINDINGS.md} 4. G1: TWO\_MODES.md 3.1.}
 \end{frame}
 
-\begin{frame}{Latency follows the same tile classes, and DDR latency quadruples when its two channels saturate}
+\begin{frame}{Idle latency orders the tiles as bandwidth does, and DDR latency quadruples when its two channels saturate}
 \framesubtitle{Q6 and Q6b · dependent-load latency, CPU 0}
 \label{sl:q6}
-\centering\includegraphics[width=\linewidth]{figures/q6_latency.pdf}
+\centering\includegraphics[width=0.94\linewidth]{figures/q6_latency.pdf}
 \begin{itemize}\small
-\item Idle HBM by class: +\D{\VlatHbmRowDelta}, +\D{\VlatHbmColDelta}, +\D{\VlatHbmDiagDelta} ns over own (G3 \verdictof{G3}: \E{+5--25}).
-\item Own DDR beside 13 streams \M{\VlatDdrNThirteen} ns, \R{\VlatDdrNThirteenR} Quadrant's. Idle \D{\VlatHbmOwnQDiff}, \D{\VlatDdrOwnQDiff} ns under Quadrant's single launches; shorter mesh path: a candidate \E{} (P6a \verdictof{P6a}).
+\item Idle DDR separates row, column, diagonal (\M{\VlatDdrRow}, \M{\VlatDdrCol}, \M{\VlatDdrDiag} ns); HBM only the diagonal (\M{\VlatHbmRow}, \M{\VlatHbmCol}, \M{\VlatHbmDiag}) (G3 \verdictof{G3}: \E{+5--25}).
+\item Own DDR beside 13 streams \M{\VlatDdrNThirteen} ns, \R{\VlatDdrNThirteenR} Quadrant's (1-launch reference). Idle \D{\VlatHbmOwnQDiff}, \D{\VlatDdrOwnQDiff} ns under Quadrant's single launches; shorter mesh path: a candidate \E{} (P6a \verdictof{P6a}).
 \end{itemize}
 \source{SNC4 \cQsix, \cGtile{} (3 launches each). Quadrant \rThesisLat{} (idle), \rUloaded{} (loaded, 1 launch).}
 \end{frame}
@@ -380,11 +381,11 @@ hbm13, SNC4, both sockets & \VspSBothZero & \VspSBothOne & \VspSBothR \\
 \end{tabular}}
 \column{0.46\textwidth}\scriptsize
 \begin{itemize}
-\item Socket 0 \M{\VxSZeroGMin}--\M{\VxSZeroGMax} against \M{\VxSZeroQMin}--\M{\VxSZeroQMax} GB/s (\R{\VxSZeroMin}--\R{\VxSZeroMax}); socket 1 \M{\VxSOneGMin}--\M{\VxSOneGMax} against \M{\VxSOneQMin}--\M{\VxSOneQMax} (\R{\VxSOneMin}--\R{\VxSOneMax}); both \R{\VxBothR}, Triad \R{\VxTriadR}.
+\item Socket 0 \M{\VxSZeroGMin}--\M{\VxSZeroGMax} against \M{\VxSZeroQMin}--\M{\VxSZeroQMax} GB/s (\R{\VxSZeroMin}--\R{\VxSZeroMax}); socket 1 \M{\VxSOneGMin}--\M{\VxSOneGMax} against \M{\VxSOneQMin}--\M{\VxSOneQMax} (\R{\VxSOneMin}--\R{\VxSOneMax}); both \R{\VxBothR}. Triad \R{\VxTriadR}: not rated (1-launch reference).
 \item Consistent with a mode effect, none decisive \E{}:
 \begin{itemize}\scriptsize
 \item[(b)] the sockets of either node differ by $\leq$ \D{\VspGbsPct}\% in clipped GB/s; this bounds chips within a node, not cooling or firmware between nodes;
-\item[(c)] hbm13 moves \R{\VxPerGhzMin}--\R{\VxPerGhzMax} hbm14's bytes per uncore GHz; this moves about \D{3.5}\% with die temperature, and the uncore clock sources differ by up to \D{4}\%;
+\item[(c)] hbm13 moves \R{\VxPerGhzMin}--\R{\VxPerGhzMax} hbm14's read bytes per uncore GHz; this moves about \D{3.5}\% with die temperature, and the uncore clock sources differ by up to \D{4}\%;
 \item[(d)] TinyLlama.c on hbm13: domain ranks \D{1.175}\x{} Quadrant; outside this repository, and it also changes the software (slide~\ref{sl:llm}).
 \end{itemize}
 \item Withdrawn: a mode share from the per-GHz factor; hbm13's own sockets differ by \R{\VspSAloneR}--\R{\VspSBothR} in it.
@@ -415,8 +416,8 @@ numactl -{}-cpunodebind=0-3 -{}-membind=8-11\\
 \item One rank per domain on its own HBM node, or one process with \texttt{-{}-membind} over the socket's HBM nodes and per-thread first touch: equal, \R{\VplSockFtR} \see{sl:q4}.
 \item Never bind a socket to one HBM node: \R{\VplSockOneR} \see{sl:policies}.
 \item Avoid page interleave: \R{\VqFourIntSockOnRatio}--\R{\VqFourIntSockOffRatio}; if unavoidable, THP off \see{sl:q4}.
-\item \texttt{-{}-preferred} spill is safe up to \M{28} GiB a domain: it lands on the row neighbour's HBM, \R{\VcapTwentyEightR} \see{sl:q4}.
-\item Two-domain jobs: pair row neighbours (0 + 1, 2 + 3): \R{\VclsRowRMin}--\R{\VclsRowRMax} against \R{\VclsDiagRMin}--\R{\VclsDiagRMax} \see{sl:q4b}.
+\item \texttt{-{}-preferred} spill costs nothing up to \M{28} GiB when the neighbour domain is idle (measured, \R{\VcapSpillRMin}--\R{\VcapSpillRMax}); not measured with the neighbour busy \see{sl:q4}.
+\item Only when a domain must read another domain's memory: prefer the row neighbour (0 + 1, 2 + 3), \R{\VclsRowRMin}--\R{\VclsRowRMax} against \R{\VclsDiagRMin}--\R{\VclsColRMax}; no two-domain job was run \tagd{} \see{sl:q4b}.
 \item No saturating DDR readers in a domain with HBM readers: up to \D{\VhybFourSlow}\x{} slower \see{sl:q9}.
 \item Hybrid HBM + DDR helps only off the power clip: \R{\VhybDomTwelveR} one domain, $\leq$ \R{\VhybSockThirteenR} a socket \see{sl:q9}.
 \end{enumerate}
@@ -427,14 +428,14 @@ numactl -{}-cpunodebind=0-3 -{}-membind=8-11\\
 \begin{frame}{Of \VpredAll{} frozen predictions \VpredAllHeld{} held, \VpredAllPartly{} partly held, \VpredAllFailed{} failed and \VpredAllInconcl{} are inconclusive}
 \framesubtitle{Predictions against outcome: P (frozen before any SNC4 data), G (gap blocks, frozen before they ran)}
 \input{figures/tab_predictions_P_main.tex}
-{\tiny\color{black!55} Cells: the frozen statement; outcome in the backup P/G tables (slide~\ref{sl:predP}).\par}
+{\tiny\color{black!55} Cells: the frozen statement; outcome, reason and, for partly held, the size of the miss in the backup P/G tables (slide~\ref{sl:predP}).\par}
 \vfill
 {\scriptsize
 \textbf{G1--G17:} \vHeld{} \VpredGHeld{} held, \vPartly{} \VpredGPartly{} partly held, \vFailed{} \VpredGFailed{} failed, \vInconcl{} \VpredGInconcl{} inconclusive. Failed (frozen statement): \input{figures/tab_G_failed.tex}\par}
 \source{predictions.csv (verdicts at four levels); statements and ranges: \texttt{docs/TWO\_MODES.md} sections 3 and 5. Partly held: direction holds, frozen range missed. Full tables: backup.}
 \end{frame}
 
-\begin{frame}{Domain ranks make 8B decode \D{1.175}\x{} faster than Quadrant; socket ranks lose, as a process that ignores domains does}
+\begin{frame}{8B decode with SNC4 domain ranks is \D{1.175}\x{} the earlier Quadrant run; engine and date differ, so not separable}
 \framesubtitle{LLM inference (TinyLlama.c, one socket, default engine settings): values from that study, linked to the raw rates}
 \label{sl:llm}
 {\scriptsize\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.08}%
@@ -442,10 +443,10 @@ numactl -{}-cpunodebind=0-3 -{}-membind=8-11\\
 \toprule
 One socket & Quadrant & SNC4 domain ranks & SNC4 socket ranks & domain / Quadrant & socket / Quadrant \\
 \midrule
-8B HBM decode, tok/s & \D{49.22} & \D{57.81} & \D{34.36} & \D{1.175} & \D{0.698} \\
-8B HBM decode, J per token & \D{11.22} & \D{9.528} & \D{16.35} & \D{1.178} (inv.) & \D{0.686} (inv.) \\
+8B HBM decode, tok/s & \M{49.22} & \M{57.81} & \M{34.36} & \D{1.175} & \D{0.698} \\
+8B HBM decode, J per token & \M{11.22} & \M{9.528} & \M{16.35} & \D{1.178} (inv.) & \D{0.686} (inv.) \\
 8B HBM decode, HBM read GB/s per socket & \M{416} & \M{488} & \M{292} & \D{1.17} & \D{0.702} \\
-70B hybrid decode, tok/s & \D{4.863} & \D{5.430} & \D{3.293} & \D{1.117} & \D{0.677} \\
+70B hybrid decode, tok/s & \M{4.863} & \M{5.430} & \M{3.293} & \D{1.117} & \D{0.677} \\
 \bottomrule
 \end{tabularx}}
 \begin{itemize}\scriptsize
@@ -453,21 +454,21 @@ One socket & Quadrant & SNC4 domain ranks & SNC4 socket ranks & domain / Quadran
 \item Socket ranks interleave pages over the 4 HBM nodes: 8B and 70B decode \D{0.677}--\D{0.698}\x{} Quadrant, like the raw interleave (\R{\VqFourIntSockOnQRatio} Quadrant, \R{\VplSockIntR} first touch); one node would be \R{\VplSockOneR}.
 \item 70B hybrid \D{1.117}\x: part of its bytes stream from DDR, where four domains equal Quadrant (\R{\VddrSockRatio}) and the socket is clipped, so no split adds rate (Q9b) \E{}. 8B DDR \D{1.054}\x.
 \end{itemize}
-\source{\llmdoc{} (node E = hbm13; Quadrant reference before the 4 Dec.\ maintenance; jobs 6042773, 6054715--6054719; engine trees differ). Raw: \cQthreeA, \cQfour, \cGplace, \cGhybrid.}
+\source{\llmdoc{} (external study; node E = hbm13; Quadrant reference before the 4 Dec.\ maintenance; jobs 6042773, 6054715--6054719; engine trees differ). Raw: \cQthreeA, \cQfour, \cGplace, \cGhybrid.}
 \end{frame}
 
-\begin{frame}{The SNC4 findings stand on one node; every Quadrant comparison crosses nodes, and \VnoRef{} SNC4 cases have no Quadrant counterpart}
+\begin{frame}{The SNC4 findings stand on one node; every Quadrant comparison crosses nodes, and \VnoRefDistinct{} SNC4 cases have no Quadrant counterpart}
 \framesubtitle{Limitations and gaps}
 \begin{columns}[T]
 \column{0.5\textwidth}\scriptsize
 \begin{itemize}
 \item \textbf{Node confound}, unbounded: SNC4 on hbm13, Quadrant on hbm14 in Oct.--Nov.; no same-week Quadrant block (D1).
-\item \textbf{PL1 readback}: clipped packages read \M{\VlimOneSocket}, about \D{12} W over \M{350}, in both modes.
+\item \textbf{PL1 readback}: SNC4 \M{\VlimOneSocket}; Quadrant \M{\VlimQSlurm} (Slurm) and \M{\VlimQSsh} (SSH e7c): the offset depends on the campaign.
 \item \textbf{Per-GHz factor unstable}: hbm13's sockets differ by \R{\VspSAloneR}--\R{\VspSBothR}; no factor is a mode share.
-\item \textbf{Open}: the DDR plateau (possibly not hardware); the hybrid interference; cross-socket \M{\VqFourRemote} GB/s at \M{\VlatHbmRemoteLoaded} ns loaded, about \D{29} lines in flight a core against \D{40} locally; \D{\VctrlIntLossMin}--\D{\VctrlIntLossMax}\% of one-domain interleave bytes reach no controller.
+\item \textbf{Open}: the DDR plateau (possibly not hardware); the hybrid interference; cross-socket \M{\VqFourRemote} GB/s at \M{\VlatHbmRemoteLoaded} ns loaded, about \D{29} lines in flight a core against \D{41} locally; \D{\VctrlIntLossMin}--\D{\VctrlIntLossMax}\% of one-domain interleave bytes reach no controller.
 \end{itemize}
 \column{0.48\textwidth}\scriptsize
-\textbf{Runs needed}: \VnoRef{} cases have no reference and \VoneLaunchRef{} only a one-launch one; most valuable first (\VnoRefCrossTile{} cross-tile cases have none possible; full list: backup):
+\textbf{Runs needed}: \VnoRefDistinct{} distinct cases have no reference (\VnoRefCrossTile{} cross-tile, with no Quadrant analogue; \VnoRefGapNotListed{} gap-block cases not in the reference CSV) and \VoneLaunchRef{} only a one-launch one. Most valuable first (full list: backup):
 \begin{enumerate}
 \item hbm13 back in Quadrant: anchor, Q3 at 56 cores, Q5, Q6 idle. The only run that removes the node confound (BIOS change).
 \item Q3 core-count ladder on Quadrant, same CPU sets (39 cases).
@@ -541,7 +542,7 @@ Slurm job & Block & Campaign (snc4-twomodes\_) & Start--end & Elapsed s \tagm & 
 \source{\texttt{docs/SNC4\_CAMPAIGN\_LOG.md} (Jobs, \texttt{sacct} times); audit\_blocks.csv; drift.csv.}
 \end{frame}
 
-\begin{frame}{Quadrant runs that would give the \VnoRef{} SNC4 cases without a counterpart a reference}
+\begin{frame}{Quadrant runs that would give the \VnoRefDistinct{} distinct SNC4 cases without a counterpart a reference}
 \framesubtitle{Backup · needed Quadrant runs by question}
 {\tiny\setlength{\tabcolsep}{3pt}\renewcommand{\arraystretch}{1.1}%
 \begin{tabularx}{\textwidth}{@{}l r >{\raggedright\arraybackslash}X@{}}
