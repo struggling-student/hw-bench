@@ -706,7 +706,7 @@ def test_hybrid_members_mixed_against_alone():
     lonely = tm.hybrid_members_table(cases.iloc[:1]).set_index("tier")
     assert lonely.loc["hbm"].status == "no alone case for 4 hbm cores" and math.isnan(lonely.loc["hbm"].mixed_low)
     fig = tm.hybrid_members_figure(tm.hybrid_members_table(cases, runs), PALETTE)
-    assert len(fig.data) == 4 and fig.data[1].text[0] == "2.42 × slower"
+    assert len(fig.data) == 4 and fig.data[1].text[0] == "2.42 ×"
     assert tm.hybrid_members_table(pd.DataFrame()).empty
 
 

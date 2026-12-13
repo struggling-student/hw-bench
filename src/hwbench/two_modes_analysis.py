@@ -3791,12 +3791,12 @@ def _ref_marker(palette, size=11, symbol="circle-open"):
     return dict(color=palette["quadrant"], size=size, symbol=symbol, line=dict(width=2, color=palette["quadrant"]))
 
 
-def _band(fig, palette, y0, y1, x0=None, x1=None, row=None, col=None, label=None):
+def _band(fig, palette, y0, y1, x0=None, x1=None, row=None, col=None, label=None, position="top left"):
     kwargs = dict(fillcolor=palette["range"], opacity=0.6, line_width=0, layer="below")
     if row is not None:
         kwargs.update(row=row, col=col)
     if x0 is None:
-        fig.add_hrect(y0=y0, y1=y1, annotation_text=label, annotation_position="top left",
+        fig.add_hrect(y0=y0, y1=y1, annotation_text=label, annotation_position=position,
                       annotation_font_size=12, **kwargs)
     else:
         fig.add_shape(type="rect", x0=x0, x1=x1, y0=y0, y1=y1, **kwargs)
@@ -4049,8 +4049,9 @@ def hybrid_figure(table: pd.DataFrame, palette: Mapping[str, str], title: str, l
                                  showlegend=col == 1, marker_color=palette[tier]), row=1, col=col)
         base = part.base_gbs.dropna()
         if len(base):
-            fig.add_hline(y=float(base.iloc[0]), line=dict(color=palette["hbm"], width=1.5), row=1, col=col,
-                          annotation_text=f"HBM only (h = 14) {float(base.iloc[0]):.0f}", annotation_position="top left")
+            fig.add_hline(y=float(base.iloc[0]), line=dict(color=palette["hbm"], width=1.5), row=1, col=col)
+            # The reference value goes in the panel title: a label on the line sits on the bars that pass it.
+            fig.layout.annotations[col - 1].text += f" · line: HBM only (h = 14) {float(base.iloc[0]):.0f} GB/s"
             if bands and domains in bands:
                 lo, hi, text = bands[domains]
                 fig.add_hrect(y0=lo * float(base.iloc[0]), y1=hi * float(base.iloc[0]), fillcolor=palette["range"],
@@ -4063,30 +4064,39 @@ def hybrid_figure(table: pd.DataFrame, palette: Mapping[str, str], title: str, l
 
 
 def hybrid_members_figure(members: pd.DataFrame, palette: Mapping[str, str], label: str = "measured"):
-    """Q9/Q9b per member: the same cores alone (light) and mixed with the other tier's readers (solid), per h and
-    tier, with the slowdown alone / mixed (derived) above each mixed bar."""
+    """Q9/Q9b per member: the same cores alone (light) and mixed with the other tier's readers (solid), per h,
+    one row per scope (one domain, four domains) and one column per tier, with the slowdown alone / mixed
+    (derived) above each mixed bar slowed by more than 5%."""
 
     import plotly.graph_objects as go
     from plotly.subplots import make_subplots
 
     scopes = sorted(set(members.domains))
-    fig = make_subplots(rows=1, cols=len(scopes), subplot_titles=[f"{d} domain{'s' if d > 1 else ''}" for d in scopes])
-    for col, domains in enumerate(scopes, start=1):
+    titles = [f"{'one domain' if d == 1 else f'{d} domains'} · {tier.upper()} cores" for d in scopes for tier in ("hbm", "ddr")]
+    fig = make_subplots(rows=len(scopes), cols=2, subplot_titles=titles, vertical_spacing=0.16, horizontal_spacing=0.1)
+    for row, domains in enumerate(scopes, start=1):
         part = members[members.domains.eq(domains)]
-        for tier in ("hbm", "ddr"):
+        for col, tier in enumerate(("hbm", "ddr"), start=1):
             sub = part[part.tier.eq(tier)].sort_values("h")
-            x = [f"h = {h} · {tier.upper()} × {k}" for h, k in zip(sub.h, sub.cores_per_domain)]
+            x = [f"h = {h}<br>{k} {tier.upper()}" for h, k in zip(sub.h, sub.cores_per_domain)]
+            first = row == 1
             fig.add_trace(go.Bar(x=x, y=sub.alone_gbs, name=f"{tier.upper()} cores alone ({label})", legendgroup=f"{tier}a",
-                                 showlegend=col == 1, marker_color=tint(palette[tier], 0.4), offsetgroup="alone"),
-                          row=1, col=col)
+                                 showlegend=first, marker_color=tint(palette[tier], 0.4), offsetgroup="alone"),
+                          row=row, col=col)
             fig.add_trace(go.Bar(x=x, y=sub.mixed_gbs, name=f"{tier.upper()} cores mixed ({label})", legendgroup=f"{tier}m",
-                                 showlegend=col == 1, marker_color=palette[tier], offsetgroup="mixed",
-                                 text=[f"{v:.2f} × slower" if v == v and v > 1 + THRESHOLD else "" for v in sub.slowdown],
-                                 textposition="outside", textfont=dict(size=14), constraintext="none", cliponaxis=False),
-                          row=1, col=col)
+                                 showlegend=first, marker_color=palette[tier], offsetgroup="mixed",
+                                 text=[f"{v:.2f} ×" if v == v and v > 1 + THRESHOLD else "" for v in sub.slowdown],
+                                 textposition="outside", textfont=dict(size=13), constraintext="none", cliponaxis=False),
+                          row=row, col=col)
+            top = pd.concat([sub.alone_gbs, sub.mixed_gbs]).astype(float).max()
+            if top == top:
+                fig.update_yaxes(range=[0, 1.18 * top], row=row, col=col)
     fig.update_layout(barmode="group")
-    return _figure_style(fig, "Q9 · each tier's cores alone and mixed in one domain", "h HBM cores · tier × cores",
-                         f"Useful GB/s ({label})")
+    fig = _figure_style(fig, "Q9 · each tier's cores alone and mixed (text: slowdown alone ÷ mixed, derived)", "",
+                        f"Useful GB/s ({label})", height=380 * len(scopes) + 140)
+    fig.update_xaxes(tickangle=0, tickfont=dict(size=12))
+    fig.update_layout(legend=dict(y=-60 / (380 * len(scopes)), yanchor="top"))
+    return fig
 
 
 def q1b_figure(q1b: pd.DataFrame, palette: Mapping[str, str], label: str = "measured"):
@@ -4097,7 +4107,8 @@ def q1b_figure(q1b: pd.DataFrame, palette: Mapping[str, str], label: str = "meas
     base = float(q1b[q1b.domain.eq("s0d0")].gbs.iloc[0]) if q1b.domain.eq("s0d0").any() else None
     fig = go.Figure()
     if base:
-        _band(fig, palette, 0.95 * base, 1.05 * base, label="G1: within 5% of s0d0 (estimated)")
+        _band(fig, palette, 0.95 * base, 1.05 * base, label="G1: within 5% of s0d0 (estimated)",
+              position="outside top left")
     fig.add_trace(go.Bar(x=q1b.domain, y=q1b.gbs, marker_color=palette["hbm"], name=f"SNC4 local HBM ({label})",
                          error_y=_errors(q1b)))
     fig = _figure_style(fig, "Q1b · 14 cores of every domain on its local HBM", "Domain", f"Useful GB/s ({label})",
