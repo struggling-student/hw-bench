@@ -1,0 +1,26 @@
+[19:37:22] two-mode block gsmoke (snc4) on cresco8-hbm13, job 6101257
+node state written to <results-root>/snc4-twomodes_gsmoke-20261213T193708Z/system/node_state_start
+[19:39:34] thermal stop at 77000 mC: TjMax 82 C from turbostat (system/node_state_start/turbostat_header.txt); turbostat TCC 82, coretemp crit 82
+avx512_fma: 16 in a loop of _Z11sweep_blockILi16EEvPKdPdmi._omp_fn.0 at 0x40b268
+amx_bf16: 4 in a loop of _ZZ4mainENKUlmE_clEm._omp_fn.6 at 0x407ce0
+amx_int8: 4 in a loop of _ZZ4mainENKUlmE_clEm._omp_fn.6 at 0x408de0
+avx512_vnni: 12 in a loop of _ZZ4mainENKUlmE_clEm._omp_fn.6 at 0x408a5f
+avx512_bf16: 12 in a loop of _ZZ4mainENKUlmE_clEm._omp_fn.6 at 0x40a10a
+nt_store: 1 in a loop of _ZZ4mainENKUlmE_clEm._omp_fn.2 at 0x40ae78
+[19:39:37] run_two_modes.py --block gsmoke
+tools missing (recorded in every record; launches still run): uncore_freq_sysfs
+[20:39:37] 1/6 r1 anchor_gsmoke_read_hbm_k14_d4_random
+  705.2 GB/s
+[20:39:53] 2/6 r1 gsmoke_read_hbm_tile2_k14_d1_random
+  125.5 GB/s
+[20:40:09] 3/6 r1 gsmoke_read_hbm_ft56_s0_random
+  699.3 GB/s
+[20:40:25] 4/6 r1 gsmoke_read_ddr_local56_s0_random
+  266.8 GB/s
+[20:40:40] 5/6 r1 gsmoke_read_both_k14_d1_random
+  67.2 GB/s
+[20:40:56] 6/6 r1 gsmoke_read_hbm_spill20_k14_d1_random
+  232.9 GB/s
+block gsmoke: 6 launches, 0 failed or rejected
+node state written to <results-root>/snc4-twomodes_gsmoke-20261213T193708Z/system/node_state_end
+[19:41:29] done
