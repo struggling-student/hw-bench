@@ -90,3 +90,15 @@ campaign ids are the directory names under `data/raw/nocap/`.
   Result: Copy-shaped traffic is the one traffic lever that passes the 5% rule (+12.4% useful over the read, random
   data; best 652.3 useful with constants). Write-only NT runs the uncore at 2.09 GHz but at κ 240 (499 GB/s).
 - 18:58 `conc` submitted: job 6101247, `flat-nocap_conc-20261213T185840Z`.
+- 19:11 `conc` (job 6101247, `flat-nocap_conc-20261213T185840Z`) COMPLETED 18:58–19:11, 48/48 accepted; fetched,
+  scrubbed, committed. At 56 cores no concurrency variant gains (−3.7% to 0% against the `mix` read); at 28 cores
+  every variant gives 363–378 GB/s at a clipped 2.0 GHz uncore. Evaluation waits for `cores` (same-day 28/42/56
+  references), then written up together.
+- 19:20 **Optional SNC4 block on node 13: not run.** The best configuration found here is Copy-shaped traffic at 56
+  cores (1 : 1; NT and ordinary stores within 2% of each other on node 14). The SNC4 campaign's `q1` block already
+  contains the 56-core (4 × 14, local HBM, random) Copy with ordinary AVX-512 stores. Reduced read-only with that
+  campaign's own pipeline (`two_modes_analysis.case_table`, from a detached scratch checkout of
+  `origin/feat/snc4-campaign`, nothing written to that branch): 759.8 useful / 756.3 controller GB/s, uncore
+  1.60 GHz, 363 W, 100% clipped, 3 launches (755.97–761.81). In addition the SNC4 campaign still has jobs queued or
+  running on node 13, so the brief's second condition is not met either. The value is used in the gap
+  decomposition with the node caveat (node 13 has a different OS power state: cpufreq driver, EPB 6).
