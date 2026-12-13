@@ -272,10 +272,11 @@ GAP_CASES = {
                "gplace_read_ddr_local56_s0_random", "gplace_read_hbm_ft112_random",
                "gplace_read_hbm_ft56_48g_s0_random"],
     "ghybrid": ["ghybrid_read_h12_k14_d1_random", "ghybrid_read_h13_k14_d1_random"]
-               + [f"ghybrid_read_h{h:02d}_k14_d4_random" for h in (7, 10, 12, 13)],
+               + [f"ghybrid_read_h{h:02d}_k14_d4_random" for h in (7, 10, 12, 13)]
+               + [f"ghybrid_read_ddr_k{k:02d}_d1_random" for k in (3, 5, 6)] + ["ghybrid_read_ddr_k04_d1_thpoff_random"],
 }
 #: Launches per gap block on SNC4: (cases launched incl. the anchor) x launches per case.
-GAP_LAUNCHES = {"gsmoke": 6 * 1, "gtile": (1 + 11 + 4 + 2 + 4) * 3, "gplace": (1 + 11) * 3, "ghybrid": (1 + 6) * 3}
+GAP_LAUNCHES = {"gsmoke": 6 * 1, "gtile": (1 + 11 + 4 + 2 + 4) * 3, "gplace": (1 + 11) * 3, "ghybrid": (1 + 6 + 4) * 3}
 
 
 def test_gap_blocks_follow_the_campaign_and_are_snc4_only(both):
@@ -291,7 +292,7 @@ def test_gap_blocks_follow_the_campaign_and_are_snc4_only(both):
         assert two_modes.block_launch_order(both["quadrant"], block) == [], block
         assert two_modes.block_estimate_seconds(both["snc4"], block) < 45 * 60, block
         for c in two_modes.block_cases(both["snc4"], block):
-            assert c["note"] and c["question"] in ("anchor", "Q1b", "Q4b", "Q6b", "Q9b", "Q10", "Q11"), c["name"]
+            assert c["note"] and c["question"] in ("anchor", "Q1b", "Q1c", "Q4b", "Q6b", "Q9b", "Q10", "Q11"), c["name"]
 
 
 def _members(case):

@@ -126,6 +126,18 @@ HBM 223–224, cross-tile (index + 1) 143, page interleave over the socket's 4 H
 | G14 | Hybrid, one domain, h = 12 and 13 | 0.90–1.00 × the HBM-only domain | 14 cores are concurrency-limited; a DDR core moves fewer bytes than an HBM core | medium |
 | G15 | **Hybrid on the whole socket**: no split beats the HBM-only anchor by ≥ 5% | best of h = 7, 10, 12, 13: 0.90–1.05 × anchor; h = 7 below 0.85 × | the socket is clipped at 350 W with 56 HBM cores; DDR traffic also costs package power | low |
 
+### 3.2 Diagnostic Q1c: the one-domain DDR read step (2026-12-13 19:45, frozen before `ghybrid` runs)
+
+**Q1c.** Block `q1` measured the one-domain DDR read at 19.4 / 37.4 / 39.8 / 68.2 GB/s for k = 1 / 2 / 4 / 7 cores
+(measured, 3 launches each, spread < 1%). Four cores barely beat two. Copy and Triad scale from k = 2 to 4. Where is
+the step, and does it depend on the physical page layout? This is a labelled diagnostic added to `ghybrid` after the
+data: k = 3, 5, 6 on one domain's local DDR, and k = 4 with THP off. No new mechanism.
+
+| Id | Prediction | Range (estimated) | Basis | Confidence |
+| --- | --- | --- | --- | --- |
+| G16 | The per-core rate drops between k = 2 and k = 4, and from k = 4 each core adds about 10 GB/s until the domain's 2 channels saturate | k = 3: 37–45 GB/s; k = 5: 45–56; k = 6: 54–66 | Little's law with about 34 lines in flight per core: 18.7 GB/s per core at k ≤ 2 (about 116 ns), 9.7–10 GB/s per core at k = 4 and 7 (about 220 ns); saturation near 68 GB/s | low |
+| G17 | The step does not depend on the page size | k = 4 with THP off within 5% of q1's 39.8 GB/s | channel interleave is finer than a 4 KiB page, so 2 MiB pages change no channel's share | low |
+
 ## 4. Blocks, in order, with stop conditions
 
 Each block is one exclusive Slurm job per node (`scripts/submit_two_modes.sh MODE BLOCK`), and Lucian approves blocks one

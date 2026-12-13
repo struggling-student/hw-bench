@@ -2531,7 +2531,7 @@ two-mode block ghybrid on the snc4 node (dry run; nothing runs)
   job set-up: idle wait (load < 0.5, up to 10 min), foreign-job check, mode check, node state at start and end,
   TjMax readback (thermal stop at min(77, TjMax - 5) C), build and disassembly check
 == block ghybrid, mode snc4 (fixture snc4: NUMA ids of the fixture; on the node every id is rediscovered)
-cases: 7 launched x 3 launch(es), 0 n/a, 0 same as another case
+cases: 11 launched x 3 launch(es), 0 n/a, 0 same as another case
   anchor_ghybrid_read_hbm_k14_d4_random  anchor scope=socket domains=4 cores/domain=14 total=56 layout=None pattern=random events=base  ~16 s/launch
       note: cross-block drift anchor: the 56-core HBM read of socket 0, launched in every block
       s0d0_read_local_hbm          read    cpus 0-13         nodes 8         membind        init random thp default 2.00 GiB  chunk 4 MiB
@@ -2586,6 +2586,18 @@ cases: 7 launched x 3 launch(es), 0 n/a, 0 same as another case
       s0d2_read_local_ddr          read    cpus 41           nodes 2         membind        init random thp default 0.14 GiB  chunk 4 MiB
       s0d3_read_local_hbm          read    cpus 42-54        nodes 11        membind        init random thp default 1.86 GiB  chunk 4 MiB
       s0d3_read_local_ddr          read    cpus 55           nodes 3         membind        init random thp default 0.14 GiB  chunk 4 MiB
+  ghybrid_read_ddr_k03_d1_random  Q1c scope=domain domains=1 cores/domain=3 total=3 layout=None pattern=random events=base  ~16 s/launch
+      note: diagnostic: one domain, 3 cores on local DDR, between q1's k = 2, 4 and 7
+      s0d0_read_local_ddr          read    cpus 0-2          nodes 0         membind        init random thp default 2.00 GiB  chunk 4 MiB
+  ghybrid_read_ddr_k05_d1_random  Q1c scope=domain domains=1 cores/domain=5 total=5 layout=None pattern=random events=base  ~16 s/launch
+      note: diagnostic: one domain, 5 cores on local DDR, between q1's k = 2, 4 and 7
+      s0d0_read_local_ddr          read    cpus 0-4          nodes 0         membind        init random thp default 2.00 GiB  chunk 4 MiB
+  ghybrid_read_ddr_k06_d1_random  Q1c scope=domain domains=1 cores/domain=6 total=6 layout=None pattern=random events=base  ~16 s/launch
+      note: diagnostic: one domain, 6 cores on local DDR, between q1's k = 2, 4 and 7
+      s0d0_read_local_ddr          read    cpus 0-5          nodes 0         membind        init random thp default 2.00 GiB  chunk 4 MiB
+  ghybrid_read_ddr_k04_d1_thpoff_random  Q1c scope=domain domains=1 cores/domain=4 total=4 layout=None pattern=random events=base  ~16 s/launch
+      note: diagnostic: q1's k = 4 one-domain DDR read with 4 KiB pages
+      s0d0_read_local_ddr          read    cpus 0-3          nodes 0         membind        init random thp off     2.00 GiB  chunk 4 MiB
 launches (rotated; even launches reversed):
      1  r1  anchor_ghybrid_read_hbm_k14_d4_random          ~ 16 s
      2  r1  ghybrid_read_h12_k14_d1_random                 ~ 16 s
@@ -2594,21 +2606,33 @@ launches (rotated; even launches reversed):
      5  r1  ghybrid_read_h10_k14_d4_random                 ~ 16 s
      6  r1  ghybrid_read_h12_k14_d4_random                 ~ 16 s
      7  r1  ghybrid_read_h13_k14_d4_random                 ~ 16 s
-     8  r2  ghybrid_read_h12_k14_d1_random                 ~ 16 s
-     9  r2  anchor_ghybrid_read_hbm_k14_d4_random          ~ 16 s
-    10  r2  ghybrid_read_h13_k14_d4_random                 ~ 16 s
-    11  r2  ghybrid_read_h12_k14_d4_random                 ~ 16 s
-    12  r2  ghybrid_read_h10_k14_d4_random                 ~ 16 s
-    13  r2  ghybrid_read_h07_k14_d4_random                 ~ 16 s
-    14  r2  ghybrid_read_h13_k14_d1_random                 ~ 16 s
-    15  r3  ghybrid_read_h10_k14_d4_random                 ~ 16 s
-    16  r3  ghybrid_read_h12_k14_d4_random                 ~ 16 s
-    17  r3  ghybrid_read_h13_k14_d4_random                 ~ 16 s
-    18  r3  anchor_ghybrid_read_hbm_k14_d4_random          ~ 16 s
-    19  r3  ghybrid_read_h12_k14_d1_random                 ~ 16 s
-    20  r3  ghybrid_read_h13_k14_d1_random                 ~ 16 s
-    21  r3  ghybrid_read_h07_k14_d4_random                 ~ 16 s
-ghybrid (snc4): 21 launches, ~5.5 min of launches + ~1.0 min set-up = ~6.5 min (queue wait and the idle wait of up to 10 min not included); sbatch --time 00:35:00
+     8  r1  ghybrid_read_ddr_k03_d1_random                 ~ 16 s
+     9  r1  ghybrid_read_ddr_k05_d1_random                 ~ 16 s
+    10  r1  ghybrid_read_ddr_k06_d1_random                 ~ 16 s
+    11  r1  ghybrid_read_ddr_k04_d1_thpoff_random          ~ 16 s
+    12  r2  ghybrid_read_h13_k14_d1_random                 ~ 16 s
+    13  r2  ghybrid_read_h12_k14_d1_random                 ~ 16 s
+    14  r2  anchor_ghybrid_read_hbm_k14_d4_random          ~ 16 s
+    15  r2  ghybrid_read_ddr_k04_d1_thpoff_random          ~ 16 s
+    16  r2  ghybrid_read_ddr_k06_d1_random                 ~ 16 s
+    17  r2  ghybrid_read_ddr_k05_d1_random                 ~ 16 s
+    18  r2  ghybrid_read_ddr_k03_d1_random                 ~ 16 s
+    19  r2  ghybrid_read_h13_k14_d4_random                 ~ 16 s
+    20  r2  ghybrid_read_h12_k14_d4_random                 ~ 16 s
+    21  r2  ghybrid_read_h10_k14_d4_random                 ~ 16 s
+    22  r2  ghybrid_read_h07_k14_d4_random                 ~ 16 s
+    23  r3  ghybrid_read_ddr_k03_d1_random                 ~ 16 s
+    24  r3  ghybrid_read_ddr_k05_d1_random                 ~ 16 s
+    25  r3  ghybrid_read_ddr_k06_d1_random                 ~ 16 s
+    26  r3  ghybrid_read_ddr_k04_d1_thpoff_random          ~ 16 s
+    27  r3  anchor_ghybrid_read_hbm_k14_d4_random          ~ 16 s
+    28  r3  ghybrid_read_h12_k14_d1_random                 ~ 16 s
+    29  r3  ghybrid_read_h13_k14_d1_random                 ~ 16 s
+    30  r3  ghybrid_read_h07_k14_d4_random                 ~ 16 s
+    31  r3  ghybrid_read_h10_k14_d4_random                 ~ 16 s
+    32  r3  ghybrid_read_h12_k14_d4_random                 ~ 16 s
+    33  r3  ghybrid_read_h13_k14_d4_random                 ~ 16 s
+ghybrid (snc4): 33 launches, ~8.6 min of launches + ~1.0 min set-up = ~9.6 min (queue wait and the idle wait of up to 10 min not included); sbatch --time 00:44:00
 
 ################ quadrant node, SNC4 gap blocks
 two-mode block gsmoke on the quadrant node (dry run; nothing runs)
@@ -2682,7 +2706,7 @@ two-mode block ghybrid on the quadrant node (dry run; nothing runs)
   job set-up: idle wait (load < 0.5, up to 10 min), foreign-job check, mode check, node state at start and end,
   TjMax readback (thermal stop at min(77, TjMax - 5) C), build and disassembly check
 == block ghybrid, mode quadrant (fixture quadrant: NUMA ids of the fixture; on the node every id is rediscovered)
-cases: 0 launched x 3 launch(es), 7 n/a, 0 same as another case
+cases: 0 launched x 3 launch(es), 11 n/a, 0 same as another case
   anchor_ghybrid_read_hbm_k14_d4_random  [n/a in quadrant: SNC4 gap block (Quadrant counterpart listed in analysis/two_modes/quadrant_reference.csv); counterpart anchor_ghybrid_read_hbm_k14_d4_random]
   ghybrid_read_h12_k14_d1_random  [n/a in quadrant: SNC4 gap block (Quadrant counterpart listed in analysis/two_modes/quadrant_reference.csv); counterpart ghybrid_read_h12_k14_d1_random]
   ghybrid_read_h13_k14_d1_random  [n/a in quadrant: SNC4 gap block (Quadrant counterpart listed in analysis/two_modes/quadrant_reference.csv); counterpart ghybrid_read_h13_k14_d1_random]
@@ -2690,6 +2714,10 @@ cases: 0 launched x 3 launch(es), 7 n/a, 0 same as another case
   ghybrid_read_h10_k14_d4_random  [n/a in quadrant: SNC4 gap block (Quadrant counterpart listed in analysis/two_modes/quadrant_reference.csv); counterpart ghybrid_read_h10_k14_d4_random]
   ghybrid_read_h12_k14_d4_random  [n/a in quadrant: SNC4 gap block (Quadrant counterpart listed in analysis/two_modes/quadrant_reference.csv); counterpart ghybrid_read_h12_k14_d4_random]
   ghybrid_read_h13_k14_d4_random  [n/a in quadrant: SNC4 gap block (Quadrant counterpart listed in analysis/two_modes/quadrant_reference.csv); counterpart ghybrid_read_h13_k14_d4_random]
+  ghybrid_read_ddr_k03_d1_random  [n/a in quadrant: SNC4 gap block (Quadrant counterpart listed in analysis/two_modes/quadrant_reference.csv); counterpart ghybrid_read_ddr_k03_d1_random]
+  ghybrid_read_ddr_k05_d1_random  [n/a in quadrant: SNC4 gap block (Quadrant counterpart listed in analysis/two_modes/quadrant_reference.csv); counterpart ghybrid_read_ddr_k05_d1_random]
+  ghybrid_read_ddr_k06_d1_random  [n/a in quadrant: SNC4 gap block (Quadrant counterpart listed in analysis/two_modes/quadrant_reference.csv); counterpart ghybrid_read_ddr_k06_d1_random]
+  ghybrid_read_ddr_k04_d1_thpoff_random  [n/a in quadrant: SNC4 gap block (Quadrant counterpart listed in analysis/two_modes/quadrant_reference.csv); counterpart ghybrid_read_ddr_k04_d1_thpoff_random]
 launches (rotated; even launches reversed):
 ghybrid (quadrant): 0 launches, ~0.0 min of launches + ~1.0 min set-up = ~1.0 min (queue wait and the idle wait of up to 10 min not included); sbatch --time 00:18:00
 
@@ -2697,7 +2725,7 @@ ghybrid (quadrant): 0 launches, ~0.0 min of launches + ~1.0 min set-up = ~1.0 mi
 gsmoke (snc4): 6 launches, ~1.6 min of launches + ~1.0 min set-up = ~2.6 min (queue wait and the idle wait of up to 10 min not included); sbatch --time 00:23:00
 gtile (snc4): 66 launches, ~18.1 min of launches + ~1.0 min set-up = ~19.1 min (queue wait and the idle wait of up to 10 min not included); sbatch --time 01:13:00
 gplace (snc4): 36 launches, ~9.5 min of launches + ~1.0 min set-up = ~10.5 min (queue wait and the idle wait of up to 10 min not included); sbatch --time 00:47:00
-ghybrid (snc4): 21 launches, ~5.5 min of launches + ~1.0 min set-up = ~6.5 min (queue wait and the idle wait of up to 10 min not included); sbatch --time 00:35:00
+ghybrid (snc4): 33 launches, ~8.6 min of launches + ~1.0 min set-up = ~9.6 min (queue wait and the idle wait of up to 10 min not included); sbatch --time 00:44:00
 gsmoke (quadrant): 0 launches, ~0.0 min of launches + ~1.0 min set-up = ~1.0 min (queue wait and the idle wait of up to 10 min not included); sbatch --time 00:18:00
 gtile (quadrant): 0 launches, ~0.0 min of launches + ~1.0 min set-up = ~1.0 min (queue wait and the idle wait of up to 10 min not included); sbatch --time 00:18:00
 gplace (quadrant): 0 launches, ~0.0 min of launches + ~1.0 min set-up = ~1.0 min (queue wait and the idle wait of up to 10 min not included); sbatch --time 00:18:00

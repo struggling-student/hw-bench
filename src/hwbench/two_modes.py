@@ -403,6 +403,13 @@ def _ghybrid() -> list[dict[str, Any]]:
                         [g for i in range(4) for g in _hybrid_domain(i, h)],
                         f"whole socket: each of the 4 domains with {h} cores on local HBM and {14 - h} on local DDR, "
                         "against the HBM-only anchor (h = 14)"))
+    # Q1c, labelled diagnostic added after q1: the one-domain DDR read steps from 37 GB/s at k = 2 to 40 at k = 4
+    # and 68 at k = 7; the missing core counts locate the step and THP off tests the physical page layout.
+    for k in (3, 5, 6):
+        out.append(_gap(f"ghybrid_read_ddr_k{k:02d}_d1_random", "Q1c", "ghybrid", _domains(1, k, "local_ddr"),
+                        f"diagnostic: one domain, {k} cores on local DDR, between q1's k = 2, 4 and 7"))
+    out.append(_gap("ghybrid_read_ddr_k04_d1_thpoff_random", "Q1c", "ghybrid", _domains(1, 4, "local_ddr", thp="off"),
+                    "diagnostic: q1's k = 4 one-domain DDR read with 4 KiB pages"))
     return out
 
 
