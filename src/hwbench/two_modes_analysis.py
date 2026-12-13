@@ -127,7 +127,8 @@ COLUMN_LABELS.update({
                               "ctrl_over_useful_low", "ctrl_over_useful_high", "added_per_core",
                               "effective_latency_ns", "mixed_per_core", "alone_per_core", "mixed_over_alone",
                               "slowdown")},
-    **{k: "estimated" for k in ("confound_bound", "ref_confound_bound", "mechanism", "lines_per_core", "evidence")},
+    **{k: "estimated" for k in ("confound_bound", "ref_confound_bound", "mechanism", "lines_per_core", "evidence",
+                                "resolution", "clock_reading", "per_ghz_reading")},
     "idle_ns": "measured",
     **{k: "measured" for k in ("gbs_min", "gbs_max", "gbs_median", "node_gib", "alone_pcu_clip", "alone_uncore_ghz",
                                "s0_gbs", "s1_gbs", "s0_uncore_ghz", "s1_uncore_ghz", "s0_pcu_clip", "s1_pcu_clip")},
@@ -3114,7 +3115,29 @@ DECOMPOSITION_COLUMNS = [
     "name", "socket", "kind", "total_cores", "regime", "snc4_value", "decomposition_quadrant_value",
     "decomposition_reference", "decomposition_ratio", "snc4_uncore_ghz", "decomposition_quadrant_uncore",
     "uncore_diff_ghz", "clock_factor", "per_ghz_factor", "bytes_factor", "factor_product", "residual",
+    "resolution", "clock_reading", "per_ghz_reading",
     "snc4_ctrl_over_useful", "quadrant_ctrl_over_useful", "confounds", "verdict"]
+#: The resolution of the clock and per-GHz factors (estimated): on hbm13 the cooler first launch (about 59 °C)
+#: reads about 1.1% faster at a lower uncore clock than launches 2 and 3, and the CHA and turbostat uncore clocks
+#: differ by up to about 4%, so a factor within 1 ± 0.04 is not resolved from 1.
+FACTOR_RESOLUTION = 0.04
+WITHIN_RESOLUTION = "within resolution"
+BEYOND_RESOLUTION = "beyond resolution"
+
+
+def _resolution_reading(factor: Any) -> str | None:
+    value = _num(factor)
+    if value is None:
+        return None
+    return WITHIN_RESOLUTION if abs(value - 1) <= FACTOR_RESOLUTION + 1e-9 else BEYOND_RESOLUTION
+
+
+def _with_resolution(frame: pd.DataFrame) -> pd.DataFrame:
+    frame = frame.copy()
+    frame["resolution"] = FACTOR_RESOLUTION
+    frame["clock_reading"] = [_resolution_reading(v) for v in frame.clock_factor]
+    frame["per_ghz_reading"] = [_resolution_reading(v) for v in frame.per_ghz_factor]
+    return frame
 #: The two-socket read whose per-socket halves are matched against the Quadrant two-socket halves.
 TWO_SOCKET_READ = "q5_read_hbm_k14_d8_random"
 #: The cases of the factor figure, socket-matched: socket 0 (the q2q5 anchor, the 56-core read and Triad, the
@@ -3137,7 +3160,9 @@ def decomposition_table(comparison: pd.DataFrame, cases: pd.DataFrame | None = N
     socket (``socket``): socket 0 against Quadrant socket 0, socket 1 against Quadrant socket 1, and the two
     halves of the two-socket read (:data:`TWO_SOCKET_READ`) against the halves of the Quadrant two-socket read
     (``quadrant_sockets``, from :func:`quadrant_socket_counters`). ``factor_product`` reproduces
-    ``decomposition_ratio`` up to ``residual``. A description: no factor is attributed to the mode.
+    ``decomposition_ratio`` up to ``residual``. ``resolution`` (±4%, :data:`FACTOR_RESOLUTION`, estimated) is
+    the resolution of the clock and per-GHz factors; ``clock_reading`` and ``per_ghz_reading`` flag a factor
+    within 1 ± 0.04 as "within resolution". A description: no factor is attributed to the mode.
     """
 
     if comparison is None or comparison.empty or "per_ghz_factor" not in comparison:
@@ -3151,9 +3176,10 @@ def decomposition_table(comparison: pd.DataFrame, cases: pd.DataFrame | None = N
     rows["socket"] = [str(sockets.get(n) or "0") for n in rows.name]
     rows["snc4_ctrl_over_useful"] = rows.snc4_ctrl_gbs.astype(float) / rows.snc4_value.astype(float)
     rows["quadrant_ctrl_over_useful"] = rows.quadrant_ctrl_gbs.astype(float) / rows.decomposition_quadrant_value.astype(float)
+    rows = _with_resolution(rows)
     out = rows[DECOMPOSITION_COLUMNS].reset_index(drop=True)
     halves = _two_socket_halves(comparison, cases, quadrant_sockets)
-    return pd.concat([out, halves], ignore_index=True) if len(halves) else out
+    return pd.concat([out, _with_resolution(halves)], ignore_index=True)[DECOMPOSITION_COLUMNS] if len(halves) else out
 
 
 def _two_socket_halves(comparison: pd.DataFrame, cases: pd.DataFrame | None,
@@ -4580,6 +4606,9 @@ def decomposition_figure(decomposition: pd.DataFrame, palette: Mapping[str, str]
                                  customdata=part.decomposition_ratio.astype(float),
                                  hovertemplate="%{y}: SNC4 ÷ Quadrant %{customdata:.3f}<extra></extra>"), row=i, col=1)
         fig.update_yaxes(autorange="reversed", row=i, col=1)
+        fig.add_vrect(x0=math.log(1 - FACTOR_RESOLUTION), x1=math.log(1 + FACTOR_RESOLUTION), fillcolor=palette["range"],
+                      opacity=0.6, line_width=0, layer="below", row=i, col=1,
+                      annotation_text="±4% resolution" if i == 1 else None, annotation_position="top left")
     ticks = [0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.4]
     fig = _figure_style(fig, "SNC4 ÷ Quadrant split into clock, bytes per cycle and accounting, socket-matched "
                         "(derived; log scale)", "", "", height=220 + 48 * len(rows))

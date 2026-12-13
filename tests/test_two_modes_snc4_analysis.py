@@ -913,3 +913,15 @@ def test_q7_uses_the_block_anchor_as_its_random_base():
     assert table.loc["q7_read_hbm_k14_d4_const", "random_name"] == "anchor_q7q8_read_hbm_k14_d4_random"
     assert table.loc["q7_read_hbm_k14_d4_const", "random_over_pattern"] == pytest.approx(696.6 / 732.6)
     assert table.loc["q7_read_hbm_k14_d1_const", "random_name"] == "q1_read_hbm_k14_d1_random"
+
+
+def test_decomposition_factors_within_resolution_are_flagged():
+    assert tm._resolution_reading(1.035) == tm.WITHIN_RESOLUTION
+    assert tm._resolution_reading(0.96) == tm.WITHIN_RESOLUTION
+    assert tm._resolution_reading(1.042) == tm.BEYOND_RESOLUTION
+    assert tm._resolution_reading(None) is None
+    frame_ = tm._with_resolution(pd.DataFrame(dict(clock_factor=[1.02, 1.08], per_ghz_factor=[1.12, 0.99])))
+    assert frame_.resolution.eq(0.04).all()
+    assert list(frame_.clock_reading) == [tm.WITHIN_RESOLUTION, tm.BEYOND_RESOLUTION]
+    assert list(frame_.per_ghz_reading) == [tm.BEYOND_RESOLUTION, tm.WITHIN_RESOLUTION]
+    assert {"resolution", "clock_reading", "per_ghz_reading"} <= set(tm.DECOMPOSITION_COLUMNS)
