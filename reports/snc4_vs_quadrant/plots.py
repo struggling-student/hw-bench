@@ -375,8 +375,11 @@ def needed_counts(comp: pd.DataFrame, ref: pd.DataFrame) -> dict:
 
     path = TABLES / "needed_counts.csv"
     if path.exists():
-        f = pd.read_csv(path)
-        return {str(k): int(v) for k, v in zip(f.iloc[:, 0], f.iloc[:, 1])}
+        f = pd.read_csv(path).set_index("count").cases_needed
+        aliases = int(comp.drop_duplicates("name").verdict.astype(str).eq("no reference").sum()) - int(f["no_reference"])
+        return {"noRefDistinct": int(f["no_reference"]), "noRefAliases": aliases,
+                "noRefCrossTile": int(f["cross_tile_no_reference"]),
+                "noRefGapNotListed": int(f["gap_not_in_reference"]), "oneLaunchRef": int(f["one_launch_reference"])}
     rows = comp.drop_duplicates("name")
     distinct = rows[rows.verdict.astype(str).eq("no reference") & rows.same_as.isna()]
     return {"noRefDistinct": len(distinct),
@@ -1199,7 +1202,7 @@ def _frame(title: str, subtitle: str, body: str, source: str) -> str:
             f"\\end{{frame}}\n")
 
 
-def pack_rows(p: pd.DataFrame, size: int, budget: float = 23.0) -> list:
+def pack_rows(p: pd.DataFrame, size: int, budget: float = 27.0) -> list:
     """Split prediction rows into pages by an estimate of their printed height (lines of tiny text)."""
 
     widths = (("prediction", 42), ("range", 19), ("measured", 35), ("reason", 37))
@@ -1209,15 +1212,21 @@ def pack_rows(p: pd.DataFrame, size: int, budget: float = 23.0) -> list:
         own[-1] += 1  # the verdict line above the reason
         return max(own) + 0.8  # rule and padding
 
-    chunks, start, used = [], 0, 0.0
-    for i, r in enumerate(p.itertuples()):
-        h = lines(r)
-        if i > start and (used + h > budget or i - start >= size):
-            chunks.append(p.iloc[start:i]); start, used = i, 0.0
-        used += h
-    if start < len(p):
-        chunks.append(p.iloc[start:])
-    return chunks
+    heights = [lines(r) for r in p.itertuples()]
+
+    def split(limit: float) -> list:
+        cuts, start, used = [], 0, 0.0
+        for i, h in enumerate(heights):
+            if i > start and (used + h > limit or i - start >= size):
+                cuts.append((start, i)); start, used = i, 0.0
+            used += h
+        return cuts + ([(start, len(heights))] if start < len(heights) else [])
+
+    pages = len(split(budget))
+    limit = max(heights, default=0.0)  # the smallest page height that still needs no more pages: balanced pages
+    while len(split(limit)) > pages:
+        limit += 0.5
+    return [p.iloc[a:b] for a, b in split(limit)]
 
 
 def frames_predictions() -> str:
