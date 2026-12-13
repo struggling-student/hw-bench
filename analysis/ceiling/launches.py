@@ -58,6 +58,14 @@ def med(values):
     return st.median(values) if values else None
 
 
+def time_mean(rows: list[dict], key: str) -> float | None:
+    """Time-weighted mean of a per-interval rate: bytes over time for GB/s, energy over time for W."""
+
+    pairs = [(r[key], r["seconds"]) for r in rows if r.get(key) is not None and r["seconds"] > 0]
+    total = sum(t for _, t in pairs)
+    return sum(v * t for v, t in pairs) / total if total else None
+
+
 def intervals(parsed: dict) -> list[dict]:
     """Per-interval rates of both sockets (interval j spans times[j-1]..times[j]; j = 0 uses the median step)."""
 
@@ -100,11 +108,23 @@ def intervals(parsed: dict) -> list[dict]:
 
 
 def steady(rows: list[dict], skip_start: float = SKIP_START_S, skip_end: float = SKIP_END_S,
-           floor: float = FLOOR) -> list[dict]:
+           floor: float = FLOOR, kernel: tuple[float, float] | None = None) -> list[dict]:
+    """Steady intervals: ``skip_start`` s after the start and ``skip_end`` s before the end, traffic >= floor x max.
+
+    ``kernel`` is the common span of the measured processes' timed passes on the perf clock (seconds after perf
+    started). Without it the window is counted from the first perf interval, which is right only when perf and the
+    kernel start together: blocks with a synchronized start (``heat``, ``tiers``) start their kernels 5 s after perf.
+    """
     if not rows:
         return []
     origin, last = rows[0]["start"], rows[-1]["end"]
+    if kernel is not None:
+        origin, last = max(origin, kernel[0]), min(last, kernel[1])
     window = [r for r in rows if r["start"] >= origin + skip_start and r["end"] <= last - skip_end]
+    if kernel is not None:
+        # The kernel's own span is known: every interval in it is load. A traffic floor would drop the low half of
+        # an oscillating trace and bias every average upwards (by 1-3.5% in the split and mix launches).
+        return window
     top = max((r["ctrl_s0"] or 0.0) for r in window) if window else 0.0
     if top <= 0:
         return []
@@ -195,6 +215,19 @@ def span(r: dict) -> tuple[float, float] | None:
     return e0 + starts[0], e0 + starts[-1] + times[-1]
 
 
+def kernel_window(record: Path, memory: list[dict]) -> tuple[float, float] | None:
+    """Common span of the memory processes' passes, in seconds after perf started (from ``.launch_epoch``)."""
+
+    stamp = record.with_name(record.name[: -len(".json")] + ".launch_epoch")
+    if not stamp.exists():
+        return None
+    epoch = float(stamp.read_text().split()[0])
+    spans = [s for s in (span(r) for r in memory) if s]
+    if not spans:
+        return None
+    return max(s[0] for s in spans) - epoch, min(s[1] for s in spans) - epoch
+
+
 def overlap(recs: list[dict]) -> float | None:
     """Common span of all processes over the longest one (1.0 = they ran over exactly the same time)."""
 
@@ -215,6 +248,7 @@ def summarize(record: Path, campaign: str, one_socket: bool = True) -> dict:
     row: dict = dict(campaign=campaign, label=label, config=m.group("config") if m else label,
                      rep=int(m.group("rep")) if m else 1)
     reasons = []
+    memory: list[dict] = []
     try:
         recs = load_records(record)
     except (OSError, json.JSONDecodeError) as error:
@@ -255,13 +289,13 @@ def summarize(record: Path, campaign: str, one_socket: bool = True) -> dict:
         steady_rows = []
     else:
         parsed = uncore.parse(read_text(perf), EVENTS, started="Events enabled" not in read_text(perf))
-        steady_rows = steady(intervals(parsed))
+        steady_rows = steady(intervals(parsed), kernel=kernel_window(record, memory))
     row["steady_intervals"] = len(steady_rows)
     if len(steady_rows) < MIN_INTERVALS:
         reasons.append(f"{len(steady_rows)} steady intervals (< {MIN_INTERVALS})")
     for key in ("ctrl_s0", "ctrl_s1", "hbm_rd_s0", "hbm_wr_s0", "ddr_rd_s0", "ddr_wr_s0", "pkg_w_s0", "pkg_w_s1",
                 "ram_w_s0", "ram_w_s1", "uncore_ghz_s0", "uncore_ghz_s1", "clip_s0", "clip_s1", "aperf_mhz_s0"):
-        row[key] = med(x[key] for x in steady_rows)
+        row[key] = time_mean(steady_rows, key)
     if steady_rows and any(x["ctrl_s0"] is None for x in steady_rows):
         reasons.append("uncounted controller interval")
     thermal = [x["thermal_s0"] for x in steady_rows] + [x["thermal_s1"] for x in steady_rows]

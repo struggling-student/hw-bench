@@ -109,3 +109,57 @@ def test_committed_nocap_dry_run_is_current():
     assert done.stdout == (ROOT / "docs" / "hbm_ceiling_dry_run.txt").read_text(), (
         "regenerate with scripts/nocap_dry_run.sh > docs/hbm_ceiling_dry_run.txt")
     assert str(ROOT) not in done.stdout
+
+
+def _rows(rates, step=0.1):
+    return [dict(index=i, start=i * step, end=(i + 1) * step, seconds=step, ctrl_s0=v) for i, v in enumerate(rates)]
+
+
+def test_steady_window_starts_at_the_kernel_not_at_perf():
+    # perf runs 5 s before the kernel (synchronized start): idle, then a 2 s high transient, then steady 500
+    rates = [10.0] * 50 + [600.0] * 20 + [500.0] * 60
+    rows = _rows(rates)
+    from_perf = launches.steady(rows)
+    from_kernel = launches.steady(rows, kernel=(5.0, 13.0))
+    assert any(r["ctrl_s0"] == 600.0 for r in from_perf)  # the old origin keeps the transient
+    assert from_kernel and all(r["ctrl_s0"] == 500.0 for r in from_kernel)
+    assert from_kernel[0]["start"] >= 7.0 and from_kernel[-1]["end"] <= 12.5 + 1e-9
+
+
+def test_kernel_window_keeps_low_intervals_of_an_oscillating_trace():
+    rates = [450.0, 610.0] * 50
+    rows = _rows(rates)
+    kept = launches.steady(rows, kernel=(0.0, 10.0))
+    window = [r for r in rows if r["start"] >= 2.0 - 1e-9 and r["end"] <= 9.5 + 1e-9]
+    assert len(kept) == len(window) and sum(r["ctrl_s0"] == 450.0 for r in kept) >= len(kept) // 2
+    assert launches.time_mean(kept, "ctrl_s0") < 535.0  # the floor-and-median reduction gave 610
+
+
+def test_time_mean_weights_by_interval_length():
+    rows = [dict(seconds=0.1, x=100.0), dict(seconds=0.3, x=200.0), dict(seconds=0.2, x=None)]
+    assert launches.time_mean(rows, "x") == pytest.approx(175.0)
+
+
+def test_estimate_spans_the_model_forms_and_skips_narrow_least_squares():
+    launch = [dict(source="launch", family="read", init="random", ghz=g, ctrl=348 * g) for g in (1.50, 1.55, 1.58)]
+    burst = [dict(source="burst", family="read", init="const", ghz=g, ctrl=100 + 270 * g)
+             for g in (1.4, 1.5, 1.6, 1.7, 1.8, 1.9)]
+    e = model.estimate(launch + burst, "read")
+    assert "least squares, burst, const" in e["forms"] and not any("launch" in k and "least" in k for k in e["forms"])
+    assert e["hi"] == pytest.approx(348 * 2.5) and e["lo"] == pytest.approx(100 + 270 * 2.5)
+    assert e["ratio_hi"] == pytest.approx(1.0) and e["ratio_lo"] == pytest.approx(775 / 870)
+    assert model.fit(launch).get("at_target_ols") is None  # 0.08 GHz span: slope not determined
+
+
+def test_gap_orderings_compose_to_the_same_end_point():
+    import gap
+    corners = {("Quadrant", "read"): (540.0, 1.55), ("Quadrant", "Copy"): (600.0, 1.63),
+               ("SNC4", "read"): (687.0, 1.74), ("SNC4", "Copy"): (756.0, 1.60)}
+    rows = gap.orderings(corners)
+    assert len(rows) == 6
+    end = 756.0 * 2.5 / 1.60
+    for r in rows:
+        assert 540.0 * r["shape"] * r["mode"] * r["clock"] == pytest.approx(end)
+    first = {r["order"]: r for r in rows}
+    assert first["shape -> mode -> clock"]["shape"] == pytest.approx(600 / 540)
+    assert first["clock -> shape -> mode"]["shape"] == pytest.approx((600 / 1.63) / (540 / 1.55))

@@ -89,14 +89,26 @@ export(fit_frame, 'ceiling_fits')
 table(fit_frame[['points', 'family', 'n', 'ghz_min', 'ghz_max', 'kappa', 'kappa_p05', 'kappa_p95', 'at_target_kappa',
                  'at_target_kappa_lo', 'at_target_kappa_hi', 'slope', 'intercept', 'at_target_ols',
                  'at_target_ols_lo', 'at_target_ols_hi']], 2)
-figure(figures.bandwidth_vs_uncore(points, {'read': fits[('launch', 'read')],
-                                            'Copy shape, NT': fits[('launch', 'mix k1 nt')]},
+estimates = {family: model.estimate(points, family) for family in ('read', 'mix k1 nt')}
+export(pd.DataFrame([dict(family=f, form=k, at_2_5_ghz=v) for f, e in estimates.items() for k, v in e['forms'].items()]),
+       'ceiling_model_range')
+for family, e in estimates.items():
+    say(f"**{family}, model range at 2.5 GHz:** {e['lo']:.0f}–{e['hi']:.0f} controller GB/s (" +
+        '; '.join(f'{k} {v:.0f}' for k, v in e['forms'].items()) + ')')
+figure(figures.bandwidth_vs_uncore(points, {'read': dict(fits[('launch', 'read')], est_lo=estimates['read']['lo'],
+                                                         est_hi=estimates['read']['hi']),
+                                            'Copy shape, NT': dict(fits[('launch', 'mix k1 nt')],
+                                                                   est_lo=estimates['mix k1 nt']['lo'],
+                                                                   est_hi=estimates['mix k1 nt']['hi'])},
                                    gap.SNC4_COPY, gap.REFERENCES), 'bandwidth_vs_uncore')"""
 
 GAP = """steps = gap.bridge(RAW)
 gap_frame = pd.DataFrame(steps)
 export(gap_frame, 'gap')
 table(gap_frame, 2)
+order_frame = pd.DataFrame(gap.orderings(gap.states(RAW)))
+export(order_frame, 'gap_orderings')
+table(order_frame, 3)
 figure(figures.gap_waterfall(steps, gap.REFERENCES), 'gap_waterfall')"""
 
 
@@ -112,7 +124,7 @@ Flat + Quadrant), 2026-12-13. Predictions were frozen before the data and are ev
 **Rules.** Raw data only through the fetch-and-scrub path; rejected launches stay rejected. *useful* GB/s = modelled
 bytes over the time of the passes inside the steady window; *controller* GB/s = HBM CAS × 32 B + DDR CAS × 64 B of
 socket 0 in the same window. Rankings use useful bytes; every 1 TB/s comparison below is in **controller** bytes,
-which equal useful bytes within 1–2% for the memory-bound configurations here. A difference within 5% is "no
+which equal useful bytes within 3% for the 56-core memory-bound read and Copy configurations here. A difference within 5% is "no
 difference". Labels: *measured* (counters, timers), *derived* (arithmetic on measured values: κ, pJ/B, Δ),
 *estimated* (anything beyond the measured range, here every value at a 2.5 GHz uncore)."""),
         code(SETUP),
@@ -126,18 +138,23 @@ launch ranges apart, and controller GB/s also more than 5% up."""),
         code(LEVER_FIG),
         md("""## 2. Ceiling model: bandwidth against the uncore clock
 
-Every clipped 56-core launch and every 11.6 ms burst interval sits on one proportional line per traffic shape:
-controller GB/s ≈ κ × uncore GHz. The line is measured from 1.38 to 2.02 GHz; the value at the 2.5 GHz uncore
-maximum is an **estimate** (proportional fit and least squares on launch points, proportional fit on burst
-intervals). The least-squares prediction interval on burst intervals is too narrow (successive intervals are
-correlated) and is not used."""),
+At 56 cores, controller GB/s per uncore GHz (κ) is nearly constant for one traffic shape: every 350 W launch lies
+within 5% of its family's median κ, and 90% (read) / 96% (Copy) of the burst intervals lie within 5% of theirs. It is
+not one constant: burst κ is 4–5% below launch κ, κ rises 2–5% when the cores slow at the same uncore clock, and the
+burst least-squares lines (the only point sets spanning more than 0.3 GHz) are flatter than proportional. Measured
+range: 1.38–2.02 GHz. The value at the 2.5 GHz uncore maximum is an **estimate**, given as the *model range*: the
+lowest and highest of the model forms (κ of the launches, κ of the burst intervals, burst least squares per data
+pattern). It is a spread between models, not a confidence interval; the 5–95% κ columns describe the dispersion of
+points. Least squares on the launches is not fitted: within one data pattern they span 0.07–0.16 GHz."""),
         code(MODEL),
         md("""## 3. Gap decomposition
 
-A bridge in controller GB/s from the measured 56-core read to the estimated unclipped SNC4 Copy. The SNC4 step is
-measured on node 13 (the other node of this study, different OS power state) and lands on its measured value. The
-last step is the estimate of section 2. Rows below the bridge give the uncore clock each configuration would need for
-1,000 GB/s."""),
+A bridge in controller GB/s from the measured 56-core read to the estimated unclipped SNC4 Copy: one ordering of
+three interacting steps (the second table gives each step's factor in all six orders). Read and Copy come from the
+same block. The SNC4 step is measured on node 13 and is **confounded** (363 W, slower cores, EPB 6, ordinary stores);
+up to 5% of it may be the core clock, which widens the low end of the SNC4 rows. The last step is the model range of
+section 2. Rows below the bridge give each configuration at 2.5 GHz and the uncore clock it would need for 1,000 GB/s
+(low: proportional; high: lowest model form). The concurrency row is a separate, derived check for reads."""),
         code(GAP),
     ]
 

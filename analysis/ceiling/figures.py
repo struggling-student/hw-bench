@@ -64,13 +64,15 @@ def bandwidth_vs_uncore(points: list[dict], fits: dict[str, dict], snc4: dict | 
             name=f"{name}: κ = {fit['kappa']:.0f} GB/s per GHz (fit, measured range)", line=dict(color=color, width=2)))
         fig.add_trace(go.Scatter(
             x=[fit["ghz_max"], target, target, fit["ghz_max"]],
-            y=[fit["kappa_p05"] * fit["ghz_max"], min(fit["at_target_kappa_lo"], fit.get("at_target_ols_lo") or 1e9),
-               max(fit["at_target_kappa_hi"], fit.get("at_target_ols_hi") or 0), fit["kappa_p95"] * fit["ghz_max"]],
+            # the model range at the target (model.estimate): the spread between model forms, not a confidence band
+            y=[fit["kappa"] * fit["ghz_max"], fit.get("est_lo", fit["at_target_kappa"]),
+               fit.get("est_hi", fit["at_target_kappa"]), fit["kappa"] * fit["ghz_max"]],
             fill="toself", mode="lines", line=dict(width=0), fillcolor=color, opacity=0.15, showlegend=False,
             hoverinfo="skip"))
         fig.add_trace(go.Scatter(
             x=[fit["ghz_max"], target], y=[fit["kappa"] * fit["ghz_max"], fit["at_target_kappa"]], mode="lines",
-            name=f"{name}: extrapolated to {target} GHz (estimated)", line=dict(color=color, width=2, dash="dash")))
+            name=f"{name}: proportional to {target} GHz, shaded: model range (estimated)",
+            line=dict(color=color, width=2, dash="dash")))
     if snc4:
         fig.add_trace(go.Scatter(
             x=[snc4["uncore_ghz"]], y=[snc4["ctrl_gbs"]], mode="markers",
@@ -81,19 +83,19 @@ def bandwidth_vs_uncore(points: list[dict], fits: dict[str, dict], snc4: dict | 
             mode="lines", name="SNC4 Copy, proportional to 2.5 GHz (estimated)", line=dict(color=SNC4_C, dash="dot")))
     for label, value in (references or {}).items():
         if value > 1300:
-            fig.add_annotation(x=target, y=1290, text=f"{label}: {value:.0f} ↑", showarrow=False, xanchor="right",
-                               font=dict(size=12, color=INK_2))
+            fig.add_annotation(xref="paper", x=1.01, y=1290, text=f"{label}: {value:.0f} ↑", showarrow=False,
+                               xanchor="left", font=dict(size=11, color=INK_2))
             continue
         fig.add_hline(y=value, line=dict(color=MUTED, width=1, dash="dot"))
         below = value < 850  # keep neighbouring labels apart (HMAT 869 above its line, Reguly 820 below)
-        fig.add_annotation(x=1.3, y=value, text=f"{label}: {value:.0f}", showarrow=False, xanchor="left",
-                           yanchor="top" if below else "bottom", font=dict(size=12, color=INK_2))
+        fig.add_annotation(xref="paper", x=1.01, y=value, text=f"{label}: {value:.0f}", showarrow=False,
+                           xanchor="left", yanchor="top" if below else "bottom", font=dict(size=11, color=INK_2))
     fig.add_vline(x=target, line=dict(color=GRID, width=1.5))
-    style(fig, "Socket 0 HBM: controller bandwidth follows the clipped uncore clock",
-          "uncore clock (GHz, CHA clockticks)", "controller GB/s (socket 0)", height=620)
-    fig.update_xaxes(range=[1.25, 2.6])
-    fig.update_yaxes(range=[150, 1320])
-    fig.update_layout(legend=dict(y=-0.2, font=dict(size=12)), margin=dict(b=200))
+    style(fig, "Socket 0 HBM at 56 cores: controller bandwidth against the clipped uncore clock",
+          "uncore clock (GHz, CHA clockticks)", "controller GB/s (socket 0)", height=860)
+    fig.update_xaxes(range=[1.3, 2.55])
+    fig.update_yaxes(range=[300, 1320])
+    fig.update_layout(legend=dict(orientation="h", y=-0.14, font=dict(size=11)), margin=dict(b=260, r=300))
     return fig
 
 

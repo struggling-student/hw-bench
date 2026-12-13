@@ -14,9 +14,16 @@ Points (all measured):
   the end of the burst with more than 300 GB/s of controller traffic (onset intervals are a mixture of idle and
   load and are left out, as in section 2.5).
 
-Fits (derived): kappa = controller GB/s per uncore GHz through the origin (median and 5-95 % range of the points),
-and an ordinary least-squares line ctrl = a + b * GHz with its 95 % prediction interval. The value at 2.5 GHz (the
-uncore maximum) is an **estimate**: no 56-core point above 2.02 GHz exists, so both fits extrapolate.
+Fits (derived): kappa = controller GB/s per uncore GHz through the origin (median, and the 5-95 % range of the
+points: a dispersion of the points, not an uncertainty of the median), and an ordinary least-squares line
+ctrl = a + b * GHz, fitted only where the points span at least ``MIN_OLS_SPAN_GHZ`` (the launches of one data
+pattern span 0.07-0.16 GHz: their slope is not determined, so only the burst intervals get a line).
+
+The value at 2.5 GHz (the uncore maximum) is an **estimate**: no 56-core point above 2.02 GHz exists, and the
+burst intervals show that kappa is not one constant (it rises 2-5% when the cores slow at the same uncore clock, and
+the burst lines are flatter than proportional). ``estimate`` therefore reports the **model range**: the lowest and
+highest of the model forms that the data allow (kappa of the 350 W launches, kappa of the burst intervals, burst
+least squares per data pattern). It is the spread between models, not a confidence interval.
 """
 
 from __future__ import annotations
@@ -42,6 +49,7 @@ REFERENCES = {"Intel 'up to' 1 TB/s": 1000.0, "HMAT (firmware table)": 869.0, "R
 BURST_SKIP_S = 0.03
 WRITE_ONLY = {"mix k0 nt", "mix k0 reg"}
 BURST_MIN_CTRL = 300.0
+MIN_OLS_SPAN_GHZ = 0.3
 
 
 def family(row: dict) -> str:
@@ -123,7 +131,7 @@ def fit(points: list[dict], target: float = TARGET_GHZ) -> dict:
     out.update(kappa=st.median(kappas), kappa_p05=pct(kappas, 0.05), kappa_p95=pct(kappas, 0.95))
     out.update(at_target_kappa=out["kappa"] * target, at_target_kappa_lo=out["kappa_p05"] * target,
                at_target_kappa_hi=out["kappa_p95"] * target)
-    if n >= 3 and max(x) - min(x) > 0.05:
+    if n >= 3 and max(x) - min(x) >= MIN_OLS_SPAN_GHZ:
         mx, my = st.fmean(x), st.fmean(y)
         sxx = sum((a - mx) ** 2 for a in x)
         b = sum((a - mx) * (c - my) for a, c in zip(x, y)) / sxx
@@ -135,6 +143,30 @@ def fit(points: list[dict], target: float = TARGET_GHZ) -> dict:
         out.update(slope=b, intercept=a0, resid_sd=s, at_target_ols=pred, at_target_ols_lo=pred - half,
                    at_target_ols_hi=pred + half)
     return out
+
+
+def estimate(points: list[dict], fam: str, target: float = TARGET_GHZ) -> dict:
+    """Model range at ``target`` GHz for one traffic family: every model form the data allow, its low and high.
+
+    ``ratio_lo``/``ratio_hi`` are low and high over the proportional value of the 350 W launches, to carry the same
+    model spread to a configuration measured at one point only (another node, another clustering mode).
+    """
+    forms: dict[str, float] = {}
+    launch = fit([q for q in points if q["source"] == "launch" and q["family"] == fam])
+    burst = [q for q in points if q["source"] == "burst" and q["family"] == fam]
+    if launch.get("kappa"):
+        forms["kappa, 350 W launches"] = launch["at_target_kappa"]
+    if burst:
+        forms["kappa, burst intervals"] = fit(burst)["at_target_kappa"]
+        for init in sorted({q["init"] for q in burst}):
+            r = fit([q for q in burst if q["init"] == init])
+            if r.get("at_target_ols"):
+                forms[f"least squares, burst, {init}"] = r["at_target_ols"]
+    if not forms:
+        return dict(forms=forms)
+    base = forms.get("kappa, 350 W launches") or max(forms.values())
+    lo, hi = min(forms.values()), max(forms.values())
+    return dict(forms=forms, lo=lo, hi=hi, base=base, ratio_lo=lo / base, ratio_hi=hi / base)
 
 
 def main(argv: list[str] | None = None) -> int:
