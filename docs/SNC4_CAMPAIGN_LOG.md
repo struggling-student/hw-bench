@@ -371,6 +371,21 @@ residency from the records):
 
 - 21:17 submitted `ghybrid`: job **6101267**, campaign `snc4-twomodes_ghybrid-20261213T201714Z`.
 
+### ghybrid (job 6101267, 21:17–21:29, `COMPLETED`): end of the measurements
+
+QA: 33 of 33 accepted, no flags; timing ratio 1.01; anchors 705.4 / 691.9 / 696.4 GB/s; package ≤ 64 °C. Added to
+`configs/two_modes.json`. First reading (measured):
+- **Q1c, one-domain DDR read:** k = 3 reads 39.8 and k = 4 with THP off 39.6 (q1's k = 4: 39.8), k = 5 52.5 and k = 6
+  64.6 GB/s. The step is a plateau at about 40 for k = 2–4, then about +12.5 GB/s per core to saturation near 68, and
+  page size does not change it.
+- **Q9b, one domain:** h = 12 HBM + 2 DDR cores read 237.0 GB/s and h = 13 231.6, above the HBM-only 222. At h = 12 the
+  rates add up: 199.6 + 37.4.
+- **Q9b, whole socket:** h = 13 695 (the anchor), h = 12 669, h = 10 532, h = 7 522, so no split beats HBM-only under
+  the package clip.
+
+All 14 jobs ran on cresco8-hbm13 in exclusive allocations; elapsed 11,679 s = 3.24 node-hours (`sacct`). No job
+failed, aborted or hit a thermal stop; no launch was rejected; no block was rerun except smoke (timing gate, D2).
+
 ### Analysis review 1 (19:20): notebook 08 merged (`c7a0416`…`b5c1765`)
 
 Rejected in the first draft and fixed:
@@ -395,19 +410,23 @@ table. Accepted rating choices: P3d is rated on SNC4 alone (its statement names 
 
 ## Jobs
 
-| Job | Block | Campaign | Submitted | Result |
-| --- | --- | --- | --- | --- |
-| 6097260 | smoke | `snc4-twomodes_smoke-20261213T165447Z` | 2026-12-13 17:54 | COMPLETED 17:55–17:57; 6/6 accepted; timing gate failed (−26%), model recalibrated |
-| 6098016 | smoke (rerun after the fix) | `snc4-twomodes_smoke-20261213T170256Z` | 18:03 | COMPLETED 18:03–18:05; 6/6 accepted; timing ratio 1.01; **gate passed** |
-| 6098426 | q3a | `snc4-twomodes_q3a-20261213T170631Z` | 18:06 | COMPLETED 18:06–18:31; 90/90 accepted |
-| 6101223 | q3b | `snc4-twomodes_q3b-20261213T173312Z` | 18:33 | COMPLETED 18:33–19:01; 99/99 accepted |
-| 6101232 | q1 | `snc4-twomodes_q1-20261213T180300Z` | 19:03 | COMPLETED 19:03–19:31; 102/102 accepted |
-| 6101239 | q2q5 | `snc4-twomodes_q2q5-20261213T183458Z` | 19:35 | COMPLETED 19:35–19:39; 15/15 accepted |
-| 6101240 | q4 | `snc4-twomodes_q4-20261213T184032Z` | 19:40 | COMPLETED 19:41–19:47; 21/21 accepted |
-| 6101246 | q6 | `snc4-twomodes_q6-20261213T185207Z` | 19:52 | COMPLETED 19:52–20:13; 57/57 accepted |
-| 6101253 | q7q8 | `snc4-twomodes_q7q8-20261213T191544Z` | 20:15 | COMPLETED 20:15–20:28; 45/45 accepted |
-| 6101255 | q9 | `snc4-twomodes_q9-20261213T192922Z` | 20:29 | COMPLETED 20:29–20:33; 12/12 accepted |
-| 6101257 | gsmoke | `snc4-twomodes_gsmoke-20261213T193708Z` | 20:37 | COMPLETED 20:37–20:41; 6/6 accepted; **gap gate passed** |
-| 6101259 | gtile | `snc4-twomodes_gtile-20261213T194154Z` | 20:42 | COMPLETED 20:42–21:02; 66/66 accepted |
-| 6101264 | gplace | `snc4-twomodes_gplace-20261213T200437Z` | 21:04 | COMPLETED 21:04–21:15; 36/36 accepted |
-| 6101267 | ghybrid | `snc4-twomodes_ghybrid-20261213T201714Z` | 21:17 | running |
+All on cresco8-hbm13, exclusive, times from `sacct` (2026-12-13, local time). Staged from `hw-bench-stage` at `6c5eced`
+(q-blocks) and `hw-bench-gstage` at `65a670a` (gap blocks).
+
+| Job | Block | Campaign | Start–end | Elapsed s | Launches accepted | Note |
+| --- | --- | --- | --- | --- | --- | --- |
+| 6097260 | smoke | `snc4-twomodes_smoke-20261213T165447Z` | 17:55–17:57 | 129 | 6/6 | timing gate failed (−26%), model recalibrated (D2) |
+| 6098016 | smoke rerun | `snc4-twomodes_smoke-20261213T170256Z` | 18:03–18:05 | 130 | 6/6 | gate passed |
+| 6098426 | q3a | `snc4-twomodes_q3a-20261213T170631Z` | 18:06–18:32 | 1539 | 90/90 | |
+| 6101223 | q3b | `snc4-twomodes_q3b-20261213T173312Z` | 18:33–19:02 | 1738 | 99/99 | |
+| 6101232 | q1 | `snc4-twomodes_q1-20261213T180300Z` | 19:03–19:33 | 1805 | 102/102 | |
+| 6101239 | q2q5 | `snc4-twomodes_q2q5-20261213T183458Z` | 19:35–19:40 | 307 | 15/15 | |
+| 6101240 | q4 | `snc4-twomodes_q4-20261213T184032Z` | 19:40–19:51 | 629 | 21/21 | |
+| 6101246 | q6 | `snc4-twomodes_q6-20261213T185207Z` | 19:52–20:14 | 1343 | 57/57 | |
+| 6101253 | q7q8 | `snc4-twomodes_q7q8-20261213T191544Z` | 20:15–20:28 | 779 | 45/45 | |
+| 6101255 | q9 | `snc4-twomodes_q9-20261213T192922Z` | 20:29–20:35 | 383 | 12/12 | |
+| 6101257 | gsmoke | `snc4-twomodes_gsmoke-20261213T193708Z` | 20:37–20:41 | 249 | 6/6 | gap gate passed |
+| 6101259 | gtile | `snc4-twomodes_gtile-20261213T194154Z` | 20:42–21:03 | 1272 | 66/66 | |
+| 6101264 | gplace | `snc4-twomodes_gplace-20261213T200437Z` | 21:04–21:16 | 681 | 36/36 | |
+| 6101267 | ghybrid | `snc4-twomodes_ghybrid-20261213T201714Z` | 21:17–21:29 | 695 | 33/33 | |
+| | **total** | 14 jobs | | **11,679 (3.24 node-h)** | **588/588** | |
