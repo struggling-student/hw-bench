@@ -70,6 +70,9 @@ fetched, scrubbed, QA'd and committed.
 | Id | Deviation | Reason |
 | --- | --- | --- |
 | D1 | Blocks run on SNC4 only; no same-week Quadrant block. Stop reasons are judged by the campaign lead, not by Lucian, before the next block. | Only node 13 is available to this campaign; the brief of 2026-12-13 delegates the block-by-block decisions. |
+| D2 | Smoke launch wall-time model recalibrated (`6c5eced`) after smoke 1; smoke rerun. | Smoke 1 launches took 26% less than estimated (safe side but outside ±25%); the model assumed 7.4 s of fixed overhead per launch, the node shows about 1.7 s. |
+| D3 | Four gap blocks (`gsmoke`, `gtile`, `gplace`, `ghybrid`) added after block 8, with questions Q1b, Q4b, Q6b, Q9b, Q10, Q11 and predictions G1–G15 frozen in a dated §3.1 before any of them ran. §3 untouched. | Q1, Q4, Q6, Q9 as frozen leave the SNC4-specific questions (other tiles, other socket's domains, who places pages, capacity spill, hybrid split per domain) unanswered. |
+| D4 | The slide template is the Sapienza Beamer theme from the thesis slides folder (copied into the report folder), not a file under `~/University/templates`; the deck builds with `tectonic`. | `~/University/templates` holds only cheat-sheet and notes templates; `latexmk`/`pdflatex` are not installed, the course decks build with `tectonic`. |
 
 ## Phase 1–2: preflight and smoke
 
@@ -186,6 +189,17 @@ cannot reach them.
   0 exact (no Quadrant run used this protocol). Spot check from raw: the 56-core anchor's reference is
   `flat-bandwidth-search-20261101T112108Z` `s0_split_h56`, 571.2 [568.9–577.9] GB/s at 362–363 W, default data
   pattern, Slurm exclusive, before the December reconfiguration: the closest node state to hbm13 now.
+- 18:35 gap-block code fast-forwarded onto `feat/snc4-campaign` (`91e21b2`…`4c43c70`, 538 tests pass): tile-offset
+  roles `tile1/2/3_*` and `local_both`, policies `firsttouch_bind`, `local`, `preferred_spill`, the four gap blocks and
+  their script, fetch and analysis support. Checked in review: `preferred_spill` accepts local HBM, the socket's
+  other HBM nodes and local DDR, because the kernel falls back from a CPU-less HBM node to the other HBM nodes first
+  (distance 14 against 13 + 1 for a node with CPUs); allowing local DDR only would reject a correct 20 or 28 GiB
+  spill as misplaced. The analysis reports the split. `two20` (20 GiB bound to two HBM nodes) is the clean capacity
+  control. None of this reaches the staged blocks (`hw-bench-stage` stays at `6c5eced`).
+- `88b3ce1` test fix: the analysis test asserted an empty repository manifest, which the first fetched block (q3a)
+  broke. It now checks that every listed campaign is fetched, is of its mode, is not a smoke block and loads.
+- 18:38 a job named `hw-nocap-anchor` is running on hbm14 under the same account. It is not part of this campaign and
+  not on node 13; left alone.
 
 ## Jobs
 
