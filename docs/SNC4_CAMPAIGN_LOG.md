@@ -429,4 +429,4 @@ All on cresco8-hbm13, exclusive, times from `sacct` (2026-12-13, local time). St
 | 6101259 | gtile | `snc4-twomodes_gtile-20261213T194154Z` | 20:42–21:03 | 1272 | 66/66 | |
 | 6101264 | gplace | `snc4-twomodes_gplace-20261213T200437Z` | 21:04–21:16 | 681 | 36/36 | |
 | 6101267 | ghybrid | `snc4-twomodes_ghybrid-20261213T201714Z` | 21:17–21:29 | 695 | 33/33 | |
-| | **total** | 14 jobs | | **11,679 (3.24 node-h)** | **588/588** | |
+| | **total** | 14 jobs | | **11,679 (3.24 node-h)** | **594/594** | |
