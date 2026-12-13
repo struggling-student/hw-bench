@@ -13,11 +13,21 @@ campaign ids are the directory names under `data/raw/nocap/`.
   1.69–1.74 GHz, 363 W, 100% PCU power clipping, 415 controller GB/s per uncore GHz. hbm13's OS power state
   matches October/November (cpufreq driver, ≈139 W idle per package), not node 14 in December. Decision: the
   optional node-13 block at the end tests only what that campaign has not run (the best kernel of this campaign).
-- 17:45 Decision: add an `anchor` block (E6's 56-core read, constants and random, 3 rotated repeats, preceded by
+- 17:35 Decision: add an `anchor` block (E6's 56-core read, constants and random, 3 rotated repeats, preceded by
   1 s probes of perf at 10 ms and turbostat at 10 ms) rather than reuse `e6` (24 launches, half of them DDR).
   Reason: a short drift anchor that can run again at the end; the probes decide whether the burst test can sample
   at 10 ms. The node-state snapshot gains read-only sections (idle states, PM QoS holders visible to this user,
   tuned, running services, root-owned process names, hugetlb pools, per-CPU EPB).
-- 17:45 New kernels (time-based runs, synchronized starts, bursts, write-only, read concurrency and width options,
+- 17:36 New kernels (time-based runs, synchronized starts, bursts, write-only, read concurrency and width options,
   THP control, core-power heaters) are being written on a separate branch and merged before the blocks that use
   them.
+- 17:39 Submitted `anchor`: job **6101226**, campaign `flat-nocap_anchor-20261213T173923Z` (predictions frozen
+  in `6f9f471`, pushed before the submission). COMPLETED 17:39:36–17:41:10, 6/6 accepted.
+- 17:42 Scrub gap found: `run.log`, `slurm-*.out`, `nocap_campaign.json` and the snapshot carry the remote result and
+  staging paths (the account part already replaced). The existing policy kept them (3,858 committed files contain
+  such paths). Fix: `scripts/scrub_raw.py` now also replaces the two roots, read from the private environment at
+  scrub time, by `<results-root>` / `<stage-root>` (commit below); applied to every campaign of this campaign.
+  Older campaigns are not rewritten (that would modify committed raw data).
+- 17:42 Anchor QA: drift vs 9 Dec E6 +3.5% (constants) / +1.1% (random): pass. Probes: perf 10 ms and turbostat 10 ms
+  both work. tuned `hpc-compute` is active: likely source of the 1 µs PM QoS hold and EPB 0 (goes to the admin note).
+- 17:43 Submitted `ustreams`: job **6101227**, campaign `flat-nocap_ustreams-20261213T174304Z`.

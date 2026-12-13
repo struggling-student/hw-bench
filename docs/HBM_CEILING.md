@@ -55,4 +55,40 @@ predictions are frozen in their own section before they run.
 
 ## 2. Results
 
-(Filled in block by block; see the log for ids and decisions.)
+Block by block, each evaluated against the frozen predictions of its section. Values are medians of the accepted
+launches with the launch range; reduction `analysis/ceiling/launches.py` (steady intervals: first 2 s and last 0.5 s
+excluded, socket-0 controller traffic ≥ 0.8 of the launch maximum, edges dropped), which reproduces the 9 Dec E6
+table of [NODE14_NOCAP.md](NODE14_NOCAP.md) exactly (553.3 / 515.4 controller GB/s).
+
+### 2.1 `anchor` (job 6101226, `flat-nocap_anchor-20261213T173923Z`, 2026-12-13 17:39–17:41)
+
+6 of 6 launches accepted (0 wrong elements, 0 PCU thermal-limit cycles, max package 59 °C).
+
+| 56-core HBM read, socket 0 | kernel GB/s | controller GB/s | uncore GHz | Bzy MHz | pkg W | PCU power clip | ctrl GB/s per uncore GHz |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| constants | 569.4 [567.1–574.5] | 572.4 [571.3–578.0] | 1.63 | 1912 | 350 | 100% | 351 |
+| random | 524.4 [522.1–529.5] | 521.2 [518.3–525.8] | 1.51 | 1868 | 350 | 100% | 345 |
+
+**Against the predictions.** Random: hit on every quantity. Constants: kernel GB/s (569.4) inside 545–575, controller
+GB/s 572.4 just above the predicted 540–570 (a miss by 0.4%); uncore 1.63 GHz at the top of 1.55–1.63. Drift against
+the 9 Dec E6 medians: constants +3.5% (controller) / +2.3% (kernel), random +1.1% / +1.0%, both inside ±5%: **pass**.
+Today's constant-data point sits on the October one (E6 Oct 573.6 controller, 1.63 GHz), not on 9 Dec (553.3,
+1.59 GHz); the busy core clock is lower than on 9 Dec (1,912 against 1,988 MHz). The difference is below the 5% level
+and is not called an effect; it is the size of the day-to-day spread this campaign has to live with.
+
+**Node state (measured, `system/node_state_start`).** Unchanged from 9 Dec: `MSR_PKG_POWER_LIMIT =
+0x80878d2000158af0` (locked) on both packages, i.e. PL1 350 W / 1 s and PL2 420 W / 11.7 ms, both enabled and
+clamped; no cpufreq driver; EPB 0 on cpu0 and cpu56 (also `energy_perf_bias` 0 in sysfs); idle driver `acpi_idle`
+with POLL and C1 (ACPI HLT) only, although `intel_idle.max_cstate` is 9; C1E auto-promotion disabled;
+`/dev/cpu_dma_latency` constrained to 1 µs; uncore limits 0.8–2.5 GHz. New in the wider snapshot:
+**tuned is active with the `hpc-compute` profile** (manual mode). In RHEL 9 that profile includes
+`latency-performance`, which sets `force_latency` (the 1 µs PM QoS hold) and `energy_perf_bias=performance`
+(EPB 0). This is the likely holder of `/dev/cpu_dma_latency`; the descriptor itself belongs to root and cannot be
+read by this user, so the attribution is an inference from the profile, not a readback. `tuned-adm active` crashed
+(segmentation fault) when run as this user; the active profile was read from `/etc/tuned/active_profile`. No hugetlb
+pages are reserved on any node (2 MiB and 1 GiB pools 0); THP `always`. BMC power sensors expose no thresholds
+(`na`), so no Node Manager cap is visible to `ipmitool sensor`.
+
+**Sampling probes (idle node).** perf accepts `-I 10` with `FAST_EVENTS`; the real interval is 11.6 ms (86
+intervals in 1 s: each read takes about 1.6 ms), and `msr/aperf/` and `msr/mperf/` count per socket. turbostat runs
+at 10.3 ms intervals. Both resolutions are usable for the burst test.
