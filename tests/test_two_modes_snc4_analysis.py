@@ -669,9 +669,13 @@ def test_g16_g17_and_the_q1c_table():
     partly = g16(_q1c_cases({**Q1C_Q1, 3: 48.0, 5: 49.8, 6: 59.5}), {}, bounds["G16"])
     assert (partly.verdict, partly.in_range) == ("held", False) and partly.miss.startswith("k = 3 48.0 GB/s is 3.0")
     failed = g16(_q1c_cases({**Q1C_Q1, 3: 40.0, 5: 66.0, 6: 67.0}), {}, bounds["G16"])
-    # the step size is the numeric part: a 26 GB/s step misses it, the drop between k = 2 and 4 still holds
-    assert (failed.verdict, failed.in_range) == ("held", False)
+    # the rule frozen before the data: the step of about 10 GB/s (8–12) is part of the statement
+    assert (failed.verdict, failed.in_range) == ("failed", False)
+    assert failed.reason == "per-core step +26.2 against about 10 (8–12, set before ghybrid)"
     assert "+26.2 GB/s from k = 4 until saturation, not about 10" in failed.miss
+    real = g16(_q1c_cases({**Q1C_Q1, 3: 39.8, 5: 52.4, 6: 64.6}), {}, bounds["G16"])
+    assert (real.verdict, real.in_range) == ("failed", True)
+    assert real.reason == "per-core step +12.6/+12.2 against about 10 (8–12, set before ghybrid)"
     no_drop = g16(_q1c_cases({**Q1C_Q1, 3: 56.0, 4: 74.0, 5: 84.0, 6: 94.0}), {}, bounds["G16"])
     assert no_drop.verdict == "failed" and "does not drop" in no_drop.reason
     # The step that ends at saturation is capped by it and not counted.
