@@ -460,7 +460,9 @@ def test_cross_mode_predictions_follow_the_confound_rule():
     assert run("P2a", 590.0).verdict == "held"
     out = run("P2a", 620.0)  # +8.6%: beyond 5% but inside the 9.7% campaign spread
     assert (out.verdict, out.reason) == ("inconclusive", tm.VERDICT_CONFOUNDED)
-    assert run("P1a", 700.0, 222.0).verdict == "held"
+    # A cross-node "no difference" is not separable either: P1a rates only its SNC4 half.
+    out = run("P1a", 700.0, 222.0)
+    assert (out.verdict, out.snc4_half) == ("inconclusive", "held") and out.reason.endswith(tm.CROSS_NODE)
     # Lower beyond 5%: not separable from the node, the per-core ratio given.
     out = run("P1a", 700.0, 180.0)
     assert out.verdict == "inconclusive" and "per core 0.80" in out.measured

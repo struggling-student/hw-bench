@@ -3367,14 +3367,9 @@ def _untested_quadrant(snc4: _Outcome, what: str = "a Quadrant block",
     return _Outcome(snc4.measured, verdict, snc4.in_range, reason, half, snc4.miss)
 
 
-def _mode_part(row: Mapping[str, Any]) -> str:
-    """The cross-mode reading of a case: "same" within 5%, else "not separable".
-
-    Quadrant ran on hbm14 and SNC4 on hbm13, and no factor of a difference is attributed to the mode
-    (:func:`decompose_ratio`): beyond 5% a difference cannot be separated from the node.
-    """
-
-    return "same" if row.get("verdict") == VERDICT_SAME else "not separable"
+#: Quadrant ran on hbm14 and SNC4 on hbm13: a cross-node comparison rates nothing, whatever its direction.
+CROSS_NODE = (f"{VERDICT_CONFOUNDED}: Quadrant on hbm14, SNC4 on hbm13, so neither a difference nor a 'no "
+              "difference' across the nodes is separable from the node")
 
 
 def _factors_text(row: Mapping[str, Any]) -> str:
@@ -3387,11 +3382,12 @@ def _factors_text(row: Mapping[str, Any]) -> str:
 def _g_p1a(c, t, b):
     s = _need(c, "snc4", ("Q1", "Q3"), kind="read", **DOMAIN_HBM)
     row = _comparison_row(t, s["name"])
-    part = _mode_part(row)
-    verdict = {"same": HELD, "higher": HELD, "lower": FAILED}.get(part, INCONCLUSIVE)
-    reason = {HELD: "SNC4 is at least the reference (within 5%)"}.get(verdict, VERDICT_CONFOUNDED)
-    return _Outcome(_ref_text(row) + _factors_text(row), verdict, _within(s.gbs, b["snc4"]), reason,
-                    miss=_miss(s.gbs, b["snc4"], "GB/s", 0))
+    lo, hi = b["snc4"]
+    # The SNC4 half is the measured one-domain read against its frozen range; the comparison is cross-node.
+    snc4 = _Outcome(_ref_text(row) + _factors_text(row), HELD, _within(s.gbs, b["snc4"]),
+                    f"SNC4 {s.gbs:.0f} GB/s measured (frozen {lo:.0f}–{hi:.0f})", miss=_miss(s.gbs, b["snc4"], "GB/s", 0))
+    return _Outcome(snc4.measured, INCONCLUSIVE, snc4.in_range, f"SNC4 half held: {snc4.reason}; {CROSS_NODE}",
+                    HELD, snc4.miss)
 
 
 def _g_p1b(c, t, b):
@@ -3565,14 +3561,8 @@ def _g_p4f(c, t, b):
             pass
     if not rows:
         raise _Missing("no 56-core interleave case with a reference")
-    verdicts = [_mode_part(r) for r in rows]
-    if any(v == "same" for v in verdicts):
-        verdict, reason = FAILED, "SNC4 interleave not below the reference"
-    else:
-        verdict, reason = INCONCLUSIVE, (f"{VERDICT_CONFOUNDED}: SNC4 is below the Quadrant interleave, but no "
-                                         "factor of the difference is attributed to the mode")
-    return _Outcome("; ".join(_ref_text(r) for r in rows), verdict,
-                    all(_within(r.ratio, b["ratio"]) for r in rows), reason)
+    return _Outcome("; ".join(_ref_text(r) for r in rows), INCONCLUSIVE,
+                    all(_within(r.ratio, b["ratio"]) for r in rows), CROSS_NODE)
 
 
 def _g_p5(c, t, b):
@@ -3594,13 +3584,11 @@ def _g_p5(c, t, b):
 def _g_p6a(c, t, b):
     s = _need(c, "snc4", ("Q6",), question="Q6", mem_role="local_hbm", neighbours=0)
     row = _comparison_row(t, s["name"])
-    verdict = {VERDICT_SAME: FAILED}.get(row.verdict, INCONCLUSIVE)  # a latency difference beyond 5% sits in the node confound
     diff = row.quadrant_value - row.snc4_value
     reason = (f"the Quadrant reference has {_num(row.get('quadrant_launches')) or 0:.0f} launch(es) (3 needed); "
-              f"{VERDICT_CONFOUNDED}" if is_few_reference(row.verdict) else
-              {FAILED: "SNC4 not lower by 5%"}.get(verdict, f"{VERDICT_CONFOUNDED}: a latency has no factor split, "
-                                                            "so a difference beyond 5% stays inside the node confound"))
-    return _Outcome(_ref_text(row, "ns") + f"; Quadrant − SNC4 {diff:+.1f} ns", verdict, _within(diff, b["diff"]), reason)
+              f"{VERDICT_CONFOUNDED}" if is_few_reference(row.verdict) else CROSS_NODE)
+    return _Outcome(_ref_text(row, "ns") + f"; Quadrant − SNC4 {diff:+.1f} ns", INCONCLUSIVE, _within(diff, b["diff"]),
+                    reason)
 
 
 def _g_p6b(c, t, b):
