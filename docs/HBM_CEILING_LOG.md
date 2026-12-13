@@ -66,3 +66,9 @@ campaign ids are the directory names under `data/raw/nocap/`.
   571.2 + 586.6 = 1,157.8 ctrl GB/s, both packages at about 361 W and 100% clipped.
 - 18:31 Lever chain started: burst, mix, conc, cores, heat, pages, tiers, then the closing anchor; same rules (one job
   at a time, fetch, scrub, stop on anything but COMPLETED).
+- 18:40 Data QA report on the replicas (ustreams, uloaded, dual) checked against the files: `replicates.py` rerun
+  locally gives the same table, 64/64 accepted, October reproduction to 0.0003%. **Correction:** the replica numbers
+  quoted in the 17:52, 18:03 and 18:22 entries (575.8, 581.9, 1,157.8 GB/s) are the run-time summary lines, which
+  average the whole launch including its above-PL1 start; the comparable values are in HBM_CEILING.md §2.3
+  (551.3, 557.2, 1,114.8 ctrl GB/s). Predictions evaluated there: 8 of 10 hit; misses are the 14-core "unclipped"
+  (23% clip) and the both-socket sum (+0.1% over the range).

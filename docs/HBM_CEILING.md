@@ -175,3 +175,53 @@ on the high side by up to 1.5 points (Copy 1.025, read 1.022, 48 cores 1.021, 4 
 **Caveat on short launches.** The package medians here are 354–374 W, not 350: a 3.6 s launch spends its first second
 above PL1 (the 1 s running average starts from the previous launch's idle gap). Short-launch rates are therefore
 slightly optimistic against sustained ones; the time-based lever blocks (6 s) and `sustained` (120 s) bound this.
+
+### 2.3 Replicas `ustreams`, `uloaded`, `dual` (jobs 6101227, 6101231, 6101236)
+
+64 of 64 records accepted (returncode 0 and valid, no interference flag, no foreign jobs before or after, all perf
+and turbostat windows counted, 0 PCU thermal-limit cycles, hottest package 64 °C). Reduction:
+`analysis/ceiling/replicates.py` (output `replicates.csv`), which feeds the raw records through the repo's own
+`process` path and the October baseline extractor (`analysis/nocap/extract_baseline.py`). It reproduces the
+October `ustreams` baseline to within 0.0003% on kernel and controller GB/s, uncore, package power and clip share.
+This is the reduction used for every Dec/Oct ratio of these blocks. The one-line summaries printed during the run
+(for example 575.8 GB/s for the 56-core read) are a monitoring aid that averages the whole launch including its
+over-PL1 start (372 W) and is not comparable with October; the log entries that quote them are superseded here.
+
+| Configuration (socket 0, HBM unless stated) | Oct kernel | Dec kernel | Dec/Oct | Dec ctrl | Oct / Dec uncore GHz | Dec pkg W | Dec clip |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| read, 56 cores | 552.6 | 549.7 | 0.995 | 551.3 | 1.535 / 1.550 | 351 | 100% |
+| Triad, 56 cores | 553.4 | 550.5 | 0.995 | 544.9 | 1.475 / 1.484 | 349 | 100% |
+| Copy NT, 56 cores | 615.7 | 609.1 | 0.989 | 603.8 | 1.604 / 1.612 | 350 | 100% |
+| read, 28 cores | 387.1 | 386.0 | 0.997 | 388.4 | 2.099 / 2.096 | 353 | 100% |
+| read, 14 cores | 223.4 | 223.4 | 1.000 | 224.2 | 2.496 / 2.462 | 352 | 23% |
+| read, 1 core | 16.5 | 16.5 | 1.000 | 16.8 | 2.497 / 2.497 | 257 | 0% |
+| DDR read, 56 cores | 261.8 | 261.5 | 0.999 | 260.6 | 2.011 / 1.989 | 350 | 100% |
+| loaded (55 streamers + chase) | 552.1 | 559.8 | 1.014 | 557.2 | 1.571 / 1.597 | 354 | 99% |
+| both sockets, sum | 1,103.9 | 1,121.1 | 1.016 | 1,114.8 | 1.553 / 1.566 | 352 | 100% |
+| both-socket run, socket-0 control | 534.2 | 548.6 | 1.027 | 545.2 | 1.513 / 1.542 | 349 | 100% |
+| DDR both sockets, sum | 523.5 | 523.0 | 0.999 | 520.2 | 2.012 / 1.994 | 352 | 98% |
+
+Loaded latency: HBM chase 139.2 ns idle, 209.5 ns with 55 streamers (Oct 139.4 / 209.8); DDR 116.5 / 376.7 ns
+(Oct 116.3 / 376.4). ISA peaks: Dec/Oct 0.995–1.000 on all six paths.
+
+**Against the predictions.** 8 of 10 rows hit. Misses: (1) 14-core read: the rate (223.4) and uncore (2.46 GHz) are
+inside the range, but the run was not "unclipped": PCU power clipping 23% (October 0%). Package power 352 W at 14
+cores means cores at 2.6 GHz plus uncore at 2.5 GHz already reach PL1; the uncore gives up 0.03 GHz. (2) Both-socket
+HBM sum 1,121.1 against 1,030–1,120 (0.1% over the edge). The predicted "Dec HBM 1–5% below Oct" for the 56-core
+rows came out 0.5–1.1% below, the same direction but smaller. **No replica moves more than 5% from October**:
+the December node is the capped October node.
+
+### 2.4 `sustained` (job 6101234, `flat-nocap_sustained-20261213T181302Z`)
+
+Two 120 s reads after a short calibration launch each (the calibration launches are 1.5 s and fail the 15-interval
+rule of `launches.py` by design; they are not result launches).
+
+| 120 s HBM read, socket 0 | kernel GB/s | ctrl GB/s | uncore GHz | Bzy MHz | pkg W | clip | max °C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| constants | 574.8 | 574.2 | 1.64 | 1900 | 350 | 100% | 61 |
+| random | 527.1 | 528.7 | 1.52 | 1781 | 350 | 100% | 60 |
+
+Median of the last 20 s over seconds 2–22: 1.001 (constants), 1.002 (random); uncore within ±0.003 GHz.
+
+**Against the predictions.** Random 528.7 in 505–530: hit. Constants 574.2 against 540–570: miss by +0.7%. Stability
+rows all hit. Nothing slower than the 1 s PL1 window acts: the 6 s lever launches see the steady state.
