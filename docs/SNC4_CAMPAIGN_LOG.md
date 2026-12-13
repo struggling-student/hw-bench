@@ -349,6 +349,28 @@ column pairs), 0.38–0.47 × the local anchor.
 
 - 21:04 submitted `gplace`: job **6101264**, campaign `snc4-twomodes_gplace-20261213T200437Z`.
 
+### gplace (job 6101264, 21:04–21:15, `COMPLETED`)
+
+QA: 36 of 36 accepted, no flags; timing ratio 1.04 (three isolated launches 4–5 s long, as in q1/q4); anchors
+704.2 / 694.4 / 690.9 GB/s; package ≤ 66 °C. Added to `configs/two_modes.json`. First reading (measured, page
+residency from the records):
+- **membind {local DDR, local HBM}:** all pages on DDR, 67.2 GB/s.
+- **Page interleave over local DDR + local HBM:** 1.0 + 1.0 GiB, 135 GB/s.
+- **One 56-thread process, first touch bound to HBM nodes 8–11:** 2 GiB per node, 692 GB/s; with 48 GiB (12 per node)
+  691. That is the anchor in both cases.
+- **The same 56 threads bound to one HBM node:** 123 GB/s.
+- **No policy on DDR:** 266.5.
+- **One 112-thread process over all 8 HBM nodes:** 1367 GB/s.
+- **Preferred local HBM with spill:**
+  - 12 GiB stays on node 8 (223 GB/s);
+  - 20 GiB puts 15.97 on node 8 and 4.03 on node 9 (233);
+  - 28 GiB puts 15.97 + 12.04 on node 9 (231).
+
+  The kernel spills to the row neighbour's HBM (tile 1, the fastest cross-tile pair in gtile), never to DDR, and the
+  14 cores gain 4–5% from a second stack. `two20` (bound to nodes 8 + 9) reads the same 233.
+
+- 21:17 submitted `ghybrid`: job **6101267**, campaign `snc4-twomodes_ghybrid-20261213T201714Z`.
+
 ### Analysis review 1 (19:20): notebook 08 merged (`c7a0416`…`b5c1765`)
 
 Rejected in the first draft and fixed:
@@ -387,4 +409,5 @@ table. Accepted rating choices: P3d is rated on SNC4 alone (its statement names 
 | 6101255 | q9 | `snc4-twomodes_q9-20261213T192922Z` | 20:29 | COMPLETED 20:29–20:33; 12/12 accepted |
 | 6101257 | gsmoke | `snc4-twomodes_gsmoke-20261213T193708Z` | 20:37 | COMPLETED 20:37–20:41; 6/6 accepted; **gap gate passed** |
 | 6101259 | gtile | `snc4-twomodes_gtile-20261213T194154Z` | 20:42 | COMPLETED 20:42–21:02; 66/66 accepted |
-| 6101264 | gplace | `snc4-twomodes_gplace-20261213T200437Z` | 21:04 | running |
+| 6101264 | gplace | `snc4-twomodes_gplace-20261213T200437Z` | 21:04 | COMPLETED 21:04–21:15; 36/36 accepted |
+| 6101267 | ghybrid | `snc4-twomodes_ghybrid-20261213T201714Z` | 21:17 | running |
