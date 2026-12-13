@@ -455,8 +455,42 @@ Nothing contradicts physics. The open items are mechanisms, not numbers: the DDR
 cross-socket gap and the 3.5% of one-domain interleave bytes that bypass the controllers.
 
 Analysis review 3 (`a057c9f`…`31627f5`, merged `f133aa7`) also moved P4f from partly held to inconclusive, because its
-rating rested on the withdrawn attribution. Final totals: 40 predictions, 16 held, 8 partly held, 10 failed,
-6 inconclusive (`TWO_MODES.md` §5).
+rating rested on the withdrawn attribution. Totals at that point: 16 held, 8 partly held, 10 failed, 6 inconclusive;
+superseded by Phase 8.
+
+## Phase 8: independent review (23:05) and resolution
+
+A fresh reviewer, given only the repository, checked numbers against the raw records, the verdict logic against the
+freeze history, the physics and the commit metadata. It traced over 25 numbers to raw and confirmed:
+- 594/594 records, 0 rejected, no rerun;
+- §3 unchanged since 2026-12-12;
+- predictions.csv reproducible;
+- no AI-tool names in any commit.
+
+18 points; resolution:
+
+| # | Point | Resolution |
+| --- | --- | --- |
+| 1 | G16 rating rule loosened after the ghybrid data (`e533bbe`, 21:46) | Accepted. Reverted to the 20:53 rule (`dbf4442`): G16 failed. The lead's 21:45 call was post-hoc. |
+| 2 | The DDR step is contradicted by q6 (4 readers on CPUs 1–4 next to a chaser read 56.1 GB/s) | Accepted, checked in the records (same 2 GiB, policy and kernel). "Hardware, not harness" removed; `q1c_context.csv` added (`50f168d`); a discriminating run listed as needed. |
+| 3 | Energy compared across scopes (526 package per useful byte against 679 package + DRAM per controller byte) | Accepted, recomputed from raw: 560–563 in the thesis's scope; 526 against the Quadrant anchor's 634 in package per useful byte. |
+| 4 | Verbatim test broken by the §5 table | Accepted (`eac1888`). |
+| 5 | Quadrant launch minimum not applied | Accepted (`b602fe1`): 46 comparisons now "reference has 1 launch". |
+| 6 | P6b uses 1-launch Quadrant latencies | Accepted (`2d1af3c`): inconclusive. |
+| 7 | Remote concurrency inferred from idle latency | Accepted: with the loaded 594 ns it is about 29 lines per core against about 40 locally; the claim is struck through in Phase 6. |
+| 8 | Cross-node differences still read as mode effects | Accepted: "SNC4 on hbm13 higher; mode and node not separable" everywhere; supporting observations labelled (e), none decisive, each with its caveat. Proposal 4 gives the Quadrant Triad as 1,130–1,173 (three campaigns); `QUADRANT_REFERENCE.md` mislabels 1,129.9 as supersede, which is left as found (reference file, not this campaign's) and noted here. |
+| 9 | Per-GHz factor within thermal and clock-source error | Accepted (`578865d`): ±4% resolution, factors inside it flagged. |
+| 10 | P1a held on a cross-node "no difference" while P6a is inconclusive | Accepted (`b34424e`): one cross-node rule, P1a, P4f and P6a inconclusive; dead branch removed. |
+| 11 | P4e should be failed (3× miss) | Declined: the four-level rule (statement holds, range missed, miss stated) gives partly held; changing it for one case would repeat point 1. |
+| 12 | "Equal package power" for the Triad | Accepted: "similar, 357–363 W". |
+| 13 | Little's law on Quadrant's 116 ns; DDR ratio on the wrong divisor | Accepted (`aba7fa5`): measured 104 ns; "about a quarter of Quadrant's socket DDR (262–268)". |
+| 14 | P7 against another block's anchor; P3e mixes clipping and core count | Accepted (`2b674ba`): same-block anchor (const +4.9%), P3e caveat. |
+| 15 | Freeze timeline wording | Accepted: exact commit times in `TWO_MODES.md` §5.6, status line updated. The §3.2 heading's "19:45" is left as frozen; §5.6 gives 19:38. |
+| 16 | Numbers not matching raw medians | Accepted: all corrected in FINDINGS, proposals and log. |
+| 17 | campaign.json lacks the code commit; mixed time zones | Accepted as a harness gap for the next campaign, not fixed here (the fetched records are not edited). |
+| 18 | Site details in older raw campaigns (September–October) | Outside this branch; proposed to Lucian as a separate task (extend `scrub_raw.py`, re-scrub; history rewrite is his call). |
+
+Final totals: 40 predictions, 15 held, 6 partly held, 11 failed, 8 inconclusive.
 
 ## Jobs
 
