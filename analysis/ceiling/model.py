@@ -38,6 +38,7 @@ TARGET_GHZ = 2.5
 REFERENCES = {"Intel 'up to' 1 TB/s": 1000.0, "HMAT (firmware table)": 869.0, "Reguly et al. (measured)": 820.0,
               "HBM2e interface, 4 stacks x 409.6": 1638.4}
 BURST_SKIP_S = 0.03
+WRITE_ONLY = {"mix k0 nt", "mix k0 reg"}
 BURST_MIN_CTRL = 300.0
 
 
@@ -156,8 +157,9 @@ def main(argv: list[str] | None = None) -> int:
     groups: dict[tuple[str, str], list[dict]] = {}
     for q in points:
         groups.setdefault((q["source"], q["family"]), []).append(q)
-        groups.setdefault((q["source"], "all"), []).append(q)
-    groups[("all", "all")] = points
+        if q["family"] not in WRITE_ONLY:  # controller-limited, off the clock line: reported, not pooled
+            groups.setdefault((q["source"], "all with reads"), []).append(q)
+    groups[("all", "all with reads")] = [q for q in points if q["family"] not in WRITE_ONLY]
     for (source, fam), group in groups.items():
         r = fit(group)
         if not r.get("n"):
