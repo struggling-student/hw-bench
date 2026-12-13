@@ -361,7 +361,7 @@ if ready(q4b, 'Q4b (block gtile)'):
     classes = tables['q4b_classes']
     if len(classes):
         say('**By pair of tiles.** Reader i and tile j fall in class i XOR j: the diagonal and the three ways to pair '
-            'the four tiles. `slit` is the firmware distance from the reader\'s CPU node to the tile\'s HBM node.')
+            "the four tiles. `slit` is the firmware distance from the reader's CPU node to the tile's HBM node.")
         table(classes.drop(columns=['names']))
         cross = classes[classes.pair_class.ne(tm.Q4B_CLASSES[0])]
         say('Cross-tile classes (measured): ' + '; '.join(
