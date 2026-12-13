@@ -142,3 +142,5 @@ campaign ids are the directory names under `data/raw/nocap/`.
 - 21:25 Not changed: the FQDN in raw `hostname` fields (finding 14). It follows the archive's existing practice and
   the scrub rules name alias, account, user and paths; left to the user. Resolution table:
   `docs/HBM_CEILING_REVIEW.md`.
+- 21:40 User decision on review finding 14: raw `hostname` fields keep the full domain name, as in the rest of the
+  archive. No scrub change.
