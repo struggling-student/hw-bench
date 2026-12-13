@@ -225,6 +225,24 @@ def _per_socket(summary: Mapping[str, Any], sockets: Sequence[int], *keys: str) 
     return None
 
 
+def energy_scope(sockets: Sequence[int], memory_sockets: Sequence[int]) -> str:
+    """The packages ``pj_per_useful_byte`` counts, in words, for every table that shows pJ per byte.
+
+    A launch whose CPUs and memory are on different sockets is charged for both packages, and says so:
+    "both packages: CPU socket 0, memory socket 1".
+    """
+
+    cpu, memory = sorted(set(sockets)), sorted(set(memory_sockets))
+    if not cpu:
+        return ""
+    if len(cpu) > 1:
+        return "both packages: CPUs on both sockets"
+    if not memory or memory == cpu:
+        return f"socket-{cpu[0]} package"
+    where = " and ".join(str(m) for m in memory)
+    return f"both packages: CPU socket {cpu[0]}, memory socket{'s' if len(memory) > 1 else ''} {where}"
+
+
 def launch_telemetry(summary: Mapping[str, Any], sockets: Sequence[int],
                      energy_sockets: Sequence[int] | None = None) -> dict[str, float]:
     """Package W, clipping, clocks, controller rate and pJ per useful byte of the active sockets.
@@ -491,6 +509,7 @@ def load_campaigns(root: str | Path, manifest: Mapping[str, Any] | str | Path | 
                 memory_sockets = {node_socket.get(node) for m in case["members"] for node in m.get("nodes", [])}
                 energy_sockets = sorted(set(sockets) | {s for s in memory_sockets if s is not None})
                 row.update(launch_telemetry(summary, sockets, energy_sockets))
+                row["energy_scope"] = energy_scope(sockets, [s for s in memory_sockets if s is not None])
                 row.update(page_residency(record, case, topology, metadata.get("role_map") or record.get("role_map")))
                 if attrs["question"] == "Q8" and attrs["tier"] in BOX_GROUP and len(sockets) == 1:
                     row["boxes"] = box_shares(record, attrs["tier"], sockets[0])
@@ -573,7 +592,7 @@ def case_table(runs: pd.DataFrame, minimum_launches: int = MINIMUM_LAUNCHES,
 
     columns = ["mode", "name", *DESCRIPTORS, "same_as", "campaigns", "launches", "rankable", "synthetic", "gbs", "low", "high",
                "latency_ns", "latency_low", "latency_high", "gbs_per_core", "per_domain_gbs", "domain_gbs",
-               "socket_gbs", "member_gbs", *TELEMETRY, *PAGE_COLUMNS, "labels"]
+               "socket_gbs", "member_gbs", *TELEMETRY, "energy_scope", *PAGE_COLUMNS, "labels"]
     if runs.empty:
         return pd.DataFrame(columns=columns)
     data = runs[~runs.block.isin(exclude_blocks)]
@@ -605,6 +624,8 @@ def case_table(runs: pd.DataFrame, minimum_launches: int = MINIMUM_LAUNCHES,
         for key in ("hbm_page_share", "local_hbm_page_share", "pages_gib"):
             if key in group and group[key].notna().any():
                 row[key] = _median(group[key])
+        if "energy_scope" in group and group.energy_scope.notna().any():
+            row["energy_scope"] = "; ".join(sorted(set(group.energy_scope.dropna())))
         if "node_share" in group:
             row["node_share"] = _dict_median(list(group["node_share"]))
         row["labels"] = _row_labels(row)
@@ -816,7 +837,11 @@ def q2_table(cases: pd.DataFrame) -> pd.DataFrame:
 
 def q4_table(cases: pd.DataFrame) -> pd.DataFrame:
     """Q4: locality. 14-core reads over the domain's local HBM (``ratio`` to local), 56-core reads over the
-    first-touch case (``ratio`` to first touch)."""
+    first-touch case (``ratio`` to first touch).
+
+    ``energy_scope`` names the packages ``pj_per_useful_byte`` counts: a cross-socket read keeps both packages
+    ("both packages: CPU socket 0, memory socket 1").
+    """
 
     rows = []
     if cases.empty:
@@ -831,7 +856,9 @@ def q4_table(cases: pd.DataFrame) -> pd.DataFrame:
             ratio = row["gbs"] / reference["gbs"] if reference is not None and _present(row["gbs"]) else math.nan
             rows.append(dict(mode=mode, name=row["name"], total_cores=row["total_cores"], mem_role=row["mem_role"],
                              policy=row["policy"], thp=row["thp"], gbs=row["gbs"], low=row["low"], high=row["high"],
-                             launches=row["launches"],
+                             launches=row["launches"], pj_per_useful_byte=row.get("pj_per_useful_byte"),
+                             energy_scope=row.get("energy_scope"),
+                             pj_per_useful_byte_node=row.get("pj_per_useful_byte_node"),
                              reference=None if reference is None else reference["name"],
                              ratio_kind="to local" if row["total_cores"] == 14 else "to first touch", ratio=ratio))
     return _sorted(pd.DataFrame(rows), ["mode", "total_cores", "mem_role", "policy", "thp"])
@@ -2250,7 +2277,7 @@ def snc4_q2_table(cases: pd.DataFrame, comparison: pd.DataFrame) -> pd.DataFrame
 
 Q3_VIEW = ["name", "kind", "tier", "layout", "domains_active", "cores_per_domain", "total_cores", "gbs", "low", "high",
            "launches", "pkg_w", "pcu_clip", "uncore_ghz", "bzy_mhz", "ctrl_gbs", "ctrl_per_ghz",
-           "pj_per_useful_byte", "pj_per_useful_byte_node", "pkg_temp_c", "same_as"]
+           "pj_per_useful_byte", "energy_scope", "pj_per_useful_byte_node", "pkg_temp_c", "same_as"]
 
 
 def snc4_q3_table(cases: pd.DataFrame, comparison: pd.DataFrame) -> pd.DataFrame:

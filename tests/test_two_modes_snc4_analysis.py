@@ -571,3 +571,14 @@ def test_snc4_tables_and_predictions_on_every_generated_block(tmp_path):
     gap = predictions[predictions.id.str.startswith("G")]
     assert gap.verdict.isin(["held", "partly held", "failed"]).all(), gap[gap.verdict == "inconclusive"].reason.tolist()
     assert predictions.set_index("id").loc["P3a", "verdict"] == "inconclusive"
+    remote = tables["snc4_q4"].set_index("name").loc["q4_read_hbm_remote_k14_d1_random"]
+    assert remote.energy_scope == "both packages: CPU socket 0, memory socket 1"
+
+
+def test_energy_scope_names_both_packages_when_cpus_and_memory_differ():
+    assert tm.energy_scope([0], [0]) == "socket-0 package"
+    assert tm.energy_scope([1], []) == "socket-1 package"
+    assert tm.energy_scope([0], [1]) == "both packages: CPU socket 0, memory socket 1"
+    assert tm.energy_scope([0], [0, 1]) == "both packages: CPU socket 0, memory sockets 0 and 1"
+    assert tm.energy_scope([0, 1], [0, 1]) == "both packages: CPUs on both sockets"
+    assert tm.energy_scope([], [1]) == ""
