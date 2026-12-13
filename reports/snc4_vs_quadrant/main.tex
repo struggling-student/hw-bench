@@ -152,7 +152,7 @@ Q5 & two sockets & add up: \R{\VsBothOverSum} the sum \\
 \qatable{%
 Q6 & latency & HBM \M{\VlatHbmOwn}, DDR \M{\VlatDdrOwn} ns; DDR \M{\VlatDdrNThirteen} loaded \\
 Q6b & latency by tile & row, column, diagonal: +\D{\VlatHbmRowDelta}, +\D{\VlatHbmColDelta}, +\D{\VlatHbmDiagDelta} ns \\
-Q7 & random data & \D{\VpatSockLossMin}--\D{\VpatSockLossMax}\% slower, only clipped \\
+Q7 & data pattern & at most about 5\%: constants +\D{\VpatSockLossMin}--\D{\VpatSockLossMax}\% clipped \\
 Q8 & controllers & \D{\VboxHbmMin}\% on the domain's own boxes \\
 Q9 & HBM + DDR & saturated DDR slows HBM readers \D{\VhybFourSlow}\x \\
 Q9b & hybrid split & \R{\VhybDomTwelveR} unclipped; none wins clipped \\
@@ -242,7 +242,7 @@ No factor is assigned to the mode: hbm13's own two sockets differ by up to \D{\V
 \includegraphics[width=\linewidth]{figures/q1_domain_hbm.pdf}
 \column{0.38\textwidth}\small
 \begin{itemize}
-\item \M{\VdomRead} [\M{\VdomReadLo}--\M{\VdomReadHi}] against \M{\VdomReadQ} GB/s: \R{\VdomReadRatio}, no difference (P1a \verdictof{P1a}); one local stack against Quadrant's hash over 4. Package \M{\VdomPkg} W, not clipped.
+\item \M{\VdomRead} [\M{\VdomReadLo}--\M{\VdomReadHi}] against \M{\VdomReadQ} GB/s: \R{\VdomReadRatio}, within 5\%, across two nodes (P1a \verdictof{P1a}). One local stack against Quadrant's hash over 4: not a sign that the chips are alike. Package \M{\VdomPkg} W, not clipped.
 \item 1--4 cores: \R{\VfourCoreReadRatio}--\R{\VoneCoreReadRatio} Quadrant's older campaigns; the lower idle latency predicts \E{1.10}\x{} (Little's law); can't separate.
 \item Triad \R{\VdomTriadRatio}: can't separate.
 \end{itemize}
@@ -259,7 +259,7 @@ No factor is assigned to the mode: hbm13's own two sockets differ by up to \D{\V
 \column{0.38\textwidth}\small
 \begin{itemize}
 \item 7--14 cores: \M{\VddrKSeven}--\M{\VddrKFourteen} GB/s, \R{\VddrDomOverSockQ} Quadrant's socket DDR \M{\VddrSockQ}; four domains \M{\VddrSock} (\R{\VddrSockRatio}).
-\item Q1c, $k$ = 1--7: \M{\VddrKOne}, \M{\VddrKTwo}, \M{\VddrKThree}, \M{\VddrKFour}, \M{\VddrKFive}, \M{\VddrKSix}, \M{\VddrKSeven}; THP off at 4: \M{\VddrKFourOff} (G17 \verdictof{G17}).
+\item Q1c, $k$ = 1--7: \M{\VddrKOne}, \M{\VddrKTwo}, \M{\VddrKThree}, \M{\VddrKFour}, \M{\VddrKFive}, \M{\VddrKSix}, \M{\VddrKSeven}; THP off at 4: \M{\VddrKFourOff} (G17 \verdictof{G17}). Little's law on the idle \M{\VddrLatIdle} ns: \D{\VddrLatLowMin}--\D{\VddrLatLowMax} ns to $k$ = 2, \D{\VddrLatHighMin}--\D{\VddrLatHighMax} from $k$ = 4.
 \item But 4 readers on CPUs 1--4 beside a chaser on CPU 0 (q6) read \M{\VchaseNbrLocal}, against \M{\VddrKFour} on CPUs 0--3: not the reader count alone; possibly not hardware (G16 \verdictof{G16}).
 \end{itemize}
 \end{columns}
@@ -276,12 +276,12 @@ No factor is assigned to the mode: hbm13's own two sockets differ by up to \D{\V
 \source{SNC4 \cQtwoQfive, \cQthreeA, \cQthreeB. Quadrant \rSearch{} (read), \rThesis{} and \rEsevenC{} (Triad).}
 \end{frame}
 
-\begin{frame}{From 24 streaming cores the package sits at its limit; no reduced core count beats 14 per domain}
+\begin{frame}{From about 20--24 streaming cores the package sits at its limit; no reduced core count beats 14 per domain}
 \framesubtitle{Q3 · operating point of socket 0, HBM read; right panel: 4 domains $\times$ $k$ cores}
 \centering\includegraphics[width=0.88\linewidth]{figures/q3_operating_point.pdf}
 \begin{itemize}\small
 \item 4 domains $\times$ $k$ = 4 to 14: \M{\VkReadFour} to \M{\VkReadFourteen} GB/s; $k$ = 12 reads \R{\VkReadTwelveRatio} of $k$ = 14 (P3b \verdictof{P3b}). Clip \M{\VkClipFromSixMin}--\M{\VkClipFromSixMax}\% from $k$ = 6.
-\item From 24 cores the package reads \M{\VpkgBusyMin}--\M{\VpkgBusyMax} W, about \D{12} W over PL1, as on hbm14. Lowest energy at the highest rate: \D{\VpjSock} pJ per useful byte (package) at 56 cores; Quadrant anchor \D{\VpjQuad}, same scope.
+\item Package \M{\VpkgSixteenDFour} W at 4 $\times$ 4, \M{\VpkgTwentyDTwo} at 2 $\times$ 10, \M{\VpkgBusyMin}--\M{\VpkgBusyMax} from 24 cores (about \D{12} over PL1, as on hbm14). Package energy \D{\VpjSock} pJ per useful byte at 56 cores, the lowest; Quadrant anchor \D{\VpjQuad}, same scope.
 \end{itemize}
 \source{SNC4 \cQthreeA, \cQthreeB{} (medians of 3 launches; RAPL package energy). Quadrant \rSearch{} (14--56 cores). \texttt{limitations.csv}.}
 \end{frame}
@@ -338,11 +338,11 @@ Q11 \texttt{-{}-preferred}, GiB & on own N8 + row N9 \tagm{} & GB/s \tagm & $\ti
 \source{SNC4 \cQsix, \cGtile{} (3 launches each). Quadrant \rThesisLat{} (idle), \rUloaded{} (loaded, 1 launch).}
 \end{frame}
 
-\begin{frame}{Data pattern matters only under the clip; each domain's traffic stays on its own tile's controllers}
+\begin{frame}{Data pattern moves the clipped read by at most about 5\%; each domain's traffic stays on its own tile's controllers}
 \framesubtitle{Q7 · data pattern and Q8 · uncore box mapping}
 \centering\includegraphics[width=\linewidth]{figures/q7q8_pattern_boxes.pdf}
 \begin{itemize}\small
-\item Random below constants: \D{\VpatSockLossMin}--\D{\VpatSockLossMax}\% at 4 $\times$ 14 (uncore \M{\VpatSockUncRand} against \M{\VpatSockUncMin}--\M{\VpatSockUncMax} GHz), \D{\VpatDomLossMin}--\D{\VpatDomLossMax}\% on one domain (P7 \verdictof{P7}).
+\item Constants over random, each against its own block's random: +\D{\VpatSockLossMin}\% (const), +\D{\VpatSockLossMax}\% (zero) at 4 $\times$ 14, uncore \M{\VpatSockUncMin}--\M{\VpatSockUncMax} against \M{\VpatSockUncRand} GHz; +\D{\VpatDomLossMin}--\D{\VpatDomLossMax}\% on one domain. P7 \verdictof{P7}: no constant cell clears 5\%.
 \item \D{\VboxHbmMin}\% of a domain's HBM bytes on its own boxes (P8 \verdictof{P8}); one-domain interleave ctrl/useful \D{\VctrlIntMin}--\D{\VctrlIntMax}.
 \end{itemize}
 \source{SNC4 \cQseven{} (3 launches each). Quadrant \rNocap{} (56 cores, 9 Dec.). \texttt{ctrl\_useful.csv}.}
@@ -466,7 +466,7 @@ One socket & Quadrant & SNC4 domain ranks & SNC4 socket ranks & domain / Quadran
 \item \textbf{Open}: the DDR plateau (possibly not hardware); the hybrid interference; cross-socket \M{\VqFourRemote} GB/s at \M{\VlatHbmRemoteLoaded} ns loaded, about \D{29} lines in flight a core against \D{40} locally; \D{\VctrlIntLossMin}--\D{\VctrlIntLossMax}\% of one-domain interleave bytes reach no controller.
 \end{itemize}
 \column{0.48\textwidth}\scriptsize
-\textbf{Runs needed}, most valuable first (\VnoRefCrossTile{} cross-tile cases have none possible; full list: backup):
+\textbf{Runs needed}: \VnoRef{} cases have no reference and \VoneLaunchRef{} only a one-launch one; most valuable first (\VnoRefCrossTile{} cross-tile cases have none possible; full list: backup):
 \begin{enumerate}
 \item hbm13 back in Quadrant: anchor, Q3 at 56 cores, Q5, Q6 idle. The only run that removes the node confound (BIOS change).
 \item Q3 core-count ladder on Quadrant, same CPU sets (39 cases).

@@ -791,6 +791,12 @@ def numbers() -> None:
     N.add("ddrLatOne", g(q1c, "effective_latency_ns", k=1, thp="default"))
     N.add("ddrLatTwo", g(q1c, "effective_latency_ns", k=2, thp="default"))
     N.add("ddrLatFour", g(q1c, "effective_latency_ns", k=4, thp="default"))
+    if len(q1c):
+        lat = q1c[q1c.thp.eq("default")]
+        low, high = lat[lat.k.le(2)].effective_latency_ns, lat[lat.k.between(4, 7)].effective_latency_ns
+        N.add("ddrLatLowMin", low.min()); N.add("ddrLatLowMax", low.max())
+        N.add("ddrLatHighMin", high.min()); N.add("ddrLatHighMax", high.max())
+        N.add("ddrLatIdle", lat.idle_ns.iloc[0])
 
     # Q2
     for d, word in ((1, "One"), (2, "Two"), (3, "Three"), (4, "Four")):
@@ -819,6 +825,9 @@ def numbers() -> None:
         N.add("pkgAllMax", hbm_reads.pkg_w.max())
         busy = hbm_reads[hbm_reads.total_cores.ge(24)]
         N.add("pkgBusyMin", busy.pkg_w.min()); N.add("pkgBusyMax", busy.pkg_w.max())
+        onset = hbm_reads[hbm_reads.total_cores.between(16, 20) & hbm_reads.layout.eq("spread")]
+        N.add("pkgTwentyDTwo", g(onset, "pkg_w", domains_active=2, total_cores=20))
+        N.add("pkgSixteenDFour", g(onset, "pkg_w", domains_active=4, total_cores=16))
         N.add("clipBusyMin", pct(busy.pcu_clip.min())); N.add("clipBusyMax", pct(busy.pcu_clip.max()))
     if len(four):
         k6 = four[four.cores_per_domain.ge(6)]
@@ -1041,6 +1050,7 @@ def numbers() -> None:
     N.add("chaseNbrRemoteHbm", g(q6, "neighbour_gbs", name="q6_latency_remote_hbm_n13"), "{:.1f}")
     N.add("latHbmRemoteLoaded", g(q6, "latency_ns", name="q6_latency_remote_hbm_n13"))
     N.add("noRef", int(comp.drop_duplicates("name").verdict.astype(str).eq("no reference").sum()))
+    N.add("oneLaunchRef", int(comp.drop_duplicates("name").verdict.astype(str).str.startswith("reference has 1 launch").sum()))
     N.add("noRefCrossTile", int(ref.needed_quadrant_run.str.startswith("none possible").sum()))
     jobs = log_jobs()
     secs = sum(int(j[4]) for j in jobs)
@@ -1218,7 +1228,7 @@ def frames_q3() -> str:
     half = (len(rows) + 1) // 2
     out = []
     busy = f[f.total_cores.ge(24)]
-    what = (f"the package reads {busy.pkg_w.min():.0f}--{busy.pkg_w.max():.0f} W once 24 or more cores stream"
+    what = (f"the package reads {busy.pkg_w.min():.0f}--{busy.pkg_w.max():.0f} W from 24 streaming cores"
             if len(busy) else "operating points")
     for i, part in enumerate((rows[:half], rows[half:]), 1):
         if not part:
