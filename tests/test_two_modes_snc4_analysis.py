@@ -1,0 +1,394 @@
+"""SNC4-only analysis against the Quadrant reference: confounds and verdicts, the comparison table, page
+residency, audit and drift, the gap-question tables, the prediction table (P1a-P8, G1-G15), the figures and the
+palette of notebook 08. Synthetic inputs throughout."""
+
+import importlib.util
+import json
+import math
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+pd = pytest.importorskip("pandas")
+
+from hwbench import two_modes_analysis as tm  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[1]
+PALETTE = {"hbm": "#822433", "ddr": "#2F6F9F", "hybrid": "#C89B14", "quadrant": "#7F7F7F", "range": "#D9D9D9"}
+
+DOMAIN = dict(kind="read", mem_role="local_hbm", total_cores=14, domains_active=1, domain_set="s0.0",
+              pattern="random", policy="membind", thp="default", sockets="0", tier="hbm")
+SOCKET = dict(kind="read", mem_role="local_hbm", total_cores=56, domains_active=4, domain_set="s0.0,s0.1,s0.2,s0.3",
+              pattern="random", policy="membind", thp="default", sockets="0", tier="hbm")
+
+
+def row(name, question="Q3", mode="snc4", gbs=100.0, launches=3, **kw):
+    base = {c: None for c in ["mode", "name", *tm.DESCRIPTORS, "same_as", "campaigns", "launches", "rankable",
+                              "synthetic", "gbs", "low", "high", "latency_ns", "latency_low", "latency_high",
+                              "gbs_per_core", "per_domain_gbs", "domain_gbs", "socket_gbs", "member_gbs",
+                              *tm.TELEMETRY, *tm.PAGE_COLUMNS, "labels"]}
+    base.update(mode=mode, name=name, question=question, launches=launches, rankable=launches >= 3, result="gbs",
+                gbs=gbs, low=gbs * 0.99 if gbs else None, high=gbs * 1.01 if gbs else None, block="b")
+    base.update(kw)
+    return base
+
+
+def frame(*rows):
+    return pd.DataFrame(list(rows))
+
+
+def reference(**rows):
+    out = []
+    for name, values in rows.items():
+        out.append(dict(dict(snc4_case=name, quadrant_value=None, quadrant_min=None, quadrant_max=None,
+                             match_quality="close", quadrant_campaign="flat-x", date="2026-11-01",
+                             launch_method="slurm_exclusive", protocol_differences="", cross_campaign_spread_pct=None,
+                             quadrant_pcu_power_clip_pct=None, quadrant_uncore_ghz=None, quadrant_package_w=None,
+                             n_launches=3, kind="read", tier="hbm", total_cores=14, needed_quadrant_run=""), **values))
+    return pd.DataFrame(out)
+
+
+# --------------------------------------------------------------------------- confounds and verdicts
+def test_confound_bounds_follow_node_state_launch_pattern_and_layout():
+    nov = dict(date="2026-11-01", launch_method="slurm_exclusive", protocol_differences="", kind="read", tier="hbm")
+    texts, bound = tm.reference_confounds(nov, dict(pcu_clip=1.0, total_cores=56, kind="read"))
+    assert bound == 0.0 and any("hbm14" in t for t in texts)  # the chip is always listed, never quantified
+    dec = dict(nov, date="2026-12-09")
+    assert tm.reference_confounds(dec, dict(pcu_clip=1.0))[1] == tm.CONFOUND_BOUNDS["december_state_clipped"]
+    assert tm.reference_confounds(dec, dict(pcu_clip=0.0, total_cores=14))[1] == \
+        tm.CONFOUND_BOUNDS["december_state_unclipped"]
+    ssh = dict(nov, date="2026-10-11", launch_method="ssh")
+    assert tm.reference_confounds(ssh, dict(pcu_clip=0.9))[1] == tm.CONFOUND_BOUNDS["ssh_clipped"]
+    assert tm.reference_confounds(ssh, dict(pcu_clip=0.0, total_cores=14))[1] == 0.0
+    spread = dict(nov, cross_campaign_spread_pct="9.7", protocol_differences="data pattern: SNC4 random vs x")
+    assert tm.reference_confounds(spread, dict(kind="read"))[1] == pytest.approx(0.097)
+    pattern = dict(nov, protocol_differences="data pattern: SNC4 random vs x")
+    assert tm.reference_confounds(pattern, dict(kind="triad"))[1] == tm.CONFOUND_BOUNDS["pattern_write"]
+    cores = dict(nov, protocol_differences="core count: SNC4 7 vs Quadrant 8")
+    assert tm.reference_confounds(cores, {})[1] == pytest.approx(1 / 7)
+    for text in ("CPU ids/layout: SNC4 0-11;14-25 vs Quadrant 0-23", "KERNEL VARIANT (not the same binary loop)"):
+        assert math.isinf(tm.reference_confounds(dict(nov, protocol_differences=text), {})[1])
+
+
+def test_compare_verdict_applies_threshold_then_confounds():
+    assert tm.compare_verdict(1.04, 0.2) == tm.VERDICT_SAME
+    assert tm.compare_verdict(1.08, 0.097) == tm.VERDICT_CONFOUNDED
+    assert tm.compare_verdict(1.21, 0.097) == "SNC4 higher"
+    assert tm.compare_verdict(0.80, 0.0) == "SNC4 lower"
+    assert tm.compare_verdict(0.80, math.inf) == tm.VERDICT_CONFOUNDED
+    assert tm.compare_verdict(1.30, 0.0, launches=1) == tm.VERDICT_FEW
+    assert tm.compare_verdict(float("nan"), 0.0) == tm.VERDICT_NO_REFERENCE
+
+
+def test_reference_comparison_joins_by_name_and_alias_and_labels_missing():
+    cases = frame(
+        row("q3_read_hbm_k14_d4_spread_random", gbs=700.0, pcu_clip=1.0, **SOCKET),
+        row("q1_read_hbm_k14_d4_random", question="Q1", gbs=700.0, same_as="q3_read_hbm_k14_d4_spread_random", **SOCKET),
+        row("q3_read_hbm_k14_d1_spread_random", gbs=220.0, pcu_clip=0.0, **DOMAIN),
+        row("q3_read_hbm_k06_d1_spread_random", gbs=110.0, **DOMAIN),
+        row("q6_latency_local_hbm_n00", question="Q6", gbs=None, result="latency_ns", latency_ns=127.0,
+            latency_low=126.0, latency_high=128.0, mem_role="local_hbm", tier="hbm", neighbours=0),
+        row("quad_only", mode="quadrant", gbs=1.0))
+    ref = reference(q3_read_hbm_k14_d4_spread_random=dict(quadrant_value=571.0, cross_campaign_spread_pct=9.7,
+                                                          quadrant_pcu_power_clip_pct=99.0),
+                    q3_read_hbm_k14_d1_spread_random=dict(quadrant_value=225.0),
+                    q3_read_hbm_k06_d1_spread_random=dict(match_quality="none", needed_quadrant_run="run 6 cores"),
+                    q6_latency_local_hbm_n00=dict(quadrant_value=139.5, date="2026-10-11"))
+    comparison = tm.reference_comparison(cases, ref).set_index("name")
+    assert "quad_only" not in comparison.index
+    assert comparison.loc["q3_read_hbm_k14_d4_spread_random", "verdict"] == "SNC4 higher"
+    alias = comparison.loc["q1_read_hbm_k14_d4_random"]
+    assert alias.quadrant_value == 571.0 and alias.same_as == "q3_read_hbm_k14_d4_spread_random"
+    assert comparison.loc["q3_read_hbm_k14_d1_spread_random", "verdict"] == tm.VERDICT_SAME
+    missing = comparison.loc["q3_read_hbm_k06_d1_spread_random"]
+    assert missing.verdict == tm.VERDICT_NO_REFERENCE and missing.confounds == "run 6 cores"
+    latency = comparison.loc["q6_latency_local_hbm_n00"]
+    assert latency.metric == "latency_ns" and latency.ratio == pytest.approx(127 / 139.5)
+    assert latency.verdict == "SNC4 lower"
+    joined = tm.with_reference(frame(dict(name="q3_read_hbm_k14_d1_spread_random", gbs=220.0)),
+                               tm.reference_comparison(cases, ref))
+    assert joined.quadrant_ref.iloc[0] == 225.0 and joined.ref_verdict.iloc[0] == tm.VERDICT_SAME
+    assert tm.reference_comparison(pd.DataFrame(), ref).empty
+
+
+def test_repository_reference_loads_and_every_row_has_a_known_quality():
+    ref = tm.load_reference(ROOT)
+    assert len(ref) and set(ref.match_quality) <= {"close", "none", "exact"}
+    assert ref.quadrant_value.dtype.kind == "f"
+
+
+# --------------------------------------------------------------------------- residency, audit, drift, node state
+def test_page_residency_shares_and_local_node():
+    topology = dict(numa_nodes=[dict(node=0, memory_tier="ddr"), dict(node=8, memory_tier="hbm"),
+                                dict(node=9, memory_tier="hbm")])
+    case = dict(members=[dict(domain="s0d0")])
+    role_map = {"s0d0": {"local_hbm": [8]}}
+    record = dict(resident_pages=[{"8": 600, "9": 300, "0": 100}])
+    out = tm.page_residency(record, case, topology, role_map)
+    assert out["hbm_page_share"] == pytest.approx(0.9) and out["local_hbm_page_share"] == pytest.approx(0.6)
+    assert out["node_share"] == {"0": 0.1, "8": 0.6, "9": 0.3} and out["pages_gib"] == pytest.approx(1000 * 4096 / 2**30)
+    socket_case = dict(members=[dict(domain="s0")])
+    assert "local_hbm_page_share" not in tm.page_residency(record, socket_case, topology, role_map)
+    assert tm.page_residency({}, case, topology, role_map) == {}
+
+
+def test_audit_by_block_counts_accepted_rejected_and_not_run():
+    audit = pd.DataFrame([
+        dict(mode="snc4", campaign="c1", block="q1", record="a_r1.json", case="a", launch=1, synthetic=False,
+             accepted=True, reason=""),
+        dict(mode="snc4", campaign="c1", block="q1", record="a_r2.json", case="a", launch=2, synthetic=False,
+             accepted=False, reason="window overlap 0.9"),
+        dict(mode="snc4", campaign="c1", block="q1", record="a_r3.json", case="a", launch=3, synthetic=False,
+             accepted=False, reason="not run: block ended early (STOPPED: thermal)")])
+    out = tm.audit_by_block(audit).iloc[0]
+    assert (out.records, out.accepted, out.rejected, out.not_run) == (3, 1, 1, 1)
+    assert "window overlap" in out.reasons
+    assert tm.audit_by_block(pd.DataFrame()).empty
+
+
+def test_block_drift_orders_by_campaign_time_and_flags_beyond_5_percent():
+    runs = pd.DataFrame([
+        dict(mode="snc4", campaign=f"snc4-twomodes_{b}-20261213T{t}Z", block=b, name=f"anchor_{b}", question="anchor",
+             gbs=g, low=g - 1, high=g + 1, pkg_w=363.0, pcu_clip=1.0, uncore_ghz=1.7)
+        for b, t, g in (("q3a", "170631", 697.0), ("smoke", "165447", 705.0), ("q3b", "173312", 650.0),
+                        ("q3b", "173312", 652.0))])
+    drift = tm.block_drift(runs)
+    assert list(drift.block) == ["smoke", "q3a", "q3b"]
+    assert drift.set_index("block").launches["q3b"] == 2
+    assert drift.set_index("block").drift.to_dict() == {"smoke": False, "q3a": False, "q3b": True}
+    assert drift.ratio_previous.iloc[1] == pytest.approx(697 / 705)
+    assert tm.block_drift(pd.DataFrame()).empty
+
+
+def test_node_state_parses_the_start_snapshot(tmp_path):
+    base = tmp_path / "snc4-x"
+    state = base / "system" / "node_state_start"
+    state.mkdir(parents=True)
+    (base / "campaign.json").write_text(json.dumps(dict(block="q3a", node="n13", started_utc="2026-12-13T17:08:23Z",
+                                                        launch_method="slurm_exclusive")))
+    (state / "node_state.txt").write_text(
+        "distinct (driver governor min max) over all cpus:\n    112 acpi-cpufreq schedutil 800000 1901000\n"
+        "/sys/class/dmi/id/bios_version: USE134F-7.10\n")
+    (state / "two_modes_state.txt").write_text(
+        "cpu0: MSR_PKG_POWER_LIMIT: 0x80878d2000158af0 (locked)\n"
+        "cpu0: PKG Limit #1: ENabled (350.000 Watts, 1.000000 sec, clamp ENabled)\n"
+        "cpu0: PKG Limit #2: ENabled (420.000 Watts, 0.011719* sec, clamp ENabled)\n"
+        "/proc/sys/vm/zone_reclaim_mode: 1\n")
+    (state / "perf_idle.csv").write_text("S0,1,35.0,Joules,power/energy-pkg/,250000000,100.00,,\n"
+                                         "S0,1,200000000,,cha_clockticks,250000000,100.00,,\n")
+    out = tm.node_state_table(tmp_path, ["snc4-x"]).iloc[0]
+    assert out.cpufreq == "acpi-cpufreq schedutil" and out.bios == "USE134F-7.10"
+    assert out.pl1_pl2.startswith("PL1 ENabled (350.000 Watts") and out.pl1_pl2.endswith("; locked")
+    assert out.idle_pkg_w == "140" and out.uncore_ghz_at_rest == "0.80" and out.zone_reclaim_mode == "1"
+    assert out.microcode == "not recorded"
+
+
+def test_check_campaigns_finds_unlisted_smoke_blocks(tmp_path):
+    for name, block in (("snc4-twomodes_smoke-1", "smoke"), ("snc4-twomodes_q3a-1", "q3a"), ("snc4-twomodes_gsmoke-1", "gsmoke")):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "campaign.json").write_text(json.dumps(dict(block=block)))
+        (tmp_path / name / "topology.json").write_text(json.dumps(dict(numa_mode="snc4", memory_mode="flat")))
+    manifest = dict(campaigns=dict(snc4=["snc4-twomodes_q3a-1"], quadrant=[]))
+    assert tm.check_campaigns(tmp_path, manifest)["campaigns"]["snc4"] == ["snc4-twomodes_gsmoke-1", "snc4-twomodes_smoke-1"]
+
+
+# --------------------------------------------------------------------------- gap-question tables
+def _gap_cases():
+    rows = [row("q3_read_hbm_k14_d1_spread_random", gbs=220.0, **DOMAIN),
+            row("anchor_gtile_read_hbm_k14_d4_random", question="anchor", gbs=700.0, block="gtile", **SOCKET),
+            row("q1_read_ddr_k14_d1_random", question="Q1", gbs=66.0, **{**DOMAIN, "mem_role": "local_ddr", "tier": "ddr"})]
+    for i in range(1, 4):
+        rows.append(row(f"q8_read_hbm_k14_dom{i}_boxes_random", question="Q8", gbs=218.0 + i,
+                        **{**DOMAIN, "domain_set": f"s0.{i}"}))
+    for i in range(4):
+        rows.append(row(f"gtile_read_hbm_s1d{i}_local_k14_random", question="Q1b", gbs=221.0 - i,
+                        **{**DOMAIN, "domain_set": f"s1.{i}", "sockets": "1"}))
+        for n in (1, 2, 3):
+            rows.append(row(f"gtile_read_hbm_s0d{i}_tile{n}_k14_random", question="Q4b", gbs=160.0 - 10 * n,
+                            mem_role=f"tile{n}_hbm", total_cores=14))
+    for n in (1, 2):
+        rows.append(row(f"gtile_read_hbm_k14_d4_tile{n}_random", question="Q4b", gbs=500.0 - 50 * n, block="gtile"))
+    for tier, local in (("hbm", 127.0), ("ddr", 110.0)):
+        rows.append(row(f"q6_latency_local_{tier}_n00", question="Q6", gbs=None, result="latency_ns", latency_ns=local,
+                        latency_low=local, latency_high=local, mem_role=f"local_{tier}", tier=tier, neighbours=0))
+        for n in (1, 2, 3):
+            rows.append(row(f"gtile_latency_tile{n}_{tier}_n00", question="Q6b", gbs=None, result="latency_ns",
+                            latency_ns=local + 10 + n, latency_low=local, latency_high=local + 20, tier=tier,
+                            mem_role=f"tile{n}_{tier}", neighbours=0))
+    return frame(*rows)
+
+
+def test_q1b_q4b_and_q6b_tables():
+    cases = _gap_cases()
+    q1b = tm.q1b_table(cases).set_index("domain")
+    assert list(q1b.index) == ["s0d0", "s0d1", "s0d2", "s0d3", "s1d0", "s1d1", "s1d2", "s1d3"]
+    assert q1b.loc["s1d3", "ratio"] == pytest.approx(218 / 220) and q1b.loc["s1d0", "within_5pct"]
+    matrix = tm.q4b_matrix(cases)
+    assert len(matrix) == 16 and set(matrix[matrix.offset.eq(0)].ratio) == {1.0}
+    cell = matrix[(matrix.reader == "s0d3") & (matrix.offset == 1)].iloc[0]
+    assert cell.target_tile == 0 and cell.ratio == pytest.approx(150 / 221) and cell.ratio_base == "s0d3 local"
+    everyone = tm.q4b_all_table(cases)
+    assert list(everyone.ratio) == pytest.approx([450 / 700, 400 / 700])
+    q6b = tm.q6b_table(cases)
+    assert len(q6b) == 8 and q6b[(q6b.tier == "ddr") & (q6b.offset == 3)].delta_ns.iloc[0] == pytest.approx(13)
+    assert tm.q4b_matrix(cases[~cases.name.str.startswith("gtile")]).empty
+    assert tm.q1b_table(cases[~cases.name.str.startswith("gtile")]).empty
+
+
+def test_hybrid_placement_and_capacity_tables():
+    cases = _gap_cases()
+    hybrid = [row("ghybrid_read_h12_k14_d1_random", question="Q9b", gbs=215.0, block="ghybrid", domains_active=1,
+                  hbm_cores=12, ddr_cores=2, member_gbs={"s0d0_read_local_hbm": 195.0, "s0d0_read_local_ddr": 20.0}),
+              row("ghybrid_read_h07_k14_d4_random", question="Q9b", gbs=560.0, block="ghybrid", domains_active=4,
+                  hbm_cores=28, ddr_cores=28, member_gbs={"s0d0_read_local_hbm": 90.0, "s0d0_read_local_ddr": 50.0})]
+    place = [row("anchor_gplace_read_hbm_k14_d4_random", question="anchor", gbs=690.0, block="gplace", **SOCKET),
+             row("gplace_read_hbm_ft56_s0_random", question="Q10", gbs=680.0, policy="firsttouch_bind",
+                 mem_role="socket_hbm", total_cores=56, hbm_page_share=1.0),
+             row("gplace_read_hbm_ft112_random", question="Q10", gbs=1350.0, policy="firsttouch_bind",
+                 mem_role="socket_hbm", total_cores=112, hbm_page_share=1.0),
+             row("gplace_read_both_k14_d1_random", question="Q10", gbs=66.0, mem_role="local_both", total_cores=14,
+                 hbm_page_share=0.0),
+             row("gplace_read_hbm_spill20_k14_d1_random", question="Q11", gbs=200.0, hbm_page_share=0.9,
+                 local_hbm_page_share=0.75, pages_gib=20.0),
+             row("gplace_read_hbm_ft56_48g_s0_random", question="Q11", gbs=670.0, hbm_page_share=1.0)]
+    cases = pd.concat([cases, frame(*hybrid, *place)], ignore_index=True)
+    table = tm.hybrid_table(cases, None, ("Q9b",)).set_index("name")
+    one = table.loc["ghybrid_read_h12_k14_d1_random"]
+    assert (one.h, one.hbm_gbs, one.ddr_gbs, one.ratio) == (12, 195.0, 20.0, pytest.approx(215 / 220))
+    four = table.loc["ghybrid_read_h07_k14_d4_random"]
+    assert four.h == 7 and pd.isna(four.base)  # no anchor in the ghybrid block, no 4-domain HBM-only case
+    q10 = tm.placement_table(cases).set_index("name")
+    assert q10.loc["gplace_read_hbm_ft56_s0_random", "ratio"] == pytest.approx(680 / 690)
+    assert q10.loc["gplace_read_hbm_ft112_random", "ratio"] == pytest.approx(1350 / 1360)
+    assert q10.loc["gplace_read_both_k14_d1_random", "ratio"] == pytest.approx(66 / 220)
+    q11 = tm.capacity_table(cases).set_index("gib")
+    assert q11.loc[20, "other_hbm_share"] == pytest.approx(0.15) and q11.loc[20, "ddr_page_share"] == pytest.approx(0.1)
+    assert q11.loc[48, "ratio"] == pytest.approx(670 / 680)
+    assert tm.placement_table(_gap_cases()).empty  # no gplace launch yet: no data
+
+
+# --------------------------------------------------------------------------- predictions
+def test_gap_predictions_are_verbatim_in_the_frozen_doc():
+    doc = (ROOT / "docs/TWO_MODES.md").read_text()
+    for p in tm.GAP_PREDICTIONS:
+        line = next(l for l in doc.splitlines() if l.startswith(f"| {p.id} |"))
+        cells = [c.strip() for c in line.strip("|").split("|")]
+        assert cells[1].replace("**", "") == p.statement and cells[2] == p.range
+    assert set(tm.CAMPAIGN_CHECKS) == {p.id for p in (*tm.PREDICTIONS, *tm.GAP_PREDICTIONS)}
+
+
+def test_campaign_predictions_without_data_are_inconclusive_with_a_reason():
+    out = tm.evaluate_campaign_predictions(dict(cases=pd.DataFrame()))
+    assert list(out.columns) == tm.CAMPAIGN_PREDICTION_COLUMNS and len(out) == 38
+    assert set(out.verdict) == {"inconclusive"} and out.reason.str.contains(tm.NO_DATA).all()
+
+
+def _tables(cases, ref):
+    tables = dict(cases=cases, comparison=tm.reference_comparison(cases, ref))
+    tables.update(q1b=tm.q1b_table(cases), q4b=tm.q4b_matrix(cases), q4b_all=tm.q4b_all_table(cases),
+                  q6b=tm.q6b_table(cases))
+    return tables
+
+
+def test_cross_mode_predictions_follow_the_confound_rule():
+    ref = reference(q3_read_hbm_k14_d4_spread_random=dict(quadrant_value=571.0, cross_campaign_spread_pct=9.7,
+                                                          quadrant_pcu_power_clip_pct=99.0, total_cores=56),
+                    q3_read_hbm_k14_d1_spread_random=dict(quadrant_value=225.0))
+    bounds = {p.id: p.bounds for p in tm.PREDICTIONS}
+
+    def run(pid, socket_gbs, domain_gbs=222.0):
+        cases = frame(row("q3_read_hbm_k14_d4_spread_random", gbs=socket_gbs, pcu_clip=1.0, layout="spread", **SOCKET),
+                      row("q3_read_hbm_k14_d1_spread_random", gbs=domain_gbs, pcu_clip=0.0, layout="spread", **DOMAIN))
+        return tm.CAMPAIGN_CHECKS[pid](cases, _tables(cases, ref), bounds[pid])
+
+    out = run("P2a", 705.0)
+    assert (out.verdict, out.in_range) == ("failed", False) and "beyond the 9.7%" in out.reason
+    assert run("P2a", 590.0).verdict == "held"
+    out = run("P2a", 620.0)  # +8.6%: beyond 5% but inside the 9.7% campaign spread
+    assert (out.verdict, out.reason) == ("inconclusive", tm.VERDICT_CONFOUNDED)
+    assert run("P1a", 700.0, 222.0).verdict == "held"
+    assert run("P1a", 700.0, 180.0).verdict == "failed"
+    with pytest.raises(tm._Missing, match="Quadrant-only"):
+        run("P3a", 700.0)
+
+
+def test_both_mode_predictions_report_the_snc4_half():
+    held = tm._untested_quadrant(tm._Outcome("x", "held", True, "ok"))
+    failed = tm._untested_quadrant(tm._Outcome("x", "failed", False, "bad"))
+    assert (held.verdict, held.snc4_half) == ("inconclusive", "held") and "Quadrant half needs" in held.reason
+    assert (failed.verdict, failed.snc4_half) == ("failed", "failed")
+
+
+def test_gap_predictions_on_handmade_cases():
+    cases = _gap_cases()
+    tables = _tables(cases, reference())
+    bounds = {p.id: p.bounds for p in tm.GAP_PREDICTIONS}
+    g1 = tm.CAMPAIGN_CHECKS["G1"](cases, tables, bounds["G1"])
+    assert (g1.verdict, g1.in_range) == ("held", True)
+    g2 = tm.CAMPAIGN_CHECKS["G2"](cases, tables, bounds["G2"])
+    assert g2.verdict == "held" and "max/min 1.154" in g2.measured  # 150 against 130 GB/s by construction
+    g3 = tm.CAMPAIGN_CHECKS["G3"](cases, tables, bounds["G3"])
+    assert g3.verdict == "held"
+    g4 = tm.CAMPAIGN_CHECKS["G4"](cases, tables, bounds["G4"])
+    assert (g4.verdict, g4.in_range) == ("held", True)
+    g5 = tm.CAMPAIGN_CHECKS["G5"]
+    with pytest.raises(tm._Missing, match="not measured yet"):
+        g5(cases, tables, bounds["G5"])
+
+
+def test_g15_statement_and_range_are_separate():
+    anchor = row("anchor_ghybrid_read_hbm_k14_d4_random", question="anchor", gbs=700.0, block="ghybrid", **SOCKET)
+    splits = [row(f"ghybrid_read_h{h:02d}_k14_d4_random", question="Q9b", gbs=g, block="ghybrid")
+              for h, g in ((7, 640.0), (10, 690.0), (12, 700.0), (13, 702.0))]
+    cases = frame(anchor, *splits)
+    out = tm.CAMPAIGN_CHECKS["G15"](cases, {}, dict(best=(0.90, 1.05), h7=0.85))
+    assert out.verdict == "held" and not out.in_range  # h = 7 is not below 0.85
+
+
+# --------------------------------------------------------------------------- figures and palette
+def test_tint():
+    assert tm.tint("#822433", 1) == "#822433" and tm.tint("#822433", 0) == "#FFFFFF"
+    assert tm.tint("#000000", 2) == "#000000"
+
+
+def test_figures_build_with_the_notebook_palette():
+    pytest.importorskip("plotly")
+    spec = importlib.util.spec_from_file_location("two_modes_notebook", ROOT / "scripts/two_modes_notebook.py")
+    notebook = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(notebook)
+    assert notebook.PALETTE == PALETTE
+    cases = _gap_cases()
+    tables = _tables(cases, reference())
+    figures = [tm.q1b_figure(tables["q1b"], PALETTE), tm.q4b_figure(tables["q4b"], tables["q4b_all"], PALETTE),
+               tm.q6b_figure(tables["q6b"], PALETTE)]
+    q3 = frame(*[row(f"q3_read_hbm_k{k:02d}_d{d}_spread_random", gbs=40.0 * k * d, layout="spread", domains_active=d,
+                     total_cores=k * d, kind="read", tier="hbm", pkg_w=300.0, pcu_clip=0.5, uncore_ghz=2.0,
+                     pj_per_useful_byte=1000.0, pj_per_useful_byte_node=1500.0, quadrant_ref=None,
+                     quadrant_uncore_ghz=None, quadrant_pcu_clip=None, quadrant_pkg_w=None)
+                 for k in (4, 14) for d in (1, 4)])
+    figures += [tm.q3_snc4_figure(q3, PALETTE), tm.q3_energy_figure(q3, PALETTE)]
+    for fig in figures:
+        colors = re.findall(r"#[0-9A-Fa-f]{6}", fig.to_json())
+        assert "#E34948" not in colors  # the old SNC4 red is not part of this palette
+    ref_marks = [t for t in figures[3].data if t.name and t.name.startswith("Quadrant")]
+    assert not ref_marks  # no reference values: no reference marks
+
+
+# --------------------------------------------------------------------------- end to end on generated records
+@pytest.mark.skipif(not (ROOT / "scripts/run_two_modes.py").exists(), reason="campaign driver not present")
+def test_snc4_tables_and_predictions_on_every_generated_block(tmp_path):
+    done = subprocess.run([sys.executable, str(ROOT / "scripts/run_two_modes.py"), "--synthetic", str(tmp_path / "s"),
+                           "--fixture", "snc4", "--block", "all"], capture_output=True, text=True, timeout=600, cwd=ROOT)
+    assert done.returncode == 0, done.stderr[-3000:]
+    runs, audit = tm.load_campaigns(ROOT, tm.discover_campaigns(tmp_path / "s"), raw=tmp_path / "s")
+    assert audit.accepted.all()
+    tables = tm.build_snc4_tables(runs, tm.load_reference(ROOT))
+    assert len(tables["q4b"]) == 16 and len(tables["q10"]) >= 10 and len(tables["q11"]) == 5
+    assert len(tables["drift"]) == 13 and tables["comparison"].verdict.ne(tm.VERDICT_NO_REFERENCE).any()
+    predictions = tm.evaluate_campaign_predictions(tables)
+    gap = predictions[predictions.id.str.startswith("G")]
+    assert gap.verdict.isin(["held", "failed"]).all(), gap[gap.verdict == "inconclusive"].reason.tolist()
+    assert predictions.set_index("id").loc["P3a", "verdict"] == "inconclusive"

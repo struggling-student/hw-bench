@@ -27,7 +27,9 @@ power (perf RAPL, else turbostat), ``pcu_clip`` the PCU power-limit fraction, ``
 (perf CHA clockticks, else turbostat), ``bzy_mhz`` turbostat's busy clock, ``ctrl_gbs`` the controller (CAS)
 rate of both sockets; ``ctrl_per_ghz`` = ``ctrl_gbs`` / (uncore GHz x active sockets) and
 ``pj_per_useful_byte`` = active packages' W / useful GB/s (the socket package energy of prediction P3c).
-``pj_per_useful_byte_node`` is ``summarize_group``'s value over both packages.
+``pj_per_useful_byte_node`` is both packages' W / useful GB/s, from the same power source (perf RAPL, else
+turbostat) as ``pj_per_useful_byte``: the idle socket's power follows the busy one's state, so the two scopes are
+reported separately and never mixed.
 
 Per-box controller traffic (question Q8) comes from the per-box perf session of the record (columns
 ``hbm_rd_bNN`` / ``hbm_wr_bNN`` / ``ddr_rd_iNN`` / ``ddr_wr_iNN`` of ``record["uncore"]["counts"][socket]``, as
@@ -77,7 +79,8 @@ COLUMN_LABELS: dict[str, str] = {
     **{k: "measured" for k in (
         "gbs", "low", "high", "latency_ns", "latency_low", "latency_high", "pkg_w", "pcu_clip", "uncore_ghz",
         "bzy_mhz", "ctrl_gbs", "pkg_temp_c", "domain_gbs", "socket_gbs", "member_gbs", "overlap", "windows",
-        "neighbour_gbs", "top_share", "top_share_low", "top_share_high", "group_share", "share")},
+        "neighbour_gbs", "top_share", "top_share_low", "top_share_high", "group_share", "share",
+        "hbm_page_share", "local_hbm_page_share", "node_share", "pages_gib")},
     **{k: "derived" for k in (
         "ctrl_per_ghz", "pj_per_useful_byte", "pj_per_useful_byte_node", "gbs_per_core", "per_domain_gbs",
         "per_domain_over_one", "socket_over_quadrant56", "ratio", "delta_ns", "ratio_to_idle",
@@ -95,14 +98,32 @@ DESCRIPTORS = ("question", "block", "pattern", "scope", "domains_active", "cores
 AUDIT_COLUMNS = ["mode", "campaign", "block", "record", "case", "launch", "synthetic", "accepted", "reason"]
 
 SYNTHETIC_LABEL = "modelled (synthetic)"
+ANCHOR_QUESTION = "anchor"
+#: Page-residency columns of a launch (``/proc/<pid>/numa_maps`` read during the launch): share of the pages on
+#: HBM nodes, on the member domains' own HBM node, per node, and the total in GiB (all measured).
+PAGE_COLUMNS = ("hbm_page_share", "local_hbm_page_share", "node_share", "pages_gib")
 
 MODE_COLORS = {"quadrant": "#52514E", "snc4": "#E34948"}
 LAYOUT_DASH = {"spread": "solid", "packed": "dot", None: "solid"}
 
 
+COLUMN_LABELS.update({
+    **{k: "measured" for k in (
+        "quadrant_ref", "quadrant_ref_min", "quadrant_ref_max", "quadrant_value", "quadrant_min", "quadrant_max",
+        "quadrant_uncore_ghz", "quadrant_pkg_w", "quadrant_pcu_clip", "snc4_value", "snc4_low", "snc4_high",
+        "hbm_gbs", "ddr_gbs", "both_gbs", "both_low", "both_high", "s0_gbs", "s1_gbs", "anchor_gbs", "base_gbs",
+        "idle_pkg_w", "uncore_ghz_at_rest", "other_hbm_share", "ddr_page_share", "quadrant_ref_both",
+        "quadrant_ref_s1", "both_socket_gbs")},
+    **{k: "derived" for k in ("per_domain_over_one", "ratio_previous", "within_5pct")},
+    **{k: "estimated" for k in ("confound_bound", "ref_confound_bound")},
+})
+
+
 def label_of(column: str) -> str | None:
     """Label of a table column, including the ``quadrant_`` / ``snc4_`` / ``ratio_`` forms."""
 
+    if column in COLUMN_LABELS:
+        return COLUMN_LABELS[column]
     if column.startswith("ratio_") or column.startswith("diff_"):
         return "derived"
     for prefix in ("quadrant_", "snc4_", "random_"):
@@ -228,7 +249,10 @@ def launch_telemetry(summary: Mapping[str, Any], sockets: Sequence[int],
             out["ctrl_per_ghz"] = out["ctrl_gbs"] / (st.mean(uncore) * len(sockets))
     if power and summary.get("gbs"):
         out["pj_per_useful_byte"] = sum(power) / summary["gbs"] * 1e3
-    if summary.get("pj_per_useful_byte") is not None:
+    node = _per_socket(summary, [0, 1], "pkg_power_w", "ts_pkg_power_w")
+    if node and summary.get("gbs"):
+        out["pj_per_useful_byte_node"] = sum(node) / summary["gbs"] * 1e3
+    elif summary.get("pj_per_useful_byte") is not None:
         out["pj_per_useful_byte_node"] = float(summary["pj_per_useful_byte"])
     if summary.get("ts_pkg_temp_c") is not None:
         out["pkg_temp_c"] = float(summary["ts_pkg_temp_c"])
@@ -281,6 +305,37 @@ def box_shares(record: Mapping[str, Any], tier: str, socket: int) -> dict[str, A
     best = max(range(len(groups)), key=lambda g: groups[g])
     return dict(shares=[v / total for v in values], top_boxes=top, top_share=sum(values[i] for i in top) / total,
                 contiguous_group=best, group_share=groups[best] / total, boxes=len(values))
+
+
+def page_residency(record: Mapping[str, Any], case: Mapping[str, Any], topology: Mapping[str, Any],
+                   role_map: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """Where a launch's pages were: share on HBM nodes, on each member's own HBM node, per node; total GiB.
+
+    ``record["resident_pages"]`` holds one ``{node: 4 KiB pages}`` map per member process (numa_maps counts
+    THP pages in base pages). ``local_hbm_page_share`` is defined only when every member belongs to one
+    domain of ``role_map`` (a whole-socket process has no single local node).
+    """
+
+    per_member = record.get("resident_pages") or []
+    members = list(case.get("members") or [])
+    tiers = {int(n["node"]): n.get("memory_tier") for n in topology.get("numa_nodes", [])}
+    totals: dict[int, int] = {}
+    for pages in per_member:
+        for node, count in (pages or {}).items():
+            totals[int(node)] = totals.get(int(node), 0) + int(count)
+    total = sum(totals.values())
+    if not total:
+        return {}
+    out: dict[str, Any] = dict(
+        hbm_page_share=sum(v for n, v in totals.items() if tiers.get(n) == "hbm") / total,
+        node_share={str(n): v / total for n, v in sorted(totals.items())},
+        pages_gib=total * 4096 / 2**30)
+    role_map = role_map or {}
+    if members and len(per_member) == len(members) and all(m.get("domain") in role_map for m in members):
+        local = sum(count for pages, m in zip(per_member, members) for node, count in (pages or {}).items()
+                    if int(node) in set(role_map[m["domain"]].get("local_hbm") or []))
+        out["local_hbm_page_share"] = local / total
+    return out
 
 
 # --------------------------------------------------------------------------- loading
@@ -428,6 +483,7 @@ def load_campaigns(root: str | Path, manifest: Mapping[str, Any] | str | Path | 
                 memory_sockets = {node_socket.get(node) for m in case["members"] for node in m.get("nodes", [])}
                 energy_sockets = sorted(set(sockets) | {s for s in memory_sockets if s is not None})
                 row.update(launch_telemetry(summary, sockets, energy_sockets))
+                row.update(page_residency(record, case, topology, metadata.get("role_map") or record.get("role_map")))
                 if attrs["question"] == "Q8" and attrs["tier"] in BOX_GROUP and len(sockets) == 1:
                     row["boxes"] = box_shares(record, attrs["tier"], sockets[0])
                 rows.append(row)
@@ -509,7 +565,7 @@ def case_table(runs: pd.DataFrame, minimum_launches: int = MINIMUM_LAUNCHES,
 
     columns = ["mode", "name", *DESCRIPTORS, "same_as", "campaigns", "launches", "rankable", "synthetic", "gbs", "low", "high",
                "latency_ns", "latency_low", "latency_high", "gbs_per_core", "per_domain_gbs", "domain_gbs",
-               "socket_gbs", "member_gbs", *TELEMETRY, "labels"]
+               "socket_gbs", "member_gbs", *TELEMETRY, *PAGE_COLUMNS, "labels"]
     if runs.empty:
         return pd.DataFrame(columns=columns)
     data = runs[~runs.block.isin(exclude_blocks)]
@@ -538,6 +594,11 @@ def case_table(runs: pd.DataFrame, minimum_launches: int = MINIMUM_LAUNCHES,
         for key in TELEMETRY:
             if key in group and group[key].notna().any():
                 row[key] = _median(group[key])
+        for key in ("hbm_page_share", "local_hbm_page_share", "pages_gib"):
+            if key in group and group[key].notna().any():
+                row[key] = _median(group[key])
+        if "node_share" in group:
+            row["node_share"] = _dict_median(list(group["node_share"]))
         row["labels"] = _row_labels(row)
         out.append(row)
     measured = {(row["mode"], row["name"]): row for row in out}
@@ -687,6 +748,9 @@ def pick(cases: pd.DataFrame, mode: str, questions: Sequence[str] = (), **attrs:
     """The one case matching ``attrs``, preferring ``questions`` in order; else None and why."""
 
     matches = select(cases, mode, **attrs)
+    if "question" not in attrs and len(matches):
+        # The drift anchor repeats a case of its block; it answers no question.
+        matches = matches[~matches.question.eq(ANCHOR_QUESTION)]
     for question in questions:
         sub = matches[matches.question.eq(question)]
         if len(sub):
@@ -694,6 +758,10 @@ def pick(cases: pd.DataFrame, mode: str, questions: Sequence[str] = (), **attrs:
             break
     if matches.empty:
         return None, f"{MODE_NAMES[mode]}: no case with {attrs}"
+    if len(matches) > 1 and "same_as" in matches:
+        # A same_as row is the same launches under a second name: prefer the measured name.
+        measured = matches[matches.same_as.isna()]
+        matches = measured if len(measured) else matches
     if len(matches) > 1:
         return None, f"{MODE_NAMES[mode]}: ambiguous ({', '.join(matches.name)})"
     return matches.iloc[0], ""
@@ -1114,9 +1182,9 @@ def _p3b(c, t, b):
     return f"ratio to k = 14 ({ref.gbs:.0f} GB/s): {shown}", YES if best < 1 + THRESHOLD else NO, in_range
 
 
-def _p3c(c, t, b):
+def _p3c(c, t, b, modes=MODES):
     texts, verdicts, ranges = [], [], []
-    for mode in MODES:
+    for mode in modes:
         points = _q3_points(c, mode).dropna(subset=["pj_per_useful_byte"])
         if points.empty:
             raise _Missing(f"{MODE_NAMES[mode]}: Q3 points have no package power")
@@ -1132,9 +1200,9 @@ def _p3c(c, t, b):
     return "; ".join(texts), YES if all(verdicts) else NO, all(ranges)
 
 
-def _p3d(c, t, b):
+def _p3d(c, t, b, modes=MODES):
     texts, holds, ranges = [], [], []
-    for mode in MODES:
+    for mode in modes:
         points = _q3_points(c, mode).dropna(subset=["pkg_w", "pcu_clip", "uncore_ghz"])
         low, high = points[points.total_cores.eq(16)], points[points.total_cores.ge(32)]
         if low.empty or high.empty:
@@ -1151,9 +1219,9 @@ def _p3d(c, t, b):
     return "; ".join(texts), YES if all(holds) else NO, all(ranges)
 
 
-def _p3e(c, t, b):
+def _p3e(c, t, b, modes=MODES):
     texts, falls, ranges = [], [], []
-    for mode in MODES:
+    for mode in modes:
         points = _q3_points(c, mode).dropna(subset=["ctrl_per_ghz"])
         if points.total_cores.nunique() < 2:
             raise _Missing(f"{MODE_NAMES[mode]}: controller rate per GHz at two core counts needed")
@@ -1520,3 +1588,1629 @@ def q8_figure(shares: pd.DataFrame, label: str = "measured"):
                                      showscale=i == 1 and j == len(tiers)), row=i, col=j)
     return _figure_style(fig, f"Q8 · share of the socket's controller bytes per box ({label})", "Box",
                          "Loaded domain", height=380 * max(len(modes), 1))
+
+
+# =========================================================================== SNC4 campaign against the reference
+# Only the SNC4 node ran the protocol (docs/SNC4_CAMPAIGN_LOG.md, deviation D1). The Quadrant side of every
+# comparison is a historical campaign of the Quadrant node, chosen per SNC4 case in
+# analysis/two_modes/quadrant_reference.csv (match quality "close" or "none", never "exact").
+REFERENCE_CSV = Path("analysis/two_modes/quadrant_reference.csv")
+NODE_STATES_CSV = Path("analysis/two_modes/quadrant_node_states.csv")
+#: The Quadrant node's December reconfiguration (no cpufreq driver, C1-only idle, 167-171 W idle package).
+DECEMBER_STATE = "2026-12-01"
+#: Confound magnitudes, each an estimate built from measured Quadrant differences of the reference notes
+#: (analysis/two_modes/QUADRANT_REFERENCE.md). A power-limited cell feels the node state and launch method;
+#: an unclipped one barely does.
+CONFOUND_BOUNDS = {
+    # 56-core HBM read: November 571 GB/s against 9 December 519-521 (same CPUs and pattern).
+    "december_state_clipped": 0.097,
+    # December const and zero reads 2.7-4.5% below October's same-harness runs.
+    "december_state_unclipped": 0.045,
+    # 56-core HBM read: Slurm 571 against SSH 534-556.
+    "ssh_clipped": 0.065,
+    # E6: random against the thesis pattern for HBM reads (+0.4%); E7: NT Triad thesis against random (1.6%).
+    "pattern_read": 0.004,
+    "pattern_write": 0.016,
+}
+#: A cell is power-limited when either side clips at least this fraction of the time (or, without clipping
+#: telemetry, streams at least this many cores of one socket from HBM).
+POWER_LIMITED_CLIP = 0.5
+POWER_LIMITED_CORES = 28
+VERDICT_SAME = "no difference (within 5%)"
+VERDICT_CONFOUNDED = "can't separate mode from node"
+VERDICT_NO_REFERENCE = "no reference"
+VERDICT_FEW = "fewer than 3 launches"
+NO_DATA = "no data yet"
+
+
+def load_reference(root: str | Path, path: str | Path | None = None) -> pd.DataFrame:
+    """The Quadrant reference table, one row per SNC4 case (empty when the file is absent)."""
+
+    path = Path(path) if path is not None else Path(root) / REFERENCE_CSV
+    if not path.exists():
+        return pd.DataFrame(columns=["snc4_case", "quadrant_value", "match_quality"])
+    frame = pd.read_csv(path, dtype=str, keep_default_na=False)
+    for column in ("quadrant_value", "quadrant_min", "quadrant_max", "n_launches", "cross_campaign_spread_pct",
+                   "quadrant_controller_gbs", "quadrant_uncore_ghz", "quadrant_package_w",
+                   "quadrant_pcu_power_clip_pct", "dec9_value", "total_cores"):
+        if column in frame:
+            frame[column] = pd.to_numeric(frame[column].replace("", None), errors="coerce")
+    return frame
+
+
+def load_node_states(root: str | Path, path: str | Path | None = None) -> pd.DataFrame:
+    path = Path(path) if path is not None else Path(root) / NODE_STATES_CSV
+    return pd.read_csv(path, dtype=str, keep_default_na=False) if path.exists() else pd.DataFrame()
+
+
+def _num(value: Any) -> float | None:
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return None
+    return None if math.isnan(value) else value
+
+
+def reference_confounds(ref: Mapping[str, Any], snc4: Mapping[str, Any] | None = None) -> tuple[list[str], float]:
+    """The confounds of one SNC4-against-reference comparison and the largest difference they can explain.
+
+    Returns (descriptions, bound). ``bound`` is the largest quantified confound (estimated from measured
+    Quadrant differences, :data:`CONFOUND_BOUNDS`); ``inf`` when a listed confound cannot be bounded (a
+    different kernel). The chip-to-chip difference of the two nodes is listed and never quantified: no
+    Quadrant data exist on the SNC4 node.
+    """
+
+    snc4 = {} if snc4 is None else dict(snc4)
+    differences = str(ref.get("protocol_differences") or "")
+    date = str(ref.get("date") or "")
+    launch = str(ref.get("launch_method") or "")
+    clip_q = _num(ref.get("quadrant_pcu_power_clip_pct"))
+    clip_s = _num(snc4.get("pcu_clip"))
+    cores = _num(snc4.get("total_cores")) or _num(ref.get("total_cores")) or 0
+    if clip_q is not None or clip_s is not None:
+        limited = (clip_q or 0) / 100 >= POWER_LIMITED_CLIP or (clip_s or 0) >= POWER_LIMITED_CLIP
+    else:
+        limited = cores >= POWER_LIMITED_CORES and str(snc4.get("tier") or ref.get("tier")) == "hbm"
+    items: list[tuple[str, float]] = [("node: Quadrant hbm14 against SNC4 hbm13 (chip-to-chip difference not measured)", 0.0)]
+    if date >= DECEMBER_STATE:
+        key = "december_state_clipped" if limited else "december_state_unclipped"
+        items.append((f"node state: {date} hbm14 without cpufreq driver, 167-171 W idle, against hbm13 at about "
+                      f"139 W ({CONFOUND_BOUNDS[key]:.1%})", CONFOUND_BOUNDS[key]))
+    elif date:
+        items.append((f"date {date}: hbm14 then had acpi-cpufreq and about 135 W idle, like hbm13 now (0%)", 0.0))
+    if launch.startswith("ssh"):
+        bound = CONFOUND_BOUNDS["ssh_clipped"] if limited else 0.0
+        items.append((f"launch SSH against Slurm ({bound:.1%})", bound))
+    spread = _num(ref.get("cross_campaign_spread_pct"))
+    if spread:
+        items.append((f"Quadrant campaigns disagree by {spread:.1f}% on these CPUs (window, working set, launch, date)",
+                      spread / 100))
+    if "data pattern" in differences:
+        key = "pattern_read" if str(snc4.get("kind") or ref.get("kind")) == "read" else "pattern_write"
+        items.append((f"data pattern random against the thesis pattern ({CONFOUND_BOUNDS[key]:.1%})",
+                      CONFOUND_BOUNDS[key]))
+    match = re.search(r"core count: SNC4 (\d+) vs Quadrant (\d+)", differences)
+    if match:
+        s, q = int(match.group(1)), int(match.group(2))
+        items.append((f"core count {s} against {q} ({abs(q / s - 1):.1%})", abs(q / s - 1)))
+    if "CPU ids/layout" in differences:
+        items.append(("different CPU layout at the same core count (not bounded under Quadrant)", math.inf))
+    if "KERNEL VARIANT" in differences:
+        items.append(("different kernel (stream_gap NT loop): not bounded", math.inf))
+    for name in ("window length", "working-set size", "process structure", "THP", "neighbour working set"):
+        if name in differences:
+            items.append((f"{name} (inside the campaign spread)", 0.0))
+    return [text for text, _ in items], max((b for _, b in items), default=0.0)
+
+
+def compare_verdict(ratio: float | None, bound: float, launches: Any = MINIMUM_LAUNCHES,
+                    threshold: float = THRESHOLD) -> str:
+    """The cross-mode rule: a difference is real only beyond the threshold and beyond every confound."""
+
+    if ratio is None or not math.isfinite(ratio):
+        return VERDICT_NO_REFERENCE
+    if (_num(launches) or 0) < MINIMUM_LAUNCHES:
+        return VERDICT_FEW
+    if abs(ratio - 1) < threshold:
+        return VERDICT_SAME
+    if abs(ratio - 1) <= bound:
+        return VERDICT_CONFOUNDED
+    return "SNC4 higher" if ratio > 1 else "SNC4 lower"
+
+
+def _reference_row(reference: pd.DataFrame, name: str, same_as: Any = None) -> Mapping[str, Any] | None:
+    if reference is None or reference.empty:
+        return None
+    for key in (name, same_as):
+        if key:
+            hit = reference[reference.snc4_case.eq(key)]
+            if len(hit):
+                return hit.iloc[0].to_dict()
+    return None
+
+
+COMPARISON_COLUMNS = [
+    "name", "question", "block", "kind", "tier", "mem_role", "total_cores", "metric", "snc4_value", "snc4_low",
+    "snc4_high", "launches", "snc4_pcu_clip", "snc4_uncore_ghz", "snc4_pkg_w", "quadrant_value", "quadrant_min",
+    "quadrant_max", "quadrant_launches", "quadrant_uncore_ghz", "quadrant_pkg_w", "quadrant_pcu_clip",
+    "ratio", "match_quality", "quadrant_campaign", "quadrant_date", "launch_method", "confounds", "confound_bound",
+    "verdict", "same_as"]
+
+
+def reference_comparison(cases: pd.DataFrame, reference: pd.DataFrame) -> pd.DataFrame:
+    """Each SNC4 case of a result block next to its Quadrant reference value.
+
+    ``ratio`` is SNC4 / Quadrant (derived); for latency a ratio below 1 is SNC4 faster. ``verdict`` follows
+    :func:`compare_verdict`: within 5% "no difference", beyond it "can't separate mode from node" unless the
+    difference also exceeds every quantified confound (``confound_bound``, estimated), else "SNC4 higher" or
+    "SNC4 lower". A case without a matching Quadrant run says "no reference".
+    """
+
+    if cases is None or cases.empty:
+        return pd.DataFrame(columns=COMPARISON_COLUMNS)
+    rows = []
+    for _, case in cases[cases["mode"].eq("snc4")].iterrows():
+        latency = case.get("result") == "latency_ns"
+        value = case.get("latency_ns") if latency else case.get("gbs")
+        low = case.get("latency_low") if latency else case.get("low")
+        high = case.get("latency_high") if latency else case.get("high")
+        ref = _reference_row(reference, case["name"], case.get("same_as"))
+        row = dict(name=case["name"], question=case.get("question"), block=case.get("block"), kind=case.get("kind"),
+                   tier=case.get("tier"), mem_role=case.get("mem_role"), total_cores=case.get("total_cores"),
+                   metric="latency_ns" if latency else "useful_gbs", snc4_value=value, snc4_low=low, snc4_high=high,
+                   launches=case.get("launches"), snc4_pcu_clip=case.get("pcu_clip"),
+                   same_as=case.get("same_as") if _present(case.get("same_as")) else None,
+                   snc4_uncore_ghz=case.get("uncore_ghz"), snc4_pkg_w=case.get("pkg_w"))
+        q_value = _num(ref.get("quadrant_value")) if ref and ref.get("match_quality") != "none" else None
+        if ref is None or q_value is None:
+            row.update(match_quality=(ref or {}).get("match_quality") or "none", ratio=math.nan,
+                       confounds=(ref or {}).get("needed_quadrant_run") or "no Quadrant run of this case",
+                       confound_bound=math.nan, verdict=VERDICT_NO_REFERENCE)
+        else:
+            confounds, bound = reference_confounds(ref, case)
+            ratio = float(value) / q_value if _present(value) and q_value else math.nan
+            clip = _num(ref.get("quadrant_pcu_power_clip_pct"))
+            row.update(quadrant_value=q_value, quadrant_min=_num(ref.get("quadrant_min")),
+                       quadrant_max=_num(ref.get("quadrant_max")), quadrant_launches=_num(ref.get("n_launches")),
+                       quadrant_uncore_ghz=_num(ref.get("quadrant_uncore_ghz")),
+                       quadrant_pkg_w=_num(ref.get("quadrant_package_w")),
+                       quadrant_pcu_clip=None if clip is None else clip / 100, ratio=ratio,
+                       match_quality=ref.get("match_quality"), quadrant_campaign=ref.get("quadrant_campaign"),
+                       quadrant_date=ref.get("date"), launch_method=ref.get("launch_method"),
+                       confounds="; ".join(confounds), confound_bound=bound,
+                       verdict=compare_verdict(ratio, bound, case.get("launches")))
+        rows.append(row)
+    frame = pd.DataFrame(rows)
+    for column in COMPARISON_COLUMNS:
+        if column not in frame:
+            frame[column] = None
+    order = {q: i for i, q in enumerate(["anchor", "Q1", "Q2", "Q3", "Q4", "Q5", "Q6", "Q7", "Q8", "Q9"])}
+    frame["_o"] = frame.question.map(order).fillna(99)
+    return frame.sort_values(["_o", "name"]).drop(columns="_o")[COMPARISON_COLUMNS].reset_index(drop=True)
+
+
+REFERENCE_JOIN = {"quadrant_value": "quadrant_ref", "quadrant_min": "quadrant_ref_min",
+                  "quadrant_max": "quadrant_ref_max", "ratio": "ratio_to_ref", "match_quality": "ref_quality",
+                  "verdict": "ref_verdict", "confound_bound": "ref_confound_bound"}
+
+
+def with_reference(frame: pd.DataFrame, comparison: pd.DataFrame, on: str = "name") -> pd.DataFrame:
+    """``frame`` with the Quadrant reference of each SNC4 case (``quadrant_ref``, ``ratio_to_ref``, verdict)."""
+
+    if frame is None or frame.empty:
+        return frame
+    if comparison is None or comparison.empty:
+        out = frame.copy()
+        for column in REFERENCE_JOIN.values():
+            out[column] = None
+        return out
+    right = comparison[["name", *REFERENCE_JOIN]].rename(columns={"name": on, **REFERENCE_JOIN})
+    return frame.merge(right, on=on, how="left")
+
+
+# --------------------------------------------------------------------------- node state, audit, drift
+def _grep(text: str, pattern: str) -> str | None:
+    match = re.search(pattern, text, re.M)
+    return match.group(1).strip() if match else None
+
+
+def node_state(base: Path) -> dict[str, Any]:
+    """The node-state readback of one fetched campaign (``system/node_state_start``), measured.
+
+    Idle package W and the uncore clock at rest come from the start snapshot's perf counters
+    (``perf_idle.csv``: energy and CHA clock ticks over the counter's enabled time).
+    """
+
+    state = base / "system" / "node_state_start"
+    out: dict[str, Any] = dict(campaign=base.name)
+    meta = base / "campaign.json"
+    if meta.exists():
+        metadata = json.loads(meta.read_text())
+        out.update(block=metadata.get("block"), node=metadata.get("node"),
+                   date=str(metadata.get("started_utc") or "")[:16].replace("T", " "),
+                   launch_method=metadata.get("launch_method"))
+    node_txt = (state / "node_state.txt").read_text(errors="replace") if (state / "node_state.txt").exists() else ""
+    tm_txt = (state / "two_modes_state.txt").read_text(errors="replace") if (state / "two_modes_state.txt").exists() else ""
+    text = node_txt + "\n" + tm_txt
+    distinct = _grep(text, r"distinct \(driver governor min max\) over all cpus:\s*\n\s*\d+\s+(\S+ \S+)")
+    out["cpufreq"] = (distinct or _grep(text, r"scaling_driver: (\S+)") or "none recorded")
+    out["microcode"] = _grep(text, r"microcode\s*: (\S+)")
+    out["bios"] = _grep(text, r"bios_version: (\S+)")
+    pl1 = _grep(text, r"PKG Limit #1: (.*)")
+    pl2 = _grep(text, r"PKG Limit #2: (.*)")
+    locked = "locked" if re.search(r"MSR_PKG_POWER_LIMIT: \S+ \(locked\)", text) else "not locked"
+    out["pl1_pl2"] = f"PL1 {pl1}; PL2 {pl2}; {locked}" if pl1 else "not recorded"
+    out["thp"] = _grep(text, r"transparent_hugepage/enabled: (.*)")
+    out["zone_reclaim_mode"] = _grep(text, r"zone_reclaim_mode: (\S+)")
+    out["numa_balancing"] = _grep(text, r"numa_balancing: (\S+)")
+    idle = state / "perf_idle.csv"
+    if idle.exists():
+        energy, ticks = {}, {}
+        for line in idle.read_text().splitlines():
+            parts = line.split(",")
+            if len(parts) < 6 or not parts[2].replace(".", "", 1).isdigit():
+                continue
+            socket, value, event, enabled_s = parts[0], float(parts[2]), parts[4], float(parts[5]) / 1e9
+            if enabled_s <= 0:
+                continue
+            if event == "power/energy-pkg/":
+                energy[socket] = value / enabled_s
+            elif event == "cha_clockticks":
+                ticks[socket] = value / enabled_s / 1e9
+        out["idle_pkg_w"] = " / ".join(f"{energy[s]:.0f}" for s in sorted(energy)) if energy else None
+        out["uncore_ghz_at_rest"] = " / ".join(f"{ticks[s]:.2f}" for s in sorted(ticks)) if ticks else None
+    return out
+
+
+def node_state_table(raw: str | Path, campaigns: Sequence[str]) -> pd.DataFrame:
+    """One row per listed SNC4 campaign: its node-state readback (measured; "not recorded" where absent)."""
+
+    rows = [node_state(Path(raw) / c) for c in campaigns if (Path(raw) / c / "system").is_dir()]
+    columns = ["campaign", "block", "node", "date", "launch_method", "cpufreq", "idle_pkg_w", "uncore_ghz_at_rest",
+               "pl1_pl2", "microcode", "bios", "thp", "zone_reclaim_mode", "numa_balancing"]
+    frame = pd.DataFrame(rows)
+    for column in columns:
+        if column not in frame:
+            frame[column] = None
+    return frame[columns].fillna("not recorded")
+
+
+def audit_by_block(audit: pd.DataFrame) -> pd.DataFrame:
+    """Accepted, rejected and not-run records per mode, campaign and block, with the distinct reasons."""
+
+    columns = ["mode", "campaign", "block", "records", "accepted", "rejected", "not_run", "reasons"]
+    if audit is None or audit.empty:
+        return pd.DataFrame(columns=columns)
+    rows = []
+    for (mode, campaign, block), group in audit.groupby(["mode", "campaign", "block"], dropna=False, sort=False):
+        bad = group[~group.accepted.astype(bool)]
+        not_run = bad.reason.str.startswith("not run").sum() + bad.reason.eq("campaign incomplete").sum()
+        rows.append(dict(mode=mode, campaign=campaign, block=block, records=int(group.record.ne("").sum()),
+                         accepted=int(group.accepted.astype(bool).sum()), rejected=int(len(bad) - not_run),
+                         not_run=int(not_run), reasons="; ".join(sorted(set(bad.reason))) or ""))
+    return pd.DataFrame(rows, columns=columns)
+
+
+def block_drift(runs: pd.DataFrame, threshold: float = THRESHOLD) -> pd.DataFrame:
+    """The drift anchor of every campaign (check blocks included), by start order.
+
+    ``gbs`` is the median of the anchor's launch medians in that campaign, ``low``-``high`` the envelope;
+    ``ratio`` is that over the median anchor of the mode (derived) and ``ratio_previous`` over the campaign
+    before it. ``drift`` is True beyond the 5% threshold: the block is reported, never dropped or rerun.
+    """
+
+    columns = ["mode", "campaign", "block", "name", "launches", "gbs", "low", "high", "pkg_w", "pcu_clip",
+               "uncore_ghz", "ratio", "ratio_previous", "drift"]
+    if runs is None or runs.empty:
+        return pd.DataFrame(columns=columns)
+    anchors = runs[runs.question.eq(ANCHOR_QUESTION) & runs.gbs.notna()]
+    if anchors.empty:
+        return pd.DataFrame(columns=columns)
+    rows = []
+    for (mode, campaign), group in anchors.groupby(["mode", "campaign"], sort=False):
+        rows.append(dict(mode=mode, campaign=campaign, block=group.block.iloc[0], name=group.name.iloc[0],
+                         launches=len(group), gbs=_median(group.gbs), low=float(group.low.min()),
+                         high=float(group.high.max()), pkg_w=_median(group.get("pkg_w", [])),
+                         pcu_clip=_median(group.get("pcu_clip", [])), uncore_ghz=_median(group.get("uncore_ghz", []))))
+    frame = pd.DataFrame(rows)
+    frame["_t"] = frame.campaign.str.extract(r"(\d{8}T\d{6}Z)", expand=False).fillna(frame.campaign)
+    frame = frame.sort_values(["mode", "_t"]).drop(columns="_t").reset_index(drop=True)
+    frame["ratio"] = frame.gbs / frame.groupby("mode").gbs.transform("median")
+    frame["ratio_previous"] = frame.gbs / frame.groupby("mode").gbs.shift(1)
+    frame["drift"] = (frame.ratio - 1).abs() > threshold
+    return frame[columns]
+
+
+def check_campaigns(raw: str | Path, manifest: Mapping[str, Any], blocks: Sequence[str] = CHECK_BLOCKS) -> dict[str, Any]:
+    """A manifest of the check-block campaigns on disk that ``manifest`` does not list (audit and drift only)."""
+
+    raw = Path(raw)
+    listed = {c for ids in (manifest.get("campaigns") or {}).values() for c in ids or []}
+    out: dict[str, list[str]] = {mode: [] for mode in MODES}
+    for path in sorted(raw.glob("*/campaign.json")):
+        base = path.parent
+        if base.name in listed:
+            continue
+        metadata = json.loads(path.read_text())
+        if metadata.get("block") not in blocks or metadata.get("synthetic"):
+            continue
+        mode = (_topology(base).get("numa_mode") if (base / "topology.json").exists() else None)
+        if mode in out:
+            out[mode].append(base.name)
+    return dict(campaigns=out)
+
+
+# --------------------------------------------------------------------------- SNC4 question tables
+CASE_VIEW = ["name", "question", "block", "kind", "tier", "mem_role", "policy", "thp", "layout", "domains_active",
+             "cores_per_domain", "total_cores", "gbs", "low", "high", "launches", "gbs_per_core"]
+
+
+def _snc4(cases: pd.DataFrame, **attrs: Any) -> pd.DataFrame:
+    if cases is None or cases.empty:
+        return pd.DataFrame()
+    return select(cases, "snc4", **attrs)
+
+
+def _view(frame: pd.DataFrame, columns: Sequence[str]) -> pd.DataFrame:
+    return frame[[c for c in columns if c in frame]].reset_index(drop=True)
+
+
+def snc4_q1_table(cases: pd.DataFrame, comparison: pd.DataFrame) -> pd.DataFrame:
+    """Q1: 1-14 cores on s0d0 and 56 cores, read/Triad/Copy, local HBM and DDR; with the Quadrant reference."""
+
+    q1 = _snc4(cases, question="Q1")
+    if q1.empty:
+        return pd.DataFrame()
+    q1 = _sorted(q1, ["kind", "tier", "domains_active", "total_cores"])
+    return with_reference(_view(q1, CASE_VIEW), comparison)
+
+
+def snc4_q2_table(cases: pd.DataFrame, comparison: pd.DataFrame) -> pd.DataFrame:
+    """Q2: 1-4 domains at 14 cores; per-domain rate over one domain alone; with the reference."""
+
+    q2 = q2_table(cases)
+    q2 = q2[q2["mode"].eq("snc4")] if len(q2) else q2
+    return with_reference(q2.drop(columns=["socket_over_quadrant56"]).reset_index(drop=True), comparison) if len(q2) else pd.DataFrame()
+
+
+Q3_VIEW = ["name", "kind", "tier", "layout", "domains_active", "cores_per_domain", "total_cores", "gbs", "low", "high",
+           "launches", "pkg_w", "pcu_clip", "uncore_ghz", "bzy_mhz", "ctrl_gbs", "ctrl_per_ghz",
+           "pj_per_useful_byte", "pj_per_useful_byte_node", "pkg_temp_c", "same_as"]
+
+
+def snc4_q3_table(cases: pd.DataFrame, comparison: pd.DataFrame) -> pd.DataFrame:
+    """Q3: every SNC4 operating point with its telemetry, both pJ scopes, and the Quadrant reference.
+
+    ``pj_per_useful_byte`` is socket 0's package energy per useful byte (the streaming socket, P3c's scope);
+    ``pj_per_useful_byte_node`` both packages'. The reference columns carry the Quadrant run's package W,
+    clipping and uncore clock where it recorded them.
+    """
+
+    q3 = _snc4(cases, question="Q3")
+    if q3.empty:
+        return pd.DataFrame()
+    view = _view(_sorted(q3, ["kind", "tier", "layout", "domains_active", "total_cores"]), Q3_VIEW)
+    out = with_reference(view, comparison)
+    extra = comparison[["name", "quadrant_pkg_w", "quadrant_pcu_clip", "quadrant_uncore_ghz"]] if len(comparison) else None
+    return out.merge(extra, on="name", how="left") if extra is not None else out
+
+
+def snc4_table(cases: pd.DataFrame, comparison: pd.DataFrame, question: str,
+               columns: Sequence[str] = CASE_VIEW, order: Sequence[str] = _ORDER) -> pd.DataFrame:
+    """The SNC4 cases of one question with the reference (generic)."""
+
+    frame = _snc4(cases, question=question)
+    if frame.empty:
+        return pd.DataFrame()
+    return with_reference(_view(_sorted(frame, order), columns), comparison)
+
+
+def _local_domain(cases: pd.DataFrame, socket: int, index: int, tier: str = "hbm") -> pd.Series | None:
+    """The 14-core local read of one domain, from whichever block measured it (prefer three-launch cases)."""
+
+    rows = _snc4(cases, kind="read", mem_role=f"local_{tier}", total_cores=14, domains_active=1,
+                 domain_set=f"s{socket}.{index}", pattern="random", policy="membind")
+    if rows.empty:
+        return None
+    rows = rows[~rows.question.eq(ANCHOR_QUESTION)]
+    order = {q: i for i, q in enumerate(["Q1", "Q3", "Q2", "Q4", "Q1b", "Q8"])}
+    rows = rows.assign(_r=~rows.rankable.astype(bool), _a=rows.same_as.notna(), _o=rows.question.map(order).fillna(9))
+    return rows.sort_values(["_r", "_a", "_o"]).iloc[0] if len(rows) else None
+
+
+def q1b_table(cases: pd.DataFrame) -> pd.DataFrame:
+    """Q1b: every domain's 14-core local HBM read (socket 1 from ``gtile``) against s0d0's (G1)."""
+
+    base = _local_domain(cases, 0, 0)
+    rows = []
+    for socket in (0, 1):
+        for index in range(4):
+            row = _local_domain(cases, socket, index)
+            if row is None:
+                continue
+            rows.append(dict(domain=f"s{socket}d{index}", name=row["name"], question=row["question"], gbs=row["gbs"],
+                             low=row["low"], high=row["high"], launches=row["launches"],
+                             ratio=row["gbs"] / base["gbs"] if base is not None else math.nan,
+                             within_5pct=bool(abs(row["gbs"] / base["gbs"] - 1) <= THRESHOLD) if base is not None else None))
+    frame = pd.DataFrame(rows)
+    if frame.empty or not frame.domain.str.startswith("s1").any():
+        return pd.DataFrame()
+    return frame
+
+
+def q4b_matrix(cases: pd.DataFrame) -> pd.DataFrame:
+    """Q4b: socket 0's 4x4 cross-tile read matrix, tidy: reader domain x HBM node's tile.
+
+    The diagonal is each domain's local read (the block that measured it is named); off the diagonal the
+    ``gtile`` reads of tile + 1, + 2, + 3. ``ratio`` is over the reader's own local read when measured, else
+    over s0d0's (``ratio_base`` says which).
+    """
+
+    rows = []
+    s0 = _local_domain(cases, 0, 0)
+    for i in range(4):
+        local = _local_domain(cases, 0, i)
+        base, base_name = (local, f"s0d{i} local") if local is not None else (s0, "s0d0 local")
+        if local is not None:
+            rows.append(dict(reader=f"s0d{i}", target_tile=i, offset=0, name=local["name"], gbs=local["gbs"],
+                             low=local["low"], high=local["high"], launches=local["launches"], ratio=1.0,
+                             ratio_base=f"s0d{i} local"))
+        for n in (1, 2, 3):
+            name = f"gtile_read_hbm_s0d{i}_tile{n}_k14_random"
+            hit = _snc4(cases, name=name)
+            if hit.empty:
+                continue
+            hit = hit.iloc[0]
+            rows.append(dict(reader=f"s0d{i}", target_tile=(i + n) % 4, offset=n, name=name, gbs=hit["gbs"],
+                             low=hit["low"], high=hit["high"], launches=hit["launches"],
+                             ratio=hit["gbs"] / base["gbs"] if base is not None else math.nan,
+                             ratio_base=base_name if base is not None else None))
+    frame = pd.DataFrame(rows)
+    if frame.empty or not frame.offset.gt(0).any():
+        return pd.DataFrame()
+    return frame
+
+
+def q4b_all_table(cases: pd.DataFrame) -> pd.DataFrame:
+    """Q4b: the 4 domains all reading tile + 1 or + 2 at once against the block's all-local anchor (G4)."""
+
+    rows = []
+    for n in (1, 2):
+        hit = _snc4(cases, name=f"gtile_read_hbm_k14_d4_tile{n}_random")
+        if hit.empty:
+            continue
+        hit = hit.iloc[0]
+        anchor = _snc4(cases, name="anchor_gtile_read_hbm_k14_d4_random")
+        anchor = anchor.iloc[0] if len(anchor) else _local_anchor(cases)
+        rows.append(dict(name=hit["name"], offset=n, gbs=hit["gbs"], low=hit["low"], high=hit["high"],
+                         launches=hit["launches"], pkg_w=hit["pkg_w"], uncore_ghz=hit["uncore_ghz"],
+                         anchor=None if anchor is None else anchor["name"],
+                         anchor_gbs=None if anchor is None else anchor["gbs"],
+                         ratio=hit["gbs"] / anchor["gbs"] if anchor is not None else math.nan))
+    return pd.DataFrame(rows)
+
+
+def _local_anchor(cases: pd.DataFrame) -> pd.Series | None:
+    row, _ = pick(cases, "snc4", ("Q1", "Q3", "Q2", "Q5"), kind="read", **SOCKET_HBM) if len(cases) else (None, "")
+    return row
+
+
+def _block_anchor(cases: pd.DataFrame, block: str) -> pd.Series | None:
+    hit = _snc4(cases, name=f"anchor_{block}_read_hbm_k14_d4_random")
+    return hit.iloc[0] if len(hit) else _local_anchor(cases)
+
+
+def q6b_table(cases: pd.DataFrame) -> pd.DataFrame:
+    """Q6b: idle chase from s0d0 to local and tile + 1, + 2, + 3 HBM and DDR; difference to local (derived)."""
+
+    rows = []
+    for tier in ("hbm", "ddr"):
+        local = _snc4(cases, question=("Q6",), mem_role=f"local_{tier}", neighbours=0)
+        local = local.iloc[0] if len(local) else None
+        targets = [(0, local)]
+        for n in (1, 2, 3):
+            hit = _snc4(cases, name=f"gtile_latency_tile{n}_{tier}_n00")
+            if n == 1 and hit.empty:
+                hit = _snc4(cases, name=f"q6_latency_tile_{tier}_n00")
+            targets.append((n, hit.iloc[0] if len(hit) else None))
+        for n, row in targets:
+            if row is None:
+                continue
+            rows.append(dict(tier=tier, offset=n, target=f"local {tier.upper()}" if n == 0 else f"tile + {n} {tier.upper()}",
+                             name=row["name"], latency_ns=row["latency_ns"], latency_low=row["latency_low"],
+                             latency_high=row["latency_high"], launches=row["launches"],
+                             delta_ns=row["latency_ns"] - local["latency_ns"] if local is not None else math.nan))
+    frame = pd.DataFrame(rows)
+    if frame.empty or not frame.offset.ge(2).any():
+        return pd.DataFrame()
+    return frame
+
+
+def _member_tier_gbs(row: Mapping[str, Any]) -> tuple[float, float]:
+    members = row.get("member_gbs") or {}
+    hbm = sum(v for k, v in members.items() if str(k).endswith("_hbm") and _present(v))
+    ddr = sum(v for k, v in members.items() if str(k).endswith("_ddr") and _present(v))
+    return hbm, ddr
+
+
+def hybrid_table(cases: pd.DataFrame, comparison: pd.DataFrame | None = None,
+                 questions: Sequence[str] = ("Q9", "Q9b")) -> pd.DataFrame:
+    """Q9 and Q9b: h HBM cores and 14 - h DDR cores per domain, one domain or four, with the HBM-only rate.
+
+    ``hbm_gbs`` / ``ddr_gbs`` split the useful rate by the members' tier (measured); ``ratio`` is over the
+    HBM-only case of the same scope (h = 14: s0d0's local read, or the block's anchor for four domains).
+    """
+
+    rows = []
+    for _, row in _snc4(cases, question=tuple(questions)).iterrows() if len(cases) else []:
+        domains = int(row["domains_active"] or 1)
+        hbm, ddr = _member_tier_gbs(row)
+        if domains == 1:
+            base = _local_domain(cases, 0, 0)
+        else:
+            base = _block_anchor(cases, str(row["block"]))
+        rows.append(dict(name=row["name"], question=row["question"], block=row["block"], domains=domains,
+                         h=int(row["hbm_cores"] or 0) // domains, hbm_cores=row["hbm_cores"], ddr_cores=row["ddr_cores"],
+                         gbs=row["gbs"], low=row["low"], high=row["high"], launches=row["launches"], hbm_gbs=hbm,
+                         ddr_gbs=ddr, pkg_w=row["pkg_w"], pcu_clip=row["pcu_clip"], uncore_ghz=row["uncore_ghz"],
+                         base=None if base is None else base["name"], base_gbs=None if base is None else base["gbs"],
+                         ratio=row["gbs"] / base["gbs"] if base is not None else math.nan))
+    frame = pd.DataFrame(rows)
+    if frame.empty:
+        return frame
+    frame = frame.sort_values(["domains", "h"]).reset_index(drop=True)
+    return with_reference(frame, comparison) if comparison is not None else frame
+
+
+#: Q10 placements: (scope, case name or callable, label). Ratios are over the scope's reference row.
+def placement_table(cases: pd.DataFrame) -> pd.DataFrame:
+    """Q10: every software placement side by side, one domain (14 cores), one socket (56) and the node (112).
+
+    ``ratio`` is over the scope's reference (one domain: s0d0's local HBM read; one socket: the 4-process
+    all-local anchor of the same block; the node: twice the 56-thread first touch). ``hbm_page_share`` is
+    the measured share of the pages on HBM nodes.
+    """
+
+    if cases is None or cases.empty:
+        return pd.DataFrame()
+    local_hbm = _local_domain(cases, 0, 0)
+    local_ddr = _local_domain(cases, 0, 0, "ddr")
+    anchor = _block_anchor(cases, "gplace")
+    ft56 = _snc4(cases, name="gplace_read_hbm_ft56_s0_random")
+    ft56 = ft56.iloc[0] if len(ft56) else None
+    entries = [
+        ("domain", local_hbm, "membind local HBM"),
+        ("domain", local_ddr, "membind local DDR"),
+        ("domain", "gplace_read_both_k14_d1_random", "membind local DDR + HBM"),
+        ("domain", "gplace_read_hbm_interleave_hd_k14_d1_random", "interleave local HBM + DDR"),
+        ("domain", "q4_read_hbm_tile_k14_d1_random", "membind next tile's HBM"),
+        ("domain", "q4_read_hbm_interleave_k14_d1_thpon_random", "interleave socket's 4 HBM nodes (THP on)"),
+        ("domain", "q4_read_hbm_remote_k14_d1_random", "membind other socket's HBM"),
+        ("socket", anchor, "4 processes, membind local HBM each"),
+        ("socket", "gplace_read_hbm_ft56_s0_random", "1 process, first touch over 4 HBM nodes"),
+        ("socket", "q4_read_hbm_interleave_k56_s0_thpon_random", "1 process, interleave 4 HBM nodes (THP on)"),
+        ("socket", "gplace_read_hbm_one56_s0_random", "1 process, membind s0d0's HBM node"),
+        ("socket", "gplace_read_ddr_local56_s0_random", "1 process, no policy (OS default)"),
+        ("node", "gplace_read_hbm_ft112_random", "1 process, first touch over 8 HBM nodes"),
+    ]
+    rows = []
+    for scope, ref, label in entries:
+        if isinstance(ref, str):
+            hit = _snc4(cases, name=ref)
+            ref = hit.iloc[0] if len(hit) else None
+        if ref is None:
+            continue
+        base = {"domain": local_hbm, "socket": anchor}.get(scope)
+        base_gbs = (2 * ft56["gbs"] if ft56 is not None else math.nan) if scope == "node" else (
+            base["gbs"] if base is not None else math.nan)
+        rows.append(dict(scope=scope, placement=label, name=ref["name"], policy=ref["policy"], mem_role=ref["mem_role"],
+                         total_cores=ref["total_cores"], gbs=ref["gbs"], low=ref["low"], high=ref["high"],
+                         launches=ref["launches"], hbm_page_share=ref.get("hbm_page_share"),
+                         node_share=ref.get("node_share"), ratio=ref["gbs"] / base_gbs if base_gbs else math.nan,
+                         ratio_to=("s0d0 local HBM" if scope == "domain" else "4-process anchor" if scope == "socket"
+                                   else "2 x 56-thread first touch")))
+    frame = pd.DataFrame(rows)
+    if frame.empty or not frame.name.str.startswith("gplace").any():
+        return pd.DataFrame()
+    return frame
+
+
+def capacity_table(cases: pd.DataFrame) -> pd.DataFrame:
+    """Q11: working sets beyond one HBM node; rate over the fitting case and where the pages went (measured).
+
+    ``local_hbm_page_share`` is the share on the domain's own HBM node, ``other_hbm_share`` on the other HBM
+    nodes, ``ddr_page_share`` on DDR.
+    """
+
+    if cases is None or cases.empty:
+        return pd.DataFrame()
+    local = _local_domain(cases, 0, 0)
+    ft56 = _snc4(cases, name="gplace_read_hbm_ft56_s0_random")
+    ft56 = ft56.iloc[0] if len(ft56) else None
+    entries = [(f"gplace_read_hbm_spill{g}_k14_d1_random", g, "preferred local HBM, spill", local) for g in (12, 20, 28)]
+    entries += [("gplace_read_hbm_two20_k14_d1_random", 20, "membind local + next tile HBM", local),
+                ("gplace_read_hbm_ft56_48g_s0_random", 48, "56 threads, first touch over 4 HBM nodes", ft56)]
+    rows = []
+    for name, gib, label, base in entries:
+        hit = _snc4(cases, name=name)
+        if hit.empty:
+            continue
+        row = hit.iloc[0]
+        hbm = row.get("hbm_page_share")
+        local_share = row.get("local_hbm_page_share")
+        rows.append(dict(name=name, gib=gib, placement=label, gbs=row["gbs"], low=row["low"], high=row["high"],
+                         launches=row["launches"], pages_gib=row.get("pages_gib"),
+                         local_hbm_page_share=local_share,
+                         other_hbm_share=(hbm - local_share) if _present(hbm) and _present(local_share) else None,
+                         ddr_page_share=(1 - hbm) if _present(hbm) else None, node_share=row.get("node_share"),
+                         base=None if base is None else base["name"],
+                         ratio=row["gbs"] / base["gbs"] if base is not None else math.nan))
+    return pd.DataFrame(rows)
+
+
+def build_snc4_tables(runs: pd.DataFrame, reference: pd.DataFrame | None = None,
+                      check_runs: pd.DataFrame | None = None) -> dict[str, pd.DataFrame]:
+    """Every table of notebook 08 for the SNC4-only campaign against the Quadrant reference."""
+
+    tables = build_tables(runs)
+    cases = tables["cases"]
+    comparison = reference_comparison(cases, reference if reference is not None else pd.DataFrame())
+    all_runs = pd.concat([r for r in (check_runs, runs) if r is not None and len(r)], ignore_index=True) \
+        if (check_runs is not None and len(check_runs)) else runs
+    q8, q8_shares = tables["q8"], tables["q8_shares"]
+    q8 = q8[q8["mode"].eq("snc4")].reset_index(drop=True) if len(q8) else q8
+    tables.update(
+        comparison=comparison,
+        drift=block_drift(all_runs),
+        snc4_q1=snc4_q1_table(cases, comparison),
+        snc4_q2=snc4_q2_table(cases, comparison),
+        snc4_q3=snc4_q3_table(cases, comparison),
+        snc4_q4=with_reference(tables["q4"][tables["q4"]["mode"].eq("snc4")].reset_index(drop=True), comparison)
+        if len(tables["q4"]) else pd.DataFrame(),
+        snc4_q5=tables["q5"][tables["q5"]["mode"].eq("snc4")].reset_index(drop=True) if len(tables["q5"]) else pd.DataFrame(),
+        snc4_q6=with_reference(tables["q6"][tables["q6"]["mode"].eq("snc4")].reset_index(drop=True), comparison)
+        if len(tables["q6"]) else pd.DataFrame(),
+        snc4_q7=with_reference(tables["q7"][tables["q7"]["mode"].eq("snc4")].reset_index(drop=True), comparison)
+        if len(tables["q7"]) else pd.DataFrame(),
+        snc4_q8=q8,
+        q9=hybrid_table(cases, comparison, ("Q9",)),
+        q9b=hybrid_table(cases, None, ("Q9b",)),
+        q1b=q1b_table(cases), q4b=q4b_matrix(cases), q4b_all=q4b_all_table(cases), q6b=q6b_table(cases),
+        q10=placement_table(cases), q11=capacity_table(cases),
+    )
+    if len(tables["snc4_q5"]):
+        tables["snc4_q5"] = _q5_reference(tables["snc4_q5"], comparison)
+    tables["snc4_q8"] = _q8_reference(q8, comparison) if len(q8) else q8
+    return tables
+
+
+def _q5_reference(q5: pd.DataFrame, comparison: pd.DataFrame) -> pd.DataFrame:
+    out = q5.copy()
+    for column, case in (("quadrant_ref_both", "q5_{}_hbm_k14_d8_random"), ("quadrant_ref_s1", "q5_{}_hbm_k14_s1_random")):
+        out[column] = [_lookup(comparison, case.format(kind), "quadrant_value") for kind in out.kind]
+    out["ratio_both_to_ref"] = out.both_gbs / out.quadrant_ref_both
+    out["ref_verdict_both"] = [_lookup(comparison, f"q5_{kind}_hbm_k14_d8_random", "verdict") for kind in out.kind]
+    return out
+
+
+def _q8_reference(q8: pd.DataFrame, comparison: pd.DataFrame) -> pd.DataFrame:
+    out = q8.copy()
+    out["quadrant_ref"] = [_lookup(comparison, n, "quadrant_value") for n in out.name]
+    return out
+
+
+def _lookup(comparison: pd.DataFrame, name: str, column: str) -> Any:
+    if comparison is None or comparison.empty:
+        return None
+    hit = comparison[comparison.name.eq(name)]
+    return hit.iloc[0][column] if len(hit) else None
+
+
+# --------------------------------------------------------------------------- predictions, SNC4 campaign
+#: docs/TWO_MODES.md section 3.1, copied exactly (statements without the bold markup). Ranges are estimated.
+GAP_PREDICTIONS: tuple[Prediction, ...] = (
+    Prediction("G1", "Socket-1 domains read like socket-0 domains", "each within 5% of s0d0 (223 GB/s)",
+               dict(threshold=0.05)),
+    Prediction("G2", "The cross-tile read rate depends on the pair of tiles: max / min over the 12 ordered pairs ≥ 1.10",
+               "0.55–0.75 × local for each pair", dict(spread=1.10, ratio=(0.55, 0.75))),
+    Prediction("G3", "Cross-tile idle latency (tiles + 2, + 3)",
+               "+5–25 ns over local HBM for every tile, the tiles within 10 ns of each other",
+               dict(delta=(5, 25), tiles=10)),
+    Prediction("G4", "4 domains × 14 cores all reading a cross tile at once",
+               "0.55–0.80 × the all-local anchor (≈ 390–565 GB/s)", dict(ratio=(0.55, 0.80))),
+    Prediction("G5", "membind over the domain's own DDR + HBM nodes puts the pages on DDR",
+               "≥ 95% of pages on the DDR node; rate within 5% of the local DDR read", dict(pages=0.95, rate=0.05)),
+    Prediction("G6", "Page interleave over the domain's HBM + DDR", "0.45–0.65 × local HBM", dict(ratio=(0.45, 0.65))),
+    Prediction("G7", "Capacity spill, one domain: 12 GiB fits; 20 and 28 GiB spill to DDR",
+               "12 GiB within 5% of local; 20 GiB 0.80–0.95 ×; 28 GiB 0.65–0.85 ×",
+               dict(g12=0.05, g20=(0.80, 0.95), g28=(0.65, 0.85))),
+    Prediction("G8", "membind over local + next-tile HBM, 20 GiB", "0.85–0.97 × local", dict(ratio=(0.85, 0.97))),
+    Prediction("G9", "One 56-thread process, first touch over the socket's 4 HBM nodes",
+               "within 5% of the 4-process anchor; pages within 5% of a quarter per node", dict(rate=0.05, pages=0.05)),
+    Prediction("G10", "One 56-thread process bound to one HBM node", "250–400 GB/s", dict(gbs=(250, 400))),
+    Prediction("G11", "One 56-thread process with the OS default (no memory policy): the pages land on DDR",
+               "0.30–0.40 × the anchor", dict(ratio=(0.30, 0.40))),
+    Prediction("G12", "One 112-thread process, first touch over all 8 HBM nodes", "1.90–2.05 × the 56-thread one (G9)",
+               dict(ratio=(1.90, 2.05))),
+    Prediction("G13", "56-thread first touch at 48 GiB (12 GiB per HBM node)", "within 5% of the 8 GiB case",
+               dict(rate=0.05)),
+    Prediction("G14", "Hybrid, one domain, h = 12 and 13", "0.90–1.00 × the HBM-only domain", dict(ratio=(0.90, 1.00))),
+    Prediction("G15", "Hybrid on the whole socket: no split beats the HBM-only anchor by ≥ 5%",
+               "best of h = 7, 10, 12, 13: 0.90–1.05 × anchor; h = 7 below 0.85 ×", dict(best=(0.90, 1.05), h7=0.85)),
+)
+
+HELD, FAILED = "held", "failed"
+PREDICTION_LABEL = "measured: GB/s, ns, W, page shares; derived: ratios, differences, pJ/B; range: estimated"
+
+
+@dataclass
+class _Outcome:
+    measured: str
+    verdict: str
+    in_range: bool | None = None
+    reason: str = ""
+    snc4_half: str | None = None
+
+
+def _yes_no(verdict: str) -> str:
+    return {YES: HELD, NO: FAILED}.get(verdict, INCONCLUSIVE)
+
+
+def _legacy(check: Callable, reason_held: str, reason_failed: str) -> Callable:
+    """A section-3 check that needs only SNC4 cases: yes/no become held/failed."""
+
+    def run(c, t, b):
+        measured, verdict, in_range = check(c, t, b)
+        verdict = _yes_no(verdict)
+        return _Outcome(measured, verdict, in_range, reason_held if verdict == HELD else reason_failed)
+
+    return run
+
+
+def _comparison_row(t: Mapping[str, pd.DataFrame], name: str) -> Mapping[str, Any]:
+    comparison = t.get("comparison")
+    hit = comparison[comparison.name.eq(name)] if comparison is not None and len(comparison) else pd.DataFrame()
+    if hit.empty or hit.iloc[0].verdict == VERDICT_NO_REFERENCE:
+        raise _Missing(f"{name}: no Quadrant reference")
+    return hit.iloc[0]
+
+
+def _ref_text(row: Mapping[str, Any], unit: str = "GB/s") -> str:
+    return (f"SNC4 {row['snc4_value']:.0f} {unit} vs Quadrant reference {row['quadrant_value']:.0f} {unit} "
+            f"({row['quadrant_campaign']}, {row['quadrant_date']}); ratio {row['ratio']:.3f}; {row['verdict']}")
+
+
+def _untested_quadrant(snc4: _Outcome, what: str = "a Quadrant block") -> _Outcome:
+    """A both-modes statement whose Quadrant half needs data the campaign did not take."""
+
+    half = snc4.verdict
+    verdict = FAILED if half == FAILED else INCONCLUSIVE
+    reason = (f"SNC4 half {half}: {snc4.reason}; " if snc4.reason else f"SNC4 half {half}; ") + \
+             f"the Quadrant half needs {what} (the reference holds only the prior it was built from)"
+    return _Outcome(snc4.measured, verdict, snc4.in_range, reason, half)
+
+
+def _g_p1a(c, t, b):
+    s = _need(c, "snc4", ("Q1", "Q3"), kind="read", **DOMAIN_HBM)
+    row = _comparison_row(t, s["name"])
+    verdict = {VERDICT_SAME: HELD, "SNC4 higher": HELD, "SNC4 lower": FAILED}.get(row.verdict, INCONCLUSIVE)
+    reason = {HELD: "SNC4 is at least the reference (within 5%)", FAILED: "SNC4 below the reference beyond every confound"}.get(
+        verdict, VERDICT_CONFOUNDED)
+    return _Outcome(_ref_text(row), verdict, _within(s.gbs, b["snc4"]), reason)
+
+
+def _g_p2a(c, t, b):
+    s = _need(c, "snc4", ("Q1", "Q2", "Q3"), kind="read", **SOCKET_HBM)
+    row = _comparison_row(t, s["name"])
+    verdict = {VERDICT_SAME: HELD, "SNC4 higher": FAILED, "SNC4 lower": FAILED}.get(row.verdict, INCONCLUSIVE)
+    reason = {HELD: "no difference at 5%", FAILED: f"{row.verdict} by {abs(row.ratio - 1):.0%}, beyond the "
+              f"{row.confound_bound:.1%} confound bound"}.get(verdict, VERDICT_CONFOUNDED)
+    return _Outcome(_ref_text(row), verdict, _within(s.gbs, b["snc4"]), reason)
+
+
+def _g_p3a(c, t, b):
+    raise _Missing("Quadrant-only: needs a Quadrant Q3 block on the same protocol (the reference rows are the "
+                   "November search and E7c values this prediction was built from)")
+
+
+def _snc4_only(check: Callable) -> Callable:
+    """Run a both-modes section-3 check on the SNC4 cases alone."""
+
+    return lambda c, t, b: check(c[c["mode"].eq("snc4")], t, b, modes=("snc4",))
+
+
+def _g_p3c(c, t, b):
+    measured, verdict, in_range = _snc4_only(_p3c)(c, t, b)
+    verdict = _yes_no(verdict)
+    return _Outcome(measured + " (socket-0 package)", verdict, in_range,
+                    "SNC4 only; the Quadrant Q3 block did not run" + (
+                        "" if verdict == HELD else ": the lowest pJ/B is not at the highest rate"))
+
+
+def _g_p3d(c, t, b):
+    measured, verdict, in_range = _snc4_only(_p3d)(c, t, b)
+    return _untested_quadrant(_Outcome(measured, _yes_no(verdict), in_range,
+                                       "package, clipping and uncore as stated" if verdict == YES else
+                                       "a stated package, clipping or uncore bound is missed"))
+
+
+def _g_p3e(c, t, b):
+    measured, verdict, _ = _snc4_only(_p3e)(c, t, b)
+    return _untested_quadrant(_Outcome(measured, _yes_no(verdict), None,
+                                       "falls by more than 5%" if verdict == YES else "does not fall"))
+
+
+def _g_p3f(c, t, b):
+    comparison = t.get("comparison")
+    if comparison is None or comparison.empty:
+        raise _Missing("no comparison")
+    rows = comparison[(comparison.snc4_pcu_clip.astype(float) >= 0.9) & (comparison.quadrant_pcu_clip.astype(float) >= 0.9)
+                      & comparison.snc4_uncore_ghz.notna() & comparison.quadrant_uncore_ghz.notna()
+                      & comparison.verdict.ne(VERDICT_NO_REFERENCE) & comparison.question.ne(ANCHOR_QUESTION)
+                      & comparison.same_as.isna()]
+    if rows.empty:
+        raise _Missing("no point clipped ≥ 90% in SNC4 and in its Quadrant reference, with both uncore clocks")
+    verdicts, shown = [], []
+    for r in rows.itertuples():
+        diff = float(r.snc4_uncore_ghz) - float(r.quadrant_uncore_ghz)
+        v = compare_verdict(float(r.snc4_uncore_ghz) / float(r.quadrant_uncore_ghz), r.confound_bound)
+        verdicts.append(v)
+        shown.append(f"{r.name}: {r.snc4_uncore_ghz:.2f} vs {r.quadrant_uncore_ghz:.2f} GHz ({diff:+.2f}, {v})")
+    diffs = rows.snc4_uncore_ghz.astype(float) - rows.quadrant_uncore_ghz.astype(float)
+    if any(v == "SNC4 lower" for v in verdicts):
+        verdict, reason = FAILED, "SNC4 uncore below the reference beyond every confound"
+    elif any(v == VERDICT_CONFOUNDED for v in verdicts):
+        verdict, reason = INCONCLUSIVE, VERDICT_CONFOUNDED
+    else:
+        verdict, reason = HELD, "SNC4 uncore at least the reference's"
+    return _Outcome("; ".join(shown), verdict, bool(diffs.between(*b["diff"]).all()), reason)
+
+
+def _g_p4f(c, t, b):
+    rows = []
+    for thp in ("on", "off"):
+        try:
+            rows.append(_comparison_row(t, f"q4_read_hbm_interleave_k56_s0_thp{thp}_random"))
+        except _Missing:
+            pass
+    if not rows:
+        raise _Missing("no 56-core interleave case with a reference")
+    verdicts = [r.verdict for r in rows]
+    if all(v == "SNC4 lower" for v in verdicts):
+        verdict, reason = HELD, "SNC4 interleave below the hardware interleave beyond every confound"
+    elif any(v in (VERDICT_SAME, "SNC4 higher") for v in verdicts):
+        verdict, reason = FAILED, "SNC4 interleave not below the reference"
+    else:
+        verdict, reason = INCONCLUSIVE, VERDICT_CONFOUNDED
+    return _Outcome("; ".join(_ref_text(r) for r in rows), verdict,
+                    all(_within(r.ratio, b["ratio"]) for r in rows), reason)
+
+
+def _g_p5(c, t, b):
+    table = t.get("q5")
+    rows = table[table["mode"].eq("snc4") & table.both_over_sum.notna()] if table is not None and len(table) else []
+    if not len(rows) or (rows.launches < MINIMUM_LAUNCHES).any():
+        raise _Missing("SNC4 two-socket comparison incomplete")
+    holds = all(abs(r.both_over_sum - 1) < THRESHOLD for r in rows.itertuples())
+    in_range = all(_within(r.both_gbs, b["snc4"]) for r in rows.itertuples() if r.kind == "read")
+    shown = "; ".join(f"{r.kind}: both {r.both_gbs:.0f} GB/s = {r.both_over_sum:.3f} × the sum" for r in rows.itertuples())
+    return _untested_quadrant(_Outcome(shown, HELD if holds else FAILED, in_range,
+                                       "within 5% of the sum" if holds else "beyond 5% of the sum"))
+
+
+def _g_p6a(c, t, b):
+    s = _need(c, "snc4", ("Q6",), question="Q6", mem_role="local_hbm", neighbours=0)
+    row = _comparison_row(t, s["name"])
+    verdict = {"SNC4 lower": HELD, VERDICT_SAME: FAILED, "SNC4 higher": FAILED}.get(row.verdict, INCONCLUSIVE)
+    diff = row.quadrant_value - row.snc4_value
+    return _Outcome(_ref_text(row, "ns") + f"; Quadrant − SNC4 {diff:+.1f} ns", verdict, _within(diff, b["diff"]),
+                    {HELD: "SNC4 lower beyond every confound", FAILED: "SNC4 not lower by 5%"}.get(verdict, VERDICT_CONFOUNDED))
+
+
+def _g_p6b(c, t, b):
+    texts, holds, ranges = [], [], []
+    for tier in ("hbm", "ddr"):
+        local, tile, remote = (_latency(c, "snc4", f"{p}_{tier}") for p in ("local", "tile", "remote"))
+        holds.append(local.latency_ns < tile.latency_ns < remote.latency_ns)
+        ranges += [_within(tile.latency_ns - local.latency_ns, b["tile"]),
+                   _within(remote.latency_ns - local.latency_ns, b["remote"])]
+        texts.append(f"SNC4 {tier.upper()} local {local.latency_ns:.0f} ns, tile {tile.latency_ns - local.latency_ns:+.0f}, "
+                     f"remote {remote.latency_ns - local.latency_ns:+.0f}")
+        q_local = _comparison_row(t, local["name"]).quadrant_value
+        q_remote = _comparison_row(t, remote["name"]).quadrant_value
+        holds.append(q_local < q_remote)
+        ranges.append(_within(q_remote - q_local, b["remote"]))
+        texts.append(f"Quadrant reference {tier.upper()} local {q_local:.0f} ns, remote {q_remote - q_local:+.0f}")
+    return _Outcome("; ".join(texts), HELD if all(holds) else FAILED, all(ranges),
+                    "order holds (Quadrant half from the reference latencies)" if all(holds) else "order broken")
+
+
+def _g_p6c(c, t, b):
+    idle, loaded = _latency(c, "snc4", "local_hbm"), _latency(c, "snc4", "local_hbm", 13)
+    ratio = loaded.latency_ns / idle.latency_ns
+    ok = _within(ratio, b["ratio"])
+    return _untested_quadrant(_Outcome(f"SNC4 {idle.latency_ns:.0f} → {loaded.latency_ns:.0f} ns ({ratio:.2f} ×)",
+                                       HELD if ok else FAILED, ok, "inside 1.3–2.0 ×" if ok else "outside 1.3–2.0 ×"))
+
+
+def _g_p7(c, t, b):
+    table = t.get("q7")
+    const = table[table["mode"].eq("snc4") & table.pattern.eq("const") & table.random_over_pattern.notna()] \
+        if table is not None and len(table) else []
+    if not len(const) or (const.launches < MINIMUM_LAUNCHES).any():
+        raise _Missing("SNC4 constants against random incomplete")
+    lower = 1 - const.random_over_pattern
+    verdict = HELD if (lower >= THRESHOLD).all() else FAILED if (lower <= 0).any() else INCONCLUSIVE
+    shown = ", ".join(f"{r.name} {1 - r.random_over_pattern:+.1%}" for r in const.itertuples())
+    return _untested_quadrant(_Outcome(f"random below constants: {shown}", verdict,
+                                       bool(lower.between(*b["lower"]).all()),
+                                       {HELD: "random lower by ≥ 5%", FAILED: "random not lower"}.get(verdict, "lower by less than 5%")))
+
+
+def _gname(c, name: str) -> pd.Series:
+    hit = _snc4(c, name=name)
+    if hit.empty:
+        raise _Missing(f"{name}: not measured yet")
+    row = hit.iloc[0]
+    if not row["rankable"]:
+        raise _Missing(f"{name}: {row['launches']} accepted launches (3 needed)")
+    return row
+
+
+def _ratio_outcome(text: str, ratio: float, bounds: Sequence[float]) -> _Outcome:
+    ok = _within(ratio, bounds)
+    return _Outcome(f"{text}; ratio {ratio:.3f}", HELD if ok else FAILED, ok,
+                    "inside the range" if ok else f"outside {bounds[0]:.2f}–{bounds[1]:.2f}")
+
+
+def _g1(c, t, b):
+    table = t.get("q1b")
+    if table is None or table.empty:
+        raise _Missing("gtile socket-1 reads not measured yet")
+    s1 = table[table.domain.str.startswith("s1")]
+    if (s1.launches < MINIMUM_LAUNCHES).any():
+        raise _Missing("a socket-1 domain has fewer than 3 launches")
+    ok = bool((abs(s1.ratio - 1) <= b["threshold"]).all())
+    shown = ", ".join(f"{r.domain} {r.gbs:.0f} ({r.ratio:.3f})" for r in s1.itertuples())
+    return _Outcome(f"{shown} GB/s against s0d0", HELD if ok else FAILED, ok,
+                    "every domain within 5%" if ok else "a domain beyond 5%")
+
+
+def _g2(c, t, b):
+    matrix = t.get("q4b")
+    pairs = matrix[matrix.offset.gt(0)] if matrix is not None and len(matrix) else pd.DataFrame()
+    if len(pairs) < 12 or (pairs.launches < MINIMUM_LAUNCHES).any():
+        raise _Missing(f"{len(pairs)} of 12 cross-tile pairs with 3 launches")
+    spread = pairs.gbs.max() / pairs.gbs.min()
+    in_range = bool(pairs.ratio.between(*b["ratio"]).all())
+    return _Outcome(f"max/min {spread:.3f} ({pairs.gbs.min():.0f}–{pairs.gbs.max():.0f} GB/s); ratios to local "
+                    f"{pairs.ratio.min():.2f}–{pairs.ratio.max():.2f}", HELD if spread >= b["spread"] else FAILED,
+                    in_range, "the pair matters" if spread >= b["spread"] else "the pairs read alike (< 1.10)")
+
+
+def _g3(c, t, b):
+    table = t.get("q6b")
+    if table is None or table.empty:
+        raise _Missing("tile latency not measured yet")
+    tiles = table[table.offset.ge(2)]
+    if (tiles.launches < MINIMUM_LAUNCHES).any() or tiles.delta_ns.isna().any():
+        raise _Missing("tile latency or its local reference incomplete")
+    ok_delta = bool(tiles.delta_ns.between(*b["delta"]).all())
+    spread = table[table.offset.ge(1)].groupby("tier").latency_ns.agg(lambda v: v.max() - v.min())
+    ok_tiles = bool((spread <= b["tiles"]).all())
+    shown = "; ".join(f"{r.target} {r.delta_ns:+.1f} ns" for r in tiles.itertuples())
+    ok = ok_delta and ok_tiles
+    return _Outcome(f"{shown}; tile spread {', '.join(f'{k.upper()} {v:.1f} ns' for k, v in spread.items())}",
+                    HELD if ok else FAILED, ok, "inside the range" if ok else
+                    ("a tile outside +5–25 ns" if not ok_delta else "tiles more than 10 ns apart"))
+
+
+def _g4(c, t, b):
+    table = t.get("q4b_all")
+    if table is None or table.empty or (table.launches < MINIMUM_LAUNCHES).any():
+        raise _Missing("all-domain cross-tile reads not measured yet")
+    ok = bool(table.ratio.between(*b["ratio"]).all())
+    shown = "; ".join(f"tile + {r.offset}: {r.gbs:.0f} GB/s = {r.ratio:.3f} × {r.anchor_gbs:.0f}" for r in table.itertuples())
+    return _Outcome(shown, HELD if ok else FAILED, ok, "inside the range" if ok else "outside 0.55–0.80")
+
+
+def _g5(c, t, b):
+    row = _gname(c, "gplace_read_both_k14_d1_random")
+    ddr = _local_domain(c, 0, 0, "ddr")
+    if ddr is None:
+        raise _Missing("local DDR read not measured yet")
+    share = 1 - float(row["hbm_page_share"]) if _present(row.get("hbm_page_share")) else math.nan
+    ratio = row["gbs"] / ddr["gbs"]
+    ok = share >= b["pages"] and abs(ratio - 1) <= b["rate"]
+    return _Outcome(f"{share:.1%} of pages on DDR; {row['gbs']:.0f} GB/s = {ratio:.3f} × local DDR {ddr['gbs']:.0f}",
+                    HELD if ok else FAILED, ok, "pages on DDR, DDR rate" if ok else "pages or rate not as stated")
+
+
+def _g6(c, t, b):
+    row, local = _gname(c, "gplace_read_hbm_interleave_hd_k14_d1_random"), _need(c, "snc4", ("Q1", "Q3"), kind="read", **DOMAIN_HBM)
+    return _ratio_outcome(f"{row['gbs']:.0f} GB/s vs local HBM {local['gbs']:.0f}", row["gbs"] / local["gbs"], b["ratio"])
+
+
+def _g7(c, t, b):
+    local = _need(c, "snc4", ("Q1", "Q3"), kind="read", **DOMAIN_HBM)
+    parts, oks = [], []
+    for gib, bounds in ((12, (1 - b["g12"], 1 + b["g12"])), (20, b["g20"]), (28, b["g28"])):
+        row = _gname(c, f"gplace_read_hbm_spill{gib}_k14_d1_random")
+        ratio = row["gbs"] / local["gbs"]
+        oks.append(_within(ratio, bounds))
+        ddr = 1 - float(row["hbm_page_share"]) if _present(row.get("hbm_page_share")) else math.nan
+        parts.append(f"{gib} GiB {row['gbs']:.0f} GB/s = {ratio:.3f} × local ({ddr:.0%} of pages on DDR)")
+    return _Outcome("; ".join(parts), HELD if all(oks) else FAILED, all(oks),
+                    "inside every range" if all(oks) else "a size outside its range")
+
+
+def _g8(c, t, b):
+    row, local = _gname(c, "gplace_read_hbm_two20_k14_d1_random"), _need(c, "snc4", ("Q1", "Q3"), kind="read", **DOMAIN_HBM)
+    return _ratio_outcome(f"{row['gbs']:.0f} GB/s vs local {local['gbs']:.0f}", row["gbs"] / local["gbs"], b["ratio"])
+
+
+def _g9(c, t, b):
+    row = _gname(c, "gplace_read_hbm_ft56_s0_random")
+    anchor = _block_anchor(c, "gplace")
+    if anchor is None:
+        raise _Missing("no anchor")
+    ratio = row["gbs"] / anchor["gbs"]
+    shares = row.get("node_share") or {}
+    hbm = {k: v for k, v in shares.items() if v and v > 0.01}
+    pages_ok = len(hbm) == 4 and all(abs(v / 0.25 - 1) <= b["pages"] for v in hbm.values())
+    ok = abs(ratio - 1) <= b["rate"] and pages_ok
+    shown = ", ".join(f"N{k} {v:.1%}" for k, v in sorted(hbm.items(), key=lambda kv: int(kv[0])))
+    return _Outcome(f"{row['gbs']:.0f} GB/s = {ratio:.3f} × anchor {anchor['gbs']:.0f}; pages {shown}",
+                    HELD if ok else FAILED, ok, "rate and spread as stated" if ok else "rate or page spread off")
+
+
+def _g10(c, t, b):
+    row = _gname(c, "gplace_read_hbm_one56_s0_random")
+    ok = _within(row["gbs"], b["gbs"])
+    return _Outcome(f"{_fmt(row)}", HELD if ok else FAILED, ok, "inside 250–400" if ok else "outside 250–400")
+
+
+def _g11(c, t, b):
+    row, anchor = _gname(c, "gplace_read_ddr_local56_s0_random"), _block_anchor(c, "gplace")
+    if anchor is None:
+        raise _Missing("no anchor")
+    ddr = 1 - float(row["hbm_page_share"]) if _present(row.get("hbm_page_share")) else math.nan
+    out = _ratio_outcome(f"{row['gbs']:.0f} GB/s vs anchor {anchor['gbs']:.0f}; {ddr:.0%} of pages on DDR",
+                         row["gbs"] / anchor["gbs"], b["ratio"])
+    if not ddr >= 0.95:
+        out.verdict, out.reason = FAILED, "pages not on DDR"
+    return out
+
+
+def _g12(c, t, b):
+    row, ft56 = _gname(c, "gplace_read_hbm_ft112_random"), _gname(c, "gplace_read_hbm_ft56_s0_random")
+    return _ratio_outcome(f"{row['gbs']:.0f} GB/s vs 56-thread {ft56['gbs']:.0f}", row["gbs"] / ft56["gbs"], b["ratio"])
+
+
+def _g13(c, t, b):
+    row, ft56 = _gname(c, "gplace_read_hbm_ft56_48g_s0_random"), _gname(c, "gplace_read_hbm_ft56_s0_random")
+    ratio = row["gbs"] / ft56["gbs"]
+    return _ratio_outcome(f"48 GiB {row['gbs']:.0f} GB/s vs 8 GiB {ft56['gbs']:.0f}", ratio, (1 - b["rate"], 1 + b["rate"]))
+
+
+def _g14(c, t, b):
+    local = _need(c, "snc4", ("Q1", "Q3"), kind="read", **DOMAIN_HBM)
+    rows = [_gname(c, f"ghybrid_read_h{h:02d}_k14_d1_random") for h in (12, 13)]
+    ratios = [r["gbs"] / local["gbs"] for r in rows]
+    ok = all(_within(r, b["ratio"]) for r in ratios)
+    return _Outcome(", ".join(f"h = {h}: {r['gbs']:.0f} GB/s = {q:.3f} ×" for h, r, q in zip((12, 13), rows, ratios))
+                    + f" HBM-only {local['gbs']:.0f}", HELD if ok else FAILED, ok,
+                    "inside 0.90–1.00" if ok else "outside 0.90–1.00")
+
+
+def _g15(c, t, b):
+    anchor = _block_anchor(c, "ghybrid")
+    if anchor is None:
+        raise _Missing("no anchor")
+    ratios = {h: _gname(c, f"ghybrid_read_h{h:02d}_k14_d4_random")["gbs"] / anchor["gbs"] for h in (7, 10, 12, 13)}
+    best = max(ratios.values())
+    in_range = _within(best, b["best"]) and ratios[7] < b["h7"]
+    holds = best < 1 + THRESHOLD
+    return _Outcome(", ".join(f"h = {h}: {r:.3f}" for h, r in ratios.items()) + f" × anchor {anchor['gbs']:.0f} GB/s",
+                    HELD if holds else FAILED, in_range,
+                    "no split beats the anchor by 5%" if holds else "a split beats the anchor by ≥ 5%")
+
+
+CAMPAIGN_CHECKS: dict[str, Callable] = {
+    "P1a": _g_p1a,
+    "P1b": _legacy(_p1b, "the raw rate exceeds the derived 172–178 by more than 5%", "the raw rate is not above it"),
+    "P1c": _legacy(_p1c, "inside 55–75 GB/s", "outside 55–75 GB/s"),
+    "P2a": _g_p2a,
+    "P2b": _legacy(_p2b, "the per-domain rate falls by more than 5%", "the per-domain rate does not fall by 5%"),
+    "P3a": _g_p3a,
+    "P3b": _legacy(_p3b, "no reduced k beats k = 14 by 5%", "a reduced k beats k = 14 by 5%"),
+    "P3c": _g_p3c, "P3d": _g_p3d, "P3e": _g_p3e, "P3f": _g_p3f,
+    "P4a": _legacy(_p4a, "inside the range", "outside the range"),
+    "P4b": _legacy(_p4b, "inside the range", "outside the range"),
+    "P4c": _legacy(_p4c, "between cross-tile and local, inside the range", "not between, or outside the range"),
+    "P4d": _legacy(_p4d, "no difference at 5%", "THP changes the rate by 5% or more"),
+    "P4e": _legacy(_p4e, "first touch at least the interleave", "first touch below the interleave"),
+    "P4f": _g_p4f, "P5": _g_p5, "P6a": _g_p6a, "P6b": _g_p6b, "P6c": _g_p6c, "P7": _g_p7,
+    "P8": _legacy(_p8, "≥ 90% in disjoint groups", "below 90% or overlapping groups"),
+    "G1": _g1, "G2": _g2, "G3": _g3, "G4": _g4, "G5": _g5, "G6": _g6, "G7": _g7, "G8": _g8, "G9": _g9, "G10": _g10,
+    "G11": _g11, "G12": _g12, "G13": _g13, "G14": _g14, "G15": _g15,
+}
+CAMPAIGN_PREDICTION_COLUMNS = ["id", "prediction", "range", "measured", "in_range", "verdict", "reason", "snc4_half",
+                               "label"]
+
+
+def evaluate_campaign_predictions(tables: Mapping[str, pd.DataFrame]) -> pd.DataFrame:
+    """P1a-P8 and G1-G15 against the SNC4 data and the Quadrant reference.
+
+    ``measured`` gives the values (labelled in ``label``); ``in_range`` "inside" / "outside" the estimated
+    range ("—" without data); ``verdict`` held / failed / inconclusive with a one-line ``reason``. A
+    cross-mode statement whose difference "can't separate mode from node" is inconclusive; a both-modes
+    statement whose Quadrant half needs a Quadrant block is failed when its SNC4 half fails, else
+    inconclusive, and ``snc4_half`` keeps the SNC4 half's own verdict.
+    """
+
+    cases = tables.get("cases", pd.DataFrame())
+    rows = []
+    for p in (*PREDICTIONS, *GAP_PREDICTIONS):
+        row = dict(id=p.id, prediction=p.statement, range=p.range, label=PREDICTION_LABEL, snc4_half=None)
+        try:
+            if cases is None or cases.empty:
+                raise _Missing("no accepted launches")
+            out = CAMPAIGN_CHECKS[p.id](cases, tables, p.bounds)
+            row.update(measured=out.measured, verdict=out.verdict, reason=out.reason, snc4_half=out.snc4_half,
+                       in_range="—" if out.in_range is None else "inside" if out.in_range else "outside")
+        except _Missing as exc:
+            row.update(measured="—", verdict=INCONCLUSIVE, in_range="—",
+                       reason=str(exc) if "Quadrant-only" in str(exc) else f"{NO_DATA}: {exc}")
+        rows.append(row)
+    return pd.DataFrame(rows, columns=CAMPAIGN_PREDICTION_COLUMNS)
+
+
+# --------------------------------------------------------------------------- figures, SNC4 campaign
+# Every figure takes the palette of scripts/two_modes_notebook.py (``PALETTE``: hbm, ddr, hybrid, quadrant,
+# range, ink). Encoding: SNC4 measured values are solid lines and filled marks in the colour of their memory
+# tier (HBM, DDR, or the hybrid colour for HBM + DDR); a Quadrant reference value is a grey hollow marker or a
+# grey dashed line; a predicted range (estimated) is a light grey band.
+def tint(color: str, amount: float) -> str:
+    """``color`` mixed with white: ``amount`` 1 is the colour itself, 0 white."""
+
+    color, amount = color.lstrip("#"), min(1.0, max(0.0, amount))
+    rgb = [int(color[i:i + 2], 16) for i in (0, 2, 4)]
+    return "#" + "".join(f"{round(255 - (255 - c) * amount):02X}" for c in rgb)
+
+
+def _tier_color(palette: Mapping[str, str], tier: Any) -> str:
+    tier = str(tier or "hbm")
+    return palette["hybrid"] if "+" in tier else palette.get(tier, palette["hbm"])
+
+
+def _ref_marker(palette, size=11, symbol="circle-open"):
+    return dict(color=palette["quadrant"], size=size, symbol=symbol, line=dict(width=2, color=palette["quadrant"]))
+
+
+def _band(fig, palette, y0, y1, x0=None, x1=None, row=None, col=None, label=None):
+    kwargs = dict(fillcolor=palette["range"], opacity=0.6, line_width=0, layer="below")
+    if row is not None:
+        kwargs.update(row=row, col=col)
+    if x0 is None:
+        fig.add_hrect(y0=y0, y1=y1, annotation_text=label, annotation_position="top left",
+                      annotation_font_size=12, **kwargs)
+    else:
+        fig.add_shape(type="rect", x0=x0, x1=x1, y0=y0, y1=y1, **kwargs)
+        if label:
+            fig.add_annotation(x=x1, y=y1, text=label, showarrow=False, xanchor="right", yanchor="bottom",
+                               font=dict(size=12), row=row, col=col)
+
+
+def _errors(frame, value="gbs", low="low", high="high"):
+    return dict(type="data", array=(frame[high] - frame[value]).clip(lower=0),
+                arrayminus=(frame[value] - frame[low]).clip(lower=0), thickness=1.2, width=3)
+
+
+def drift_figure(drift: pd.DataFrame, palette: Mapping[str, str], reference: float | None = None,
+                 label: str = "measured"):
+    """The drift anchor per campaign: GB/s with its envelope, the ±5% band around the mode median."""
+
+    import plotly.graph_objects as go
+
+    fig = go.Figure()
+    part = drift[drift["mode"].eq("snc4")]
+    labels = [f"{b}<br>{c[-16:-8]}" for b, c in zip(part.block, part.campaign)]
+    median = part.gbs.median()
+    _band(fig, palette, 0.95 * median, 1.05 * median, label="±5% of the median anchor (threshold)")
+    fig.add_trace(go.Scatter(x=labels, y=part.gbs, mode="lines+markers", name=f"SNC4 anchor ({label})",
+                             error_y=_errors(part), line=dict(color=palette["hbm"], width=2),
+                             marker=dict(size=10, color=palette["hbm"])))
+    if reference:
+        fig.add_hline(y=reference, line=dict(color=palette["quadrant"], dash="dash", width=2),
+                      annotation_text=f"Quadrant reference {reference:.0f} GB/s (measured, other node)",
+                      annotation_position="bottom right")
+    return _figure_style(fig, "Drift anchor: 56-core HBM read on socket 0, every block", "Block (campaign start, UTC)",
+                         f"Useful GB/s ({label})", height=470)
+
+
+def q1_snc4_figure(q1: pd.DataFrame, palette: Mapping[str, str], label: str = "measured"):
+    """Q1: useful GB/s against cores on one domain (and 56), per kernel; HBM and DDR; reference hollow."""
+
+    import plotly.graph_objects as go
+    from plotly.subplots import make_subplots
+
+    kinds = [k for k in ("read", "triad", "copy") if k in set(q1.kind)]
+    fig = make_subplots(rows=1, cols=max(len(kinds), 1), subplot_titles=kinds, shared_yaxes=True)
+    for col, kind in enumerate(kinds, start=1):
+        for tier in ("hbm", "ddr"):
+            part = q1[q1.kind.eq(kind) & q1.tier.eq(tier)].sort_values("total_cores")
+            if part.empty:
+                continue
+            name = f"SNC4 {tier.upper()} ({label})"
+            fig.add_trace(go.Scatter(x=part.total_cores, y=part.gbs, mode="lines+markers", name=name, legendgroup=name,
+                                     showlegend=col == 1, error_y=_errors(part),
+                                     line=dict(color=palette[tier], width=2), marker=dict(size=8, color=palette[tier])),
+                          row=1, col=col)
+            ref = part.dropna(subset=["quadrant_ref"])
+            if len(ref):
+                name = f"Quadrant reference {tier.upper()}"
+                fig.add_trace(go.Scatter(x=ref.total_cores, y=ref.quadrant_ref, mode="markers", name=name,
+                                         legendgroup=name, showlegend=col == 1,
+                                         marker=_ref_marker(palette, symbol="circle-open" if tier == "hbm" else "square-open")),
+                              row=1, col=col)
+    fig.update_xaxes(type="log", tickvals=[1, 2, 4, 7, 10, 14, 28, 56])
+    return _figure_style(fig, "Q1 · ceilings: one domain (1–14 cores) and the socket (56)", "Streaming cores",
+                         f"Useful GB/s ({label})")
+
+
+def q2_snc4_figure(q2: pd.DataFrame, palette: Mapping[str, str], label: str = "measured"):
+    """Q2: socket GB/s and per-domain rate over one domain alone, against domains streaming at once."""
+
+    import plotly.graph_objects as go
+    from plotly.subplots import make_subplots
+
+    fig = make_subplots(rows=1, cols=2, subplot_titles=["Socket 0, useful GB/s", "Per domain ÷ one domain alone (derived)"])
+    for kind, symbol in (("read", "circle"), ("triad", "diamond")):
+        part = q2[q2.kind.eq(kind)].sort_values("domains_active")
+        if part.empty:
+            continue
+        name = f"SNC4 {kind} ({label})"
+        fig.add_trace(go.Scatter(x=part.domains_active, y=part.socket_gbs, mode="lines+markers", name=name,
+                                 legendgroup=name, error_y=_errors(part, "socket_gbs"),
+                                 line=dict(color=palette["hbm"], width=2), marker=dict(size=9, symbol=symbol, color=palette["hbm"])),
+                      row=1, col=1)
+        fig.add_trace(go.Scatter(x=part.domains_active, y=part.per_domain_over_one, mode="lines+markers", name=name,
+                                 legendgroup=name, showlegend=False, line=dict(color=palette["hbm"], width=2),
+                                 marker=dict(size=9, symbol=symbol, color=palette["hbm"])), row=1, col=2)
+        ref = part.dropna(subset=["quadrant_ref"])
+        if len(ref):
+            fig.add_trace(go.Scatter(x=ref.domains_active, y=ref.quadrant_ref, mode="markers",
+                                     name=f"Quadrant reference, same CPUs ({kind})", marker=_ref_marker(palette)),
+                          row=1, col=1)
+    _band(fig, palette, 545, 615, 3.8, 4.2, row=1, col=1, label="P2a")
+    _band(fig, palette, 0.55, 0.75, 3.8, 4.2, row=1, col=2, label="P2b")
+    fig.update_xaxes(tickvals=[1, 2, 3, 4])
+    return _figure_style(fig, "Q2 · domains of socket 0 streaming at once, 14 cores each, local HBM",
+                         "Domains streaming", "")
+
+
+def _q3_series(q3: pd.DataFrame, palette: Mapping[str, str]):
+    for (layout, domains), part in q3.groupby(["layout", "domains_active"], dropna=False):
+        if layout == "packed":
+            continue
+        yield (f"SNC4 · {int(domains)} domain{'s' if domains != 1 else ''}", part,
+               dict(color=tint(palette["hbm"], 0.4 + 0.2 * (int(domains) - 1)), width=2), "circle")
+    packed = q3[q3.layout.eq("packed")]
+    if len(packed):
+        yield "SNC4 · packed (cores 0..n−1)", packed, dict(color=palette["hbm"], width=2, dash="dot"), "square"
+
+
+def q3_snc4_figure(q3: pd.DataFrame, palette: Mapping[str, str], label: str = "measured"):
+    """Q3: GB/s, uncore GHz, PCU clipping and socket-0 package W against streaming cores (HBM read)."""
+
+    import plotly.graph_objects as go
+    from plotly.subplots import make_subplots
+
+    q3 = q3[q3.kind.eq("read") & q3.tier.eq("hbm") & q3.same_as.isna()]
+    panels = [("gbs", f"Useful GB/s ({label})", "quadrant_ref"), ("uncore_ghz", f"Uncore GHz ({label})", "quadrant_uncore_ghz"),
+              ("pcu_clip", f"PCU power clipping ({label})", "quadrant_pcu_clip"),
+              ("pkg_w", f"Socket-0 package W ({label})", "quadrant_pkg_w")]
+    fig = make_subplots(rows=2, cols=2, subplot_titles=[p[1] for p in panels], horizontal_spacing=0.1, vertical_spacing=0.16)
+    for name, part, line, symbol in _q3_series(q3, palette):
+        part = part.sort_values("total_cores")
+        for i, (key, _, _) in enumerate(panels):
+            fig.add_trace(go.Scatter(x=part.total_cores, y=part[key], mode="lines+markers", name=name, legendgroup=name,
+                                     showlegend=i == 0, line=line, marker=dict(size=8, symbol=symbol, color=line["color"]),
+                                     error_y=_errors(part) if key == "gbs" else None), row=i // 2 + 1, col=i % 2 + 1)
+    for i, (key, _, ref_key) in enumerate(panels):
+        ref = q3.dropna(subset=[ref_key]) if ref_key in q3 else q3.iloc[:0]
+        if len(ref):
+            fig.add_trace(go.Scatter(x=ref.total_cores, y=ref[ref_key], mode="markers", name="Quadrant reference (same core count)",
+                                     legendgroup="ref", showlegend=i == 0, marker=_ref_marker(palette)),
+                          row=i // 2 + 1, col=i % 2 + 1)
+    fig.add_hline(y=350, line=dict(color=palette["quadrant"], dash="dot", width=1), row=2, col=2,
+                  annotation_text="PL1 350 W", annotation_position="bottom right")
+    fig = _figure_style(fig, "Q3 · power operating point, HBM read on socket 0", "Streaming cores on socket 0", "", height=840)
+    fig.update_yaxes(tickformat=".0%", row=2, col=1)
+    return fig
+
+
+def q3_energy_figure(q3: pd.DataFrame, palette: Mapping[str, str], label: str = "measured"):
+    """Q3: pJ per useful byte, socket-0 package and both packages (derived), against streaming cores."""
+
+    import plotly.graph_objects as go
+    from plotly.subplots import make_subplots
+
+    q3 = q3[q3.kind.eq("read") & q3.tier.eq("hbm") & q3.same_as.isna()]
+    fig = make_subplots(rows=1, cols=2, subplot_titles=["Socket-0 package (derived)", "Both packages (derived)"],
+                        shared_yaxes=True)
+    for name, part, line, symbol in _q3_series(q3, palette):
+        part = part.sort_values("total_cores")
+        for col, key in ((1, "pj_per_useful_byte"), (2, "pj_per_useful_byte_node")):
+            fig.add_trace(go.Scatter(x=part.total_cores, y=part[key], mode="lines+markers", name=name, legendgroup=name,
+                                     showlegend=col == 1, line=line, marker=dict(size=8, symbol=symbol, color=line["color"])),
+                          row=1, col=col)
+    _band(fig, palette, 600, 700, 53, 59, row=1, col=1, label="P3c")
+    fig.update_yaxes(type="log")
+    return _figure_style(fig, "Q3 · package energy per useful byte, HBM read", "Streaming cores on socket 0",
+                         "pJ per useful byte (derived)", height=520)
+
+
+def bar_reference_figure(frame: pd.DataFrame, palette: Mapping[str, str], title: str, labels: Sequence[str],
+                         value: str = "gbs", low: str = "low", high: str = "high", ref: str = "quadrant_ref",
+                         unit: str = "Useful GB/s", label: str = "measured", colors: Sequence[str] | None = None,
+                         bands: Sequence[tuple[float, float, str]] = ()):
+    """Horizontal bars of SNC4 values (tier colours) with Quadrant reference hollow markers."""
+
+    import plotly.graph_objects as go
+
+    colors = list(colors) if colors is not None else [_tier_color(palette, t) for t in frame.get("tier", ["hbm"] * len(frame))]
+    fig = go.Figure()
+    for y0, y1, text in bands:
+        fig.add_vrect(x0=y0, x1=y1, fillcolor=palette["range"], opacity=0.6, line_width=0, layer="below",
+                      annotation_text=text, annotation_position="top left", annotation_font_size=12)
+    fig.add_trace(go.Bar(y=list(labels), x=frame[value], orientation="h", marker_color=colors, name=f"SNC4 ({label})",
+                         error_x=dict(type="data", array=(frame[high] - frame[value]).clip(lower=0),
+                                      arrayminus=(frame[value] - frame[low]).clip(lower=0), thickness=1.2, width=3)
+                         if low in frame and high in frame else None))
+    if ref in frame and frame[ref].notna().any():
+        fig.add_trace(go.Scatter(y=list(labels), x=frame[ref], mode="markers", name="Quadrant reference (other node)",
+                                 marker=_ref_marker(palette, 12)))
+    fig = _figure_style(fig, title, f"{unit} ({label})", "", height=max(380, 120 + 34 * len(frame)))
+    fig.update_yaxes(autorange="reversed")
+    fig.update_layout(margin=dict(l=330))
+    return fig
+
+
+def q6_snc4_figure(q6: pd.DataFrame, palette: Mapping[str, str], label: str = "measured"):
+    """Q6: dependent-load latency by target and streaming neighbours; reference hollow markers."""
+
+    import plotly.graph_objects as go
+    from plotly.subplots import make_subplots
+
+    tiers = [t for t in ("hbm", "ddr") if t in set(q6.tier)]
+    fig = make_subplots(rows=1, cols=len(tiers), subplot_titles=[f"{t.upper()} target" for t in tiers], shared_yaxes=True)
+    order = {"local": 0, "tile": 1, "remote": 2}
+    for col, tier in enumerate(tiers, start=1):
+        part = q6[q6.tier.eq(tier)].assign(_o=lambda f: f.locality.map(order)).sort_values(["_o", "neighbours"])
+        x = [f"{r.locality}<br>{int(r.neighbours)} nbrs" for r in part.itertuples()]
+        fig.add_trace(go.Bar(x=x, y=part.latency_ns, name=f"SNC4 {tier.upper()} ({label})",
+                             marker_color=palette[tier], error_y=_errors(part, "latency_ns", "latency_low", "latency_high")),
+                      row=1, col=col)
+        if "quadrant_ref" in part and part.quadrant_ref.notna().any():
+            fig.add_trace(go.Scatter(x=x, y=part.quadrant_ref, mode="markers", name="Quadrant reference",
+                                     showlegend=col == 1, marker=_ref_marker(palette, 12)), row=1, col=col)
+    return _figure_style(fig, "Q6 · dependent-load latency from the domain's first core", "Target, streaming neighbours",
+                         f"ns per load ({label})")
+
+
+def q8_snc4_figure(shares: pd.DataFrame, palette: Mapping[str, str], label: str = "measured"):
+    """Q8: share of the socket's controller bytes per box while one domain streams (sequential per tier)."""
+
+    import plotly.graph_objects as go
+    from plotly.subplots import make_subplots
+
+    shares = shares[shares["mode"].eq("snc4")]
+    tiers = [t for t in ("hbm", "ddr") if t in set(shares.tier)]
+    fig = make_subplots(rows=1, cols=len(tiers), subplot_titles=[f"{t.upper()} boxes" for t in tiers],
+                        column_widths=[0.75, 0.25][:len(tiers)] if len(tiers) == 2 else None, horizontal_spacing=0.12)
+    for j, tier in enumerate(tiers, start=1):
+        grid = shares[shares.tier.eq(tier)].pivot_table(index="domain", columns="box", values="share")
+        fig.add_trace(go.Heatmap(z=grid.values, x=list(grid.columns), y=list(grid.index), zmin=0,
+                                 zmax=max(0.25, float(grid.values.max())), showscale=True,
+                                 colorscale=[[0, "#FFFFFF"], [1, palette[tier]]],
+                                 colorbar=dict(x=0.7 if j == 1 and len(tiers) == 2 else 1.02, len=0.8, tickformat=".0%")),
+                      row=1, col=j)
+    return _figure_style(fig, f"Q8 · share of socket 0's controller bytes per box ({label})", "Box", "Loaded domain",
+                         height=420)
+
+
+def hybrid_figure(table: pd.DataFrame, palette: Mapping[str, str], title: str, label: str = "measured",
+                  bands: Mapping[int, tuple[float, float, str]] | None = None):
+    """Q9/Q9b: useful GB/s of the HBM and the DDR members, stacked, per h; the HBM-only rate as a line."""
+
+    import plotly.graph_objects as go
+    from plotly.subplots import make_subplots
+
+    scopes = sorted(set(table.domains))
+    fig = make_subplots(rows=1, cols=len(scopes), subplot_titles=[f"{d} domain{'s' if d > 1 else ''}" for d in scopes])
+    for col, domains in enumerate(scopes, start=1):
+        part = table[table.domains.eq(domains)].sort_values("h")
+        x = [f"h = {h}" for h in part.h]
+        for tier, key in (("hbm", "hbm_gbs"), ("ddr", "ddr_gbs")):
+            fig.add_trace(go.Bar(x=x, y=part[key], name=f"{tier.upper()} cores ({label})", legendgroup=tier,
+                                 showlegend=col == 1, marker_color=palette[tier]), row=1, col=col)
+        base = part.base_gbs.dropna()
+        if len(base):
+            fig.add_hline(y=float(base.iloc[0]), line=dict(color=palette["hbm"], width=1.5), row=1, col=col,
+                          annotation_text=f"HBM only (h = 14) {float(base.iloc[0]):.0f}", annotation_position="top left")
+            if bands and domains in bands:
+                lo, hi, text = bands[domains]
+                fig.add_hrect(y0=lo * float(base.iloc[0]), y1=hi * float(base.iloc[0]), fillcolor=palette["range"],
+                              opacity=0.6, line_width=0, layer="below", row=1, col=col)
+        if "quadrant_ref" in part and part.quadrant_ref.notna().any():
+            fig.add_trace(go.Scatter(x=x, y=part.quadrant_ref, mode="markers", name="Quadrant reference",
+                                     marker=_ref_marker(palette, 12)), row=1, col=col)
+    fig.update_layout(barmode="stack")
+    return _figure_style(fig, title, "HBM cores per domain (the rest read local DDR)", f"Useful GB/s ({label})")
+
+
+def q1b_figure(q1b: pd.DataFrame, palette: Mapping[str, str], label: str = "measured"):
+    """Q1b: each domain's 14-core local HBM read, with the G1 band (±5% of s0d0)."""
+
+    import plotly.graph_objects as go
+
+    base = float(q1b[q1b.domain.eq("s0d0")].gbs.iloc[0]) if q1b.domain.eq("s0d0").any() else None
+    fig = go.Figure()
+    if base:
+        _band(fig, palette, 0.95 * base, 1.05 * base, label="G1: within 5% of s0d0 (estimated)")
+    fig.add_trace(go.Bar(x=q1b.domain, y=q1b.gbs, marker_color=palette["hbm"], name=f"SNC4 local HBM ({label})",
+                         error_y=_errors(q1b)))
+    fig = _figure_style(fig, "Q1b · 14 cores of every domain on its local HBM", "Domain", f"Useful GB/s ({label})",
+                        height=440)
+    fig.update_yaxes(range=[0, 1.15 * float(q1b.high.max())])
+    return fig
+
+
+def q4b_figure(matrix: pd.DataFrame, all_domains: pd.DataFrame, palette: Mapping[str, str], label: str = "measured"):
+    """Q4b: the 4x4 cross-tile read matrix (ratio to the reader's local read, GB/s in the cells) and the four
+    domains crossing tiles at once against the anchor."""
+
+    import plotly.graph_objects as go
+    from plotly.subplots import make_subplots
+
+    cols = 2 if all_domains is not None and len(all_domains) else 1
+    fig = make_subplots(rows=1, cols=cols, column_widths=[0.62, 0.38][:cols] if cols == 2 else None,
+                        subplot_titles=["14 cores of a domain reading one tile's HBM", "4 domains at once, ÷ anchor"][:cols],
+                        horizontal_spacing=0.16)
+    readers = [f"s0d{i}" for i in range(4)]
+    grid = matrix.pivot_table(index="reader", columns="target_tile", values="ratio").reindex(index=readers, columns=range(4))
+    gbs = matrix.pivot_table(index="reader", columns="target_tile", values="gbs").reindex(index=readers, columns=range(4))
+    text = [[("" if pd.isna(g) else f"{g:.0f} GB/s<br>{r:.2f} ×") for g, r in zip(gr, rr)]
+            for gr, rr in zip(gbs.values, grid.values)]
+    fig.add_trace(go.Heatmap(z=grid.values, x=[f"HBM of tile {j}" for j in range(4)], y=readers, text=text,
+                             texttemplate="%{text}", textfont=dict(size=13), zmin=0.4, zmax=1.0,
+                             colorscale=[[0, "#FFFFFF"], [1, palette["hbm"]]],
+                             colorbar=dict(title="÷ local", x=0.55 if cols == 2 else 1.02, len=0.8)), row=1, col=1)
+    fig.update_yaxes(autorange="reversed", row=1, col=1)
+    if cols == 2:
+        _band(fig, palette, 0.55, 0.80, -0.5, len(all_domains) - 0.5, row=1, col=2, label="G4")
+        fig.add_trace(go.Bar(x=[f"tile + {n}" for n in all_domains.offset], y=all_domains.ratio, marker_color=palette["hbm"],
+                             name=f"SNC4 ({label}) ÷ anchor (derived)", showlegend=False), row=1, col=2)
+        fig.update_yaxes(range=[0, 1.1], row=1, col=2)
+    return _figure_style(fig, "Q4b · cross-tile HBM reads on socket 0 (ratios derived)", "", "", height=520)
+
+
+def q6b_figure(q6b: pd.DataFrame, palette: Mapping[str, str], label: str = "measured"):
+    """Q6b: idle latency from s0d0 to local and tile + 1..3, HBM and DDR."""
+
+    import plotly.graph_objects as go
+
+    fig = go.Figure()
+    local = q6b[q6b.tier.eq("hbm") & q6b.offset.eq(0)]
+    if len(local):
+        base = float(local.latency_ns.iloc[0])
+        _band(fig, palette, base + 5, base + 25, label="G3: local HBM + 5–25 ns (estimated)")
+    for tier in ("hbm", "ddr"):
+        part = q6b[q6b.tier.eq(tier)].sort_values("offset")
+        fig.add_trace(go.Bar(x=["local" if o == 0 else f"tile + {o}" for o in part.offset], y=part.latency_ns,
+                             name=f"{tier.upper()} ({label})", marker_color=palette[tier],
+                             error_y=_errors(part, "latency_ns", "latency_low", "latency_high")))
+    fig.update_layout(barmode="group")
+    return _figure_style(fig, "Q6b · idle dependent-load latency from s0d0", "Target node", f"ns per load ({label})",
+                         height=460)
+
+
+def _page_color(palette, share):
+    if not _present(share):
+        return palette["quadrant"]
+    return palette["hbm"] if share >= 0.95 else palette["ddr"] if share <= 0.05 else palette["hybrid"]
+
+
+def q10_figure(q10: pd.DataFrame, palette: Mapping[str, str], label: str = "measured"):
+    """Q10: every placement's useful GB/s, coloured by where its pages were (HBM, DDR, both)."""
+
+    import plotly.graph_objects as go
+    from plotly.subplots import make_subplots
+
+    scopes = [s for s in ("domain", "socket", "node") if s in set(q10.scope)]
+    heights = [max(1, int(q10.scope.eq(s).sum())) for s in scopes]
+    fig = make_subplots(rows=len(scopes), cols=1, row_heights=heights, vertical_spacing=0.08,
+                        subplot_titles=[{"domain": "One domain, 14 cores", "socket": "Socket 0, 56 cores",
+                                         "node": "Both sockets, 112 cores"}[s] for s in scopes])
+    shown = set()
+    for i, scope in enumerate(scopes, start=1):
+        part = q10[q10.scope.eq(scope)]
+        for _, row in part.iterrows():
+            color = _page_color(palette, row["hbm_page_share"])
+            key = {palette["hbm"]: "pages on HBM", palette["ddr"]: "pages on DDR",
+                   palette["hybrid"]: "pages on HBM + DDR"}.get(color, "pages not recorded")
+            fig.add_trace(go.Bar(y=[row["placement"]], x=[row["gbs"]], orientation="h", marker_color=color, name=key,
+                                 legendgroup=key, showlegend=key not in shown, text=[f"{row['ratio']:.2f} ×"],
+                                 textposition="outside", cliponaxis=False,
+                                 error_x=dict(type="data", array=[max(0, row["high"] - row["gbs"])],
+                                              arrayminus=[max(0, row["gbs"] - row["low"])], thickness=1.2, width=3)),
+                          row=i, col=1)
+            shown.add(key)
+        fig.update_yaxes(autorange="reversed", row=i, col=1)
+    fig = _figure_style(fig, "Q10 · software placement (bar text: ratio to the scope's reference, derived)",
+                        "", "", height=220 + 46 * len(q10))
+    fig.update_xaxes(title_text=f"Useful GB/s ({label})", row=len(scopes), col=1)
+    fig.update_layout(margin=dict(l=330, r=90))
+    return fig
+
+
+def q11_figure(q11: pd.DataFrame, palette: Mapping[str, str], label: str = "measured"):
+    """Q11: where the pages of each capacity case went (stacked shares) and its rate over the fitting case."""
+
+    import plotly.graph_objects as go
+    from plotly.subplots import make_subplots
+
+    labels = [f"{r.gib} GiB · {r.placement}" for r in q11.itertuples()]
+    fig = make_subplots(rows=1, cols=2, shared_yaxes=True, column_widths=[0.55, 0.45], horizontal_spacing=0.04,
+                        subplot_titles=[f"Pages ({label})", "÷ the fitting case (derived)"])
+    whole = q11.local_hbm_page_share.isna()
+    socket_hbm = (1 - q11.ddr_page_share.astype(float)).where(whole)
+    for key, name, color, values in (
+            ("local_hbm_page_share", "own HBM node", palette["hbm"], q11.local_hbm_page_share.astype(float)),
+            ("other_hbm_share", "other HBM nodes", tint(palette["hbm"], 0.45), q11.other_hbm_share.astype(float)),
+            ("socket_hbm", "socket's HBM nodes (one process, no single own node)", tint(palette["hbm"], 0.7), socket_hbm),
+            ("ddr_page_share", "DDR", palette["ddr"], q11.ddr_page_share.astype(float))):
+        if values.isna().all():
+            continue
+        fig.add_trace(go.Bar(y=labels, x=values, orientation="h", name=name, marker_color=color), row=1, col=1)
+    fig.add_trace(go.Scatter(y=labels, x=q11.ratio, mode="markers", marker=dict(size=12, color=palette["hbm"]),
+                             name=f"useful GB/s ratio"), row=1, col=2)
+    fig.add_vline(x=1, line=dict(color=palette["quadrant"], width=1, dash="dot"), row=1, col=2)
+    fig.update_layout(barmode="stack")
+    fig.update_xaxes(tickformat=".0%", row=1, col=1)
+    fig = _figure_style(fig, "Q11 · capacity beyond one HBM node", "", "", height=200 + 60 * len(q11))
+    fig.update_yaxes(autorange="reversed")
+    fig.update_layout(margin=dict(l=330))
+    return fig
+
+
+def comparison_figure(comparison: pd.DataFrame, palette: Mapping[str, str]):
+    """SNC4 over its Quadrant reference per case (derived): the ±5% band and each case's confound bound."""
+
+    import plotly.graph_objects as go
+
+    rows = comparison[comparison.verdict.ne(VERDICT_NO_REFERENCE) & comparison.same_as.isna()
+                      & comparison.ratio.notna()].reset_index(drop=True)
+    fig = go.Figure()
+    fig.add_vrect(x0=0.95, x1=1.05, fillcolor=palette["range"], opacity=0.6, line_width=0, layer="below",
+                  annotation_text="±5%", annotation_position="top left")
+    for r in rows.itertuples():
+        b = r.confound_bound if math.isfinite(r.confound_bound) else None
+        if b:
+            fig.add_shape(type="line", x0=1 - b, x1=1 + b, y0=r.name, y1=r.name,
+                          line=dict(color=palette["quadrant"], width=4), opacity=0.45, layer="below")
+    for tier in ("hbm", "ddr"):
+        part = rows[rows.tier.eq(tier)]
+        if len(part):
+            fig.add_trace(go.Scatter(x=part.ratio, y=part.name, mode="markers", name=f"SNC4 {tier.upper()} ÷ reference",
+                                     marker=dict(size=10, color=palette[tier]),
+                                     customdata=part.verdict, hovertemplate="%{y}: %{x:.3f} (%{customdata})"))
+    fig.add_trace(go.Scatter(x=[None], y=[None], mode="lines", line=dict(color=palette["quadrant"], width=4),
+                             name="confound bound (estimated); unbounded confounds not drawn"))
+    fig = _figure_style(fig, "SNC4 against the Quadrant reference (ratio derived from measured values)",
+                        "SNC4 ÷ Quadrant reference", "", height=max(420, 140 + 24 * len(rows)))
+    fig.update_yaxes(autorange="reversed")
+    fig.update_layout(margin=dict(l=330))
+    return fig
