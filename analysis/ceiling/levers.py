@@ -38,7 +38,7 @@ REFERENCE = {
     "mix": "mix_read_random",
     "cores": "cores_56_close",
     "conc": lambda name: f"cores_{name.split('_')[1]}_close",
-    "heat": lambda name: {"heat_28_fma": "heat_28_idle", "heat_56_s1fma": "cores_56_close"}.get(name, "heat_42_idle"),
+    "heat": lambda name: {"heat_28_fma": "heat_28_idle", "heat_28_idle": "heat_28_idle", "heat_56_s1fma": "cores_56_close"}.get(name, "heat_42_idle"),
     "pages": "pages_8g",
     "tiers": "cores_56_close",
 }

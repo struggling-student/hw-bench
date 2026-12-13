@@ -6,8 +6,9 @@
 
 Points (all measured):
 
-* **launch points**: one per accepted launch of ``launches.py`` with 56 HBM-reading cores on socket 0 and PCU power
-  clipping >= 95% in its steady intervals (the clipped line), grouped by traffic family (``read``; ``mix kR nt``
+* **launch points**: one per accepted launch of ``launches.py`` with 56 HBM-reading cores on socket 0, PCU power
+  clipping >= 95% in its steady intervals (the clipped line) and controller bytes at least 95% of useful bytes
+  (arrays small enough to be partly served from L3 are left out), grouped by traffic family (``read``; ``mix kR nt``
   with R reads per non-temporal write; ``mix kR reg`` with ordinary stores);
 * **burst points**: every 11.6 ms interval of the burst block's 56-core configurations from 30 ms after the onset to
   the end of the burst with more than 300 GB/s of controller traffic (onset intervals are a mixture of idle and
@@ -33,6 +34,7 @@ import burst as burst_mod  # noqa: E402
 import launches  # noqa: E402
 
 CLIPPED = 0.95
+CACHE_SERVED = 0.95  # controller bytes below this share of useful bytes: part of the traffic hits in L3
 FULL_CORES = 56
 TARGET_GHZ = 2.5
 REFERENCES = {"Intel 'up to' 1 TB/s": 1000.0, "HMAT (firmware table)": 869.0, "Reguly et al. (measured)": 820.0,
@@ -62,6 +64,8 @@ def launch_points(campaigns: list[Path]) -> list[dict]:
                 continue
             if (row.get("ddr_rd_s0") or 0) > 0.05 * (row.get("ctrl_s0") or 0):
                 continue  # HBM points only
+            if row.get("useful_gbs") and row["ctrl_s0"] < CACHE_SERVED * row["useful_gbs"]:
+                continue  # part of the array is served from L3 (small arrays): not on the memory line
             points.append(dict(source="launch", campaign=directory.name, label=row["label"], family=family(row),
                                init=row.get("init"), ghz=row["uncore_ghz_s0"], ctrl=row["ctrl_s0"],
                                kernel_gbs=row.get("kernel_gbs"), pkg_w=row.get("pkg_w_s0"),
