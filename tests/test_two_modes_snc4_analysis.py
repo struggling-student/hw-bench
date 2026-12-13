@@ -677,7 +677,11 @@ def test_g16_g17_and_the_q1c_table():
     partly = g16(_q1c_cases({**Q1C_Q1, 3: 48.0, 5: 49.8, 6: 59.5}), {}, bounds["G16"])
     assert (partly.verdict, partly.in_range) == ("held", False) and partly.miss.startswith("k = 3 48.0 GB/s is 3.0")
     failed = g16(_q1c_cases({**Q1C_Q1, 3: 40.0, 5: 66.0, 6: 67.0}), {}, bounds["G16"])
-    assert failed.verdict == "failed" and "+26.2 GB/s from k = 4 until saturation, not about 10" in failed.reason
+    # the step size is the numeric part: a 26 GB/s step misses it, the drop between k = 2 and 4 still holds
+    assert (failed.verdict, failed.in_range) == ("held", False)
+    assert "+26.2 GB/s from k = 4 until saturation, not about 10" in failed.miss
+    no_drop = g16(_q1c_cases({**Q1C_Q1, 3: 56.0, 4: 74.0, 5: 84.0, 6: 94.0}), {}, bounds["G16"])
+    assert no_drop.verdict == "failed" and "does not drop" in no_drop.reason
     # The step that ends at saturation is capped by it and not counted.
     capped = g16(_q1c_cases({**Q1C_Q1, 3: 40.0, 5: 49.8, 6: 59.5}), {}, bounds["G16"])  # 59.5 → 68.2: capped
     assert capped.verdict == "held" and "to k = 7" not in capped.measured

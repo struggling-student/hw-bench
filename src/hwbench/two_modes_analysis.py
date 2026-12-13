@@ -3686,19 +3686,24 @@ def _g16(c, t, b):
     about = all(_within(d, b["step"]) for _, d in steps) and bool(steps)
     if not steps:  # saturated in the first step: that step is the evidence
         steps = [(5, rates[5] - rates[4])]
-    holds = drop and about
-    in_range = all(_within(rates[k], b[f"k{k}"]) for k in (3, 5, 6))
+    # The qualitative claim is the drop between k = 2 and 4; "about 10 GB/s per added core" is a number, rated with
+    # the frozen k ranges (the lead's call, logged 21:45): ranges inside and steps in 8-12 together make the range.
+    holds = drop
+    ranges = all(_within(rates[k], b[f"k{k}"]) for k in (3, 5, 6))
+    in_range = ranges and about
     measured = (", ".join(f"k = {k}: {rates[k]:.1f}" for k in (2, 3, 4, 5, 6, 7)) + f" GB/s (saturation "
                 f"{saturation:.1f}); per core k = 2 {per_core[2]:.1f}, k = 4 {per_core[4]:.1f}; added per core "
                 + ", ".join(f"to k = {k} {d:+.1f}" for k, d in steps) + " GB/s")
-    if holds:
-        reason = "per-core rate drops from k = 2 to 4 and each core adds 8–12 GB/s from k = 4 until saturation"
-    elif not drop:
+    if not drop:
         reason = "the per-core rate does not drop by 5% between k = 2 and k = 4"
+    elif in_range:
+        reason = "per-core rate drops from k = 2 to 4 and each core adds 8–12 GB/s from k = 4 until saturation"
     else:
-        reason = ("an added core gives " + ", ".join(f"{d:+.1f}" for _, d in steps) + " GB/s from k = 4 until "
-                  "saturation, not about 10 (8–12, the band set before ghybrid ran)")
+        reason = "per-core rate drops from k = 2 to 4 (the statement holds)"
     misses = [f"k = {k} {m}" for k in (3, 5, 6) if (m := _miss(rates[k], b[f"k{k}"], "GB/s", 1))]
+    if not about:
+        misses.append("an added core gives " + ", ".join(f"{d:+.1f}" for _, d in steps)
+                      + " GB/s from k = 4 until saturation, not about 10 (8–12, the band set before ghybrid ran)")
     return _Outcome(measured, HELD if holds else FAILED, in_range, reason, miss="; ".join(misses) or None)
 
 
