@@ -413,19 +413,23 @@ def block_launch_order(topo: dict[str, Any], block: str) -> list[tuple[int, str]
 # --------------------------------------------------------------------------- estimates
 #: Wall-time model of one launch (seconds, estimated): six 2 s windows, each started 250 ms after the
 #: last participant is ready; process start, shared-window sync, residency read and result collection
-#: plus the perf session's start (it waits for "Events disabled") and stop; the turbostat sampler's
-#: stop, which waits for the end of its 5 s chunk (2.5 s on average; flat-usmoke-20261020T201307Z);
-#: the gap between launches (flat-ustreams-20261019T205225Z: 0.9 s); first touch at 2 GB/s per thread
-#: (8 GiB by one thread in about 4 s, same campaign); a chase's ring set-up (flat-uloaded: +3 s).
+#: plus the perf session's start and stop; the turbostat sampler's stop; the gap between launches; first
+#: touch at 2 GB/s per thread (8 GiB by one thread in about 4 s, flat-ustreams-20261019T205225Z); a
+#: chase's ring set-up and collection.  Calibrated on the first measured launches of this campaign
+#: (snc4-twomodes_smoke-20261213T165447Z, end of last window to end of last window): every stream
+#: launch took 15.6 s, so the fixed overhead beyond the windows is about 1.7 s (the earlier model's
+#: 7.4 s assumed turbostat waits for its 5 s chunk, which it did not); a chase costs about 5 s more,
+#: shared between its own launch and the next; the per-box session costs nothing measurable.
 WINDOW_LEAD_S = 0.3
-LAUNCH_OVERHEAD_S = 4.0
-TURBOSTAT_STOP_S = 2.5
+LAUNCH_OVERHEAD_S = 0.8
+TURBOSTAT_STOP_S = 0.0
 GAP_S = 0.9
 INIT_BYTES_PER_S_PER_THREAD = 2e9
-CHASE_SETUP_S = 3.0
-BOX_SESSION_S = 1.0
-#: Per block: build and disassembly check, topology, tools probe, node state at start and end.
-SETUP_S = 180.0
+CHASE_SETUP_S = 5.0
+BOX_SESSION_S = 0.0
+#: Per block: build and disassembly check, topology, tools probe, node state at start and end (about
+#: 30 s in the same smoke block; one minute with margin).
+SETUP_S = 60.0
 
 
 def estimate_seconds(case: dict[str, Any]) -> float:

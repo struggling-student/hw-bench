@@ -685,3 +685,23 @@ def test_fetch_fails_while_the_login_alias_remains(tmp_path, line):
     done = sanitize(camp)
     assert done.returncode == 1 and "site.txt" in done.stderr
 
+
+
+def test_launch_estimates_match_the_measured_smoke_launches(both):
+    """The wall-time model against the first measured launches (snc4-twomodes_smoke-20261213T165447Z).
+
+    End of the last window to end of the last window on the node's CLOCK_MONOTONIC: every 14-core or
+    56-core stream launch took 15.6 s; the chase and the launch after it took 18.1 and 18.4 s (the
+    chase's ring set-up and its collection, about 5.3 s together). The smoke gate holds the estimate
+    within 25% of each.
+    """
+
+    cases = {c["name"]: c for c in two_modes.block_cases(both["snc4"], "smoke")}
+    for name in ("anchor_smoke_read_hbm_k14_d4_random", "smoke_read_hbm_k14_d1_random",
+                 "smoke_read_hbm_tile_k14_d1_random", "smoke_read_hbm_interleave_k14_d1_random",
+                 "smoke_read_hbm_k14_d1_boxes_random"):
+        assert abs(two_modes.estimate_seconds(cases[name]) / 15.6 - 1) <= 0.25, name
+    chase = two_modes.estimate_seconds(cases["smoke_latency_local_hbm_n00"])
+    assert abs(chase / 18.1 - 1) <= 0.25
+    stream = two_modes.estimate_seconds(cases["smoke_read_hbm_k14_d1_random"])
+    assert 4.0 <= chase - stream <= 6.5
