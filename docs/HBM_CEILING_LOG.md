@@ -31,3 +31,14 @@ campaign ids are the directory names under `data/raw/nocap/`.
 - 17:42 Anchor QA: drift vs 9 Dec E6 +3.5% (constants) / +1.1% (random): pass. Probes: perf 10 ms and turbostat 10 ms
   both work. tuned `hpc-compute` is active: likely source of the 1 µs PM QoS hold and EPB 0 (goes to the admin note).
 - 17:43 Submitted `ustreams`: job **6101227**, campaign `flat-nocap_ustreams-20261213T174304Z`.
+- 17:55 Lever blocks committed (`ac52a24`) and phase-2 predictions frozen and pushed (`86c9b97`) before any lever
+  block ran. Changes against the first plan: `tiers` narrowed to k = 4/8/14 DDR cores because the November search
+  already measured the full one-socket split (best 574 against 571 GB/s HBM-only); `cores` dropped 32 and 52 close.
+- 18:05 Kernel extensions reviewed and merged (`533cc38`, `a3f92c6`): `--seconds`, `--start-at`, `--burst`,
+  `--out`, write-only mix (`--reads 0`), read `--width/--pf/--hint/--streams`, `--thp`, spin heaters. Checked
+  against the files: only `stream_gap.c` and a new test file changed; the 97 older triad/copy/mix functions are
+  instruction-identical to the base build (disassembly); the default read keeps its loop but is now reached through a
+  function pointer (one indirect call per thread per pass). Independent check on the login node (2 threads, 8 MiB):
+  zero warnings with the campaign build line; two processes with a common `--start-at` began within 0.1 ms; spin
+  `fma` ran 0.500 s; write-only 0 wrong; burst cycles spaced exactly ON + OFF. `pytest -q`: 520 passed, 10 skipped
+  (execution tests skip on macOS).
