@@ -60,6 +60,10 @@ MANIFEST = Path("configs/two_modes.json")
 MINIMUM_LAUNCHES = 3
 #: The roughly 5% day-to-day level: a ratio within it of 1 is "no difference".
 THRESHOLD = 0.05
+#: Shares of ln(ratio) are given only when the useful / controller bytes factor is inside this band: outside
+#: it the two sides move different bytes per useful byte (another byte model, e.g. E7c's Triad against the
+#: non-temporal kernel), and the split would charge that difference to the clock and the per-GHz rate.
+BYTES_BAND = (0.98, 1.02)
 #: End markers of a campaign directory: the whole declared set ran, or the block ended early.
 COMPLETE_MARKERS = ("COMPLETED", "SYNTHETIC")
 STOP_MARKERS = ("STOPPED", "ABORT_THERMAL", "FAILED")
@@ -120,7 +124,8 @@ COLUMN_LABELS.update({
                               "decomposition_ratio", "clock_factor", "per_ghz_factor", "bytes_factor", "factor_product",
                               "residual", "mode_share", "node_share", "bytes_share", "uncore_diff_ghz",
                               "snc4_ctrl_over_useful", "quadrant_ctrl_over_useful", "triad_over_read",
-                              "read_ctrl_over_useful", "triad_ctrl_over_useful")},
+                              "read_ctrl_over_useful", "triad_ctrl_over_useful", "ctrl_over_useful",
+                              "ctrl_over_useful_low", "ctrl_over_useful_high")},
     **{k: "estimated" for k in ("confound_bound", "ref_confound_bound")},
 })
 
@@ -1778,7 +1783,12 @@ def decompose_ratio(snc4: Mapping[str, Any], quadrant: Mapping[str, Any], socket
 
     ``snc4`` needs gbs, ctrl_gbs, uncore_ghz and (optionally) ctrl_per_ghz, the median of the per-launch
     values; ``quadrant`` value, ctrl_gbs, uncore_ghz. ``residual`` = measured ratio / product − 1 checks that
-    the medians of the three factors reproduce the measured ratio. The shares split ln(ratio).
+    the medians of the three factors reproduce the measured ratio.
+
+    The shares split ln(ratio) and are given only where the split means something (:func:`shares_reason`):
+    PCU clipping ≥ 90% on both sides (``pcu_clip`` of each mapping), the bytes factor inside
+    :data:`BYTES_BAND`, and a ratio beyond 5%. Elsewhere they stay empty and ``shares_note`` says why; the
+    per-core comparison applies.
     """
 
     s_g, s_c, s_u = (_num(snc4.get(k)) for k in ("gbs", "ctrl_gbs", "uncore_ghz"))
@@ -1795,19 +1805,49 @@ def decompose_ratio(snc4: Mapping[str, Any], quadrant: Mapping[str, Any], socket
                residual=ratio / product - 1, snc4_ctrl_over_useful=s_c / s_g, quadrant_ctrl_over_useful=q_c / q_g,
                snc4_per_ghz=s_per, quadrant_per_ghz=q_c / (q_u * sockets))
     total = math.log(ratio)
-    # Shares of a difference inside the 5% threshold say nothing: left empty.
+    note = shares_reason(ratio, nbytes, _num(snc4.get("pcu_clip")), _num(quadrant.get("pcu_clip")))
+    out["shares_note"] = note
     for key, factor in (("mode_share", per_ghz), ("node_share", clock), ("bytes_share", nbytes)):
-        out[key] = math.log(factor) / total if abs(ratio - 1) >= THRESHOLD else math.nan
+        out[key] = math.log(factor) / total if not note else math.nan
     return out
 
 
-def decomposed_verdict(parts: Mapping[str, float], threshold: float = THRESHOLD) -> str:
-    """"SNC4 higher: X of the gain attributed to the mode, Y not separable" (shares of ln ratio)."""
+def shares_reason(ratio: float, bytes_factor: float, s_clip: float | None, q_clip: float | None) -> str:
+    """Why the shares of a decomposition stay empty ("" when they are given).
+
+    A share says how much of a power-limited difference sits in the clock and how much in the bytes per clock.
+    That reading needs both packages at their limit (clipping ≥ 90% on both sides) and the same bytes per
+    useful byte (bytes factor in :data:`BYTES_BAND`); a ratio within 5% has no difference to share.
+    """
+
+    if abs(ratio - 1) < THRESHOLD:
+        return "within 5%"
+    reasons = []
+    if s_clip is None or q_clip is None:
+        reasons.append("clipping not recorded on both sides")
+    elif s_clip < CLIPPED or q_clip < CLIPPED:
+        side = [f"SNC4 {s_clip:.0%}" if s_clip < CLIPPED else "", f"Quadrant {q_clip:.0%}" if q_clip < CLIPPED else ""]
+        reasons.append("not clipped on both sides (" + ", ".join(x for x in side if x) + " < 90%)")
+    if not BYTES_BAND[0] <= bytes_factor <= BYTES_BAND[1]:
+        reasons.append(f"bytes factor {bytes_factor:.3f} outside {BYTES_BAND[0]:.2f}–{BYTES_BAND[1]:.2f} "
+                       "(a different byte model)")
+    return "; ".join(reasons)
+
+
+def decomposed_verdict(parts: Mapping[str, float], threshold: float = THRESHOLD, per_core: float | None = None) -> str:
+    """"SNC4 higher: X of the gain attributed to the mode, Y not separable" (shares of ln ratio).
+
+    Without shares (``shares_note``): "SNC4 higher, not split (reason): per core r ×; can't separate mode
+    from node".
+    """
 
     ratio = parts["ratio"]
     if abs(ratio - 1) < threshold:
         return VERDICT_SAME
     word, what = ("SNC4 higher", "gain") if ratio > 1 else ("SNC4 lower", "loss")
+    if parts.get("shares_note"):
+        core = f"per core {per_core:.3f} ×; " if per_core is not None and per_core == per_core else ""
+        return f"{word}, not split ({parts['shares_note']}): {core}{VERDICT_CONFOUNDED}"
     text = (f"{word}: {parts['mode_share']:.0%} of the {what} attributed to the mode, "
             f"{parts['node_share']:.0%} not separable")
     if abs(parts["bytes_share"]) >= threshold:
@@ -1982,7 +2022,7 @@ COMPARISON_COLUMNS = [
     "verdict", "same_as", "snc4_ctrl_gbs", "quadrant_ctrl_gbs", "quadrant_total_cores", "per_core_ratio", "regime",
     "node_confound", "decomposition_reference", "decomposition_ratio", "clock_factor", "per_ghz_factor",
     "bytes_factor", "factor_product", "residual", "mode_share", "node_share", "bytes_share",
-    "decomposition_quadrant_value", "decomposition_quadrant_uncore", "uncore_diff_ghz"]
+    "decomposition_quadrant_value", "decomposition_quadrant_uncore", "uncore_diff_ghz", "shares_note"]
 DECOMPOSITION_KEYS = {"ratio": "decomposition_ratio", "clock_factor": "clock_factor", "per_ghz_factor": "per_ghz_factor",
                       "bytes_factor": "bytes_factor", "product": "factor_product", "residual": "residual",
                       "mode_share": "mode_share", "node_share": "node_share", "bytes_share": "bytes_share"}
@@ -2059,7 +2099,8 @@ def reference_comparison(cases: pd.DataFrame, reference: pd.DataFrame,
                        match_quality=ref.get("match_quality"), quadrant_campaign=ref.get("quadrant_campaign"),
                        quadrant_date=ref.get("date"), launch_method=ref.get("launch_method"),
                        confounds="; ".join(confounds), confound_bound=bound,
-                       verdict=_node_verdict(ratio, bound, case.get("launches"), parts, latency))
+                       shares_note=(parts or {}).get("shares_note"),
+                       verdict=_node_verdict(ratio, bound, case.get("launches"), parts, latency, per_core))
         rows.append(row)
     frame = pd.DataFrame(rows)
     for column in COMPARISON_COLUMNS:
@@ -2071,7 +2112,7 @@ def reference_comparison(cases: pd.DataFrame, reference: pd.DataFrame,
 
 
 def _node_verdict(ratio: float, bound: float, launches: Any, parts: Mapping[str, float] | None,
-                  latency: bool = False) -> str:
+                  latency: bool = False, per_core: float | None = None) -> str:
     """:func:`compare_verdict` with the different-node confound: beyond 5% and every bounded confound, a
     difference is split by :func:`decompose_ratio` when the counters allow, else not separable."""
 
@@ -2080,7 +2121,7 @@ def _node_verdict(ratio: float, bound: float, launches: Any, parts: Mapping[str,
         return verdict
     if parts is None or latency:
         return VERDICT_CONFOUNDED
-    return decomposed_verdict(parts)
+    return decomposed_verdict(parts, per_core=per_core)
 
 
 def is_higher(verdict: Any) -> bool:
@@ -2585,11 +2626,51 @@ def build_snc4_tables(runs: pd.DataFrame, reference: pd.DataFrame | None = None,
         decomposition=decomposition_table(comparison), node_confound=node_confound_table(comparison),
         triad_read=triad_read_table(cases, comparison, quadrant_pairs, counters),
         limitations=limitations_table(runs, comparison),
+        ctrl_useful=ctrl_useful_table(runs),
     )
     if len(tables["snc4_q5"]):
         tables["snc4_q5"] = _q5_reference(tables["snc4_q5"], comparison)
     tables["snc4_q8"] = _q8_reference(q8, comparison) if len(q8) else q8
     return tables
+
+
+#: Controller bytes per useful byte of the one-domain page interleave, and the local reads it is read against.
+CTRL_USEFUL_CASES = (
+    ("q4_read_hbm_interleave_k14_d1_thpon_random", "one domain, page interleave over the socket's 4 HBM nodes, THP on"),
+    ("q4_read_hbm_interleave_k14_d1_thpoff_random", "one domain, page interleave, THP off"),
+    ("q4_read_hbm_interleave_k56_s0_thpon_random", "56 cores, page interleave, THP on"),
+    ("q4_read_hbm_interleave_k56_s0_thpoff_random", "56 cores, page interleave, THP off"),
+    ("q4_read_hbm_local_k14_d1_random", "one domain, local HBM"),
+    *((f"q8_read_hbm_k14_dom{d}_boxes_random", f"Q8: domain s0d{d}, local HBM") for d in range(4)),
+)
+CTRL_USEFUL_COLUMNS = ["name", "case", "launches", "ctrl_over_useful", "ctrl_over_useful_low", "ctrl_over_useful_high",
+                       "label", "reading"]
+INTERLEAVE_NOTE = (
+    "measured: the one-domain page interleave moves 3–4% fewer controller bytes than useful bytes, mechanism "
+    "unknown. Not a missing HBM box: Q8 reads each domain's local HBM at ctrl/useful near 1.00 on all four "
+    "domains, and a box missing from the counters would show 7/8 on one domain. Candidate (estimated): LLC hits "
+    "in the slices of the three idle tiles, since under SNC4 a line's home slice is on its memory's tile. The "
+    "bytes factor of this case is outside 0.98–1.02, so its decomposition gives no shares.")
+
+
+def ctrl_useful_table(runs: pd.DataFrame) -> pd.DataFrame:
+    """Controller GB/s over useful GB/s of the one-domain page interleave against the local reads (derived from
+    measured rates): median of the launches and the launch [min–max]."""
+
+    if runs is None or runs.empty or "ctrl_gbs" not in runs:
+        return pd.DataFrame(columns=CTRL_USEFUL_COLUMNS)
+    rows = []
+    for name, what in CTRL_USEFUL_CASES:
+        group = runs[runs["mode"].eq("snc4") & runs.name.eq(name)]
+        values = (pd.to_numeric(group.ctrl_gbs, errors="coerce") / pd.to_numeric(group.gbs, errors="coerce")).dropna()
+        if values.empty:
+            continue
+        one_domain = "interleave_k14_d1" in name
+        rows.append(dict(name=name, case=what, launches=len(values), ctrl_over_useful=float(values.median()),
+                         ctrl_over_useful_low=float(values.min()), ctrl_over_useful_high=float(values.max()),
+                         label="derived (measured useful and controller GB/s)",
+                         reading=INTERLEAVE_NOTE if one_domain else ""))
+    return pd.DataFrame(rows, columns=CTRL_USEFUL_COLUMNS)
 
 
 LIMITATION_COLUMNS = ["limitation", "snc4", "quadrant", "label", "effect"]
@@ -2645,7 +2726,7 @@ DECOMPOSITION_COLUMNS = [
     "name", "kind", "total_cores", "regime", "snc4_value", "decomposition_quadrant_value", "decomposition_reference",
     "decomposition_ratio", "snc4_uncore_ghz", "decomposition_quadrant_uncore", "uncore_diff_ghz", "clock_factor",
     "per_ghz_factor",
-    "bytes_factor", "factor_product", "residual", "mode_share", "node_share", "bytes_share",
+    "bytes_factor", "factor_product", "residual", "mode_share", "node_share", "bytes_share", "shares_note",
     "snc4_ctrl_over_useful", "quadrant_ctrl_over_useful", "confounds", "verdict"]
 #: The cases of the factor figure: the 56-core read and Triad, and the packed 40 and 48 cores.
 DECOMPOSITION_FIGURE_CASES = (
@@ -2697,18 +2778,24 @@ def node_confound_table(comparison: pd.DataFrame) -> pd.DataFrame:
         q_value, q_u = float(r.decomposition_quadrant_value), float(r.decomposition_quadrant_uncore)
         q_c = float(r.quadrant_ctrl_gbs)
         s_c = float(r.snc4_ctrl_gbs)
+        split = not (isinstance(r.shares_note, str) and r.shares_note and r.shares_note != "within 5%")
+        attributed = ATTRIBUTED if split else f"not split ({r.shares_note}): shown, attributed to nothing"
         rows += [
             dict(base, factor="useful GB/s ratio", snc4=r.snc4_value, quadrant=q_value, value=r.decomposition_ratio,
                  label="derived (measured values)", attribution=f"reference {r.decomposition_reference}; {r.verdict}"),
             dict(base, factor="uncore clock factor", snc4=r.snc4_uncore_ghz, quadrant=q_u, value=r.clock_factor,
                  label="derived", attribution=NOT_SEPARABLE),
             dict(base, factor="controller GB/s per uncore GHz factor", snc4=s_c / float(r.snc4_uncore_ghz),
-                 quadrant=q_c / q_u, value=r.per_ghz_factor, label="derived", attribution=ATTRIBUTED),
+                 quadrant=q_c / q_u, value=r.per_ghz_factor, label="derived", attribution=attributed),
             dict(base, factor="useful / controller bytes factor", snc4=r.snc4_value / s_c, quadrant=q_value / q_c,
                  value=r.bytes_factor, label="derived", attribution="byte accounting of the kernel (neither)"),
             dict(base, factor="product of the three factors", snc4=None, quadrant=None, value=r.factor_product,
                  label="derived", attribution=f"residual against the measured ratio {r.residual:+.2%}"),
         ]
+        if not split:
+            rows.append(dict(base, factor="useful GB/s per core", snc4=r.snc4_value / r.total_cores,
+                             quadrant=r.quadrant_value / r.quadrant_total_cores, value=r.per_core_ratio,
+                             label="derived", attribution=f"{VERDICT_CONFOUNDED} (no shares: {r.shares_note})"))
         if r.regime == "clipped" and r.kind == "read" and r.question != ANCHOR_QUESTION:
             rows.append(dict(base, factor=P3F_ROW, snc4=r.snc4_uncore_ghz, quadrant=q_u, value=r.uncore_diff_ghz,
                              label="derived (measured clocks)",
@@ -2859,6 +2946,8 @@ def _mode_part(row: Mapping[str, Any]) -> str:
 
     if row.get("verdict") == VERDICT_SAME:
         return "same"
+    if isinstance(row.get("shares_note"), str) and row["shares_note"]:
+        return "not separable"
     factor = _num(row.get("per_ghz_factor"))
     if not (is_higher(row.get("verdict")) or is_lower(row.get("verdict"))) or factor is None:
         return "not separable"

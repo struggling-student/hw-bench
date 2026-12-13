@@ -117,8 +117,8 @@ def test_reference_comparison_joins_by_name_and_alias_and_labels_missing():
 
 
 def test_decompose_ratio_reproduces_the_measured_ratio():
-    snc4 = dict(gbs=691.4, ctrl_gbs=687.1, uncore_ghz=1.738, ctrl_per_ghz=395.0)
-    quadrant = dict(value=571.19, ctrl_gbs=568.51, uncore_ghz=1.61)
+    snc4 = dict(gbs=691.4, ctrl_gbs=687.1, uncore_ghz=1.738, ctrl_per_ghz=395.0, pcu_clip=1.0)
+    quadrant = dict(value=571.19, ctrl_gbs=568.51, uncore_ghz=1.61, pcu_clip=0.99)
     parts = tm.decompose_ratio(snc4, quadrant)
     assert parts["clock_factor"] == pytest.approx(1.738 / 1.61)
     assert parts["per_ghz_factor"] == pytest.approx(395.0 / (568.51 / 1.61))
@@ -132,9 +132,27 @@ def test_decompose_ratio_reproduces_the_measured_ratio():
     verdict = tm.decomposed_verdict(parts)
     assert verdict.startswith("SNC4 higher: 59% of the gain attributed to the mode, 40% not separable")
     assert tm.decomposed_verdict(dict(ratio=1.02)) == tm.VERDICT_SAME
-    low = tm.decompose_ratio(dict(gbs=500.0, ctrl_gbs=500.0, uncore_ghz=1.61), quadrant)
+    low = tm.decompose_ratio(dict(gbs=500.0, ctrl_gbs=500.0, uncore_ghz=1.61, pcu_clip=0.95), quadrant)
     assert tm.decomposed_verdict(low).startswith("SNC4 lower:") and "of the loss" in tm.decomposed_verdict(low)
-    assert math.isnan(tm.decompose_ratio(dict(gbs=580.0, ctrl_gbs=578.0, uncore_ghz=1.6), quadrant)["mode_share"])
+    same = tm.decompose_ratio(dict(gbs=580.0, ctrl_gbs=578.0, uncore_ghz=1.6, pcu_clip=1.0), quadrant)
+    assert math.isnan(same["mode_share"]) and same["shares_note"] == "within 5%"
+
+
+def test_shares_only_when_clipped_on_both_sides_and_the_byte_model_matches():
+    quadrant = dict(value=225.0, ctrl_gbs=224.0, uncore_ghz=2.44, pcu_clip=0.0)
+    # The one-domain page interleave: unclipped, ctrl/useful 0.967 against 0.996: bytes factor 1.030.
+    parts = tm.decompose_ratio(dict(gbs=191.0, ctrl_gbs=184.7, uncore_ghz=2.49, pcu_clip=0.0), quadrant)
+    assert all(math.isnan(parts[k]) for k in ("mode_share", "node_share", "bytes_share"))
+    assert "not clipped on both sides (SNC4 0%, Quadrant 0% < 90%)" in parts["shares_note"]
+    assert "bytes factor 1.030 outside 0.98–1.02" in parts["shares_note"]
+    verdict = tm.decomposed_verdict(parts, per_core=0.849)
+    assert verdict.startswith("SNC4 lower, not split (") and verdict.endswith("per core 0.849 ×; " + tm.VERDICT_CONFOUNDED)
+    partly = tm.shares_reason(1.09, 1.0, 0.60, 0.99)
+    assert partly == "not clipped on both sides (SNC4 60% < 90%)"
+    assert tm.shares_reason(1.09, 1.0, None, 0.99) == "clipping not recorded on both sides"
+    # Clipped on both sides, but a different byte model (Triad against the non-temporal kernel).
+    assert tm.shares_reason(1.12, 0.969, 0.99, 0.99) == "bytes factor 0.969 outside 0.98–1.02 (a different byte model)"
+    assert tm.shares_reason(1.21, 1.002, 0.99, 0.99) == ""
 
 
 def test_comparison_splits_a_difference_when_both_sides_have_counters():
@@ -451,7 +469,9 @@ def test_cross_mode_predictions_follow_the_confound_rule():
     out = run("P2a", 620.0)  # +8.6%: beyond 5% but inside the 9.7% campaign spread
     assert (out.verdict, out.reason) == ("inconclusive", tm.VERDICT_CONFOUNDED)
     assert run("P1a", 700.0, 222.0).verdict == "held"
-    assert run("P1a", 700.0, 180.0).verdict == "failed"  # same clock, fewer bytes per GHz
+    # Unclipped: no shares, so a lower per-GHz rate is not attributed; the per-core comparison applies.
+    out = run("P1a", 700.0, 180.0)
+    assert out.verdict == "inconclusive" and "not split" in out.measured
     with pytest.raises(tm._Missing, match="Quadrant-only"):
         run("P3a", 700.0)
 
@@ -582,3 +602,15 @@ def test_energy_scope_names_both_packages_when_cpus_and_memory_differ():
     assert tm.energy_scope([0], [0, 1]) == "both packages: CPU socket 0, memory sockets 0 and 1"
     assert tm.energy_scope([0, 1], [0, 1]) == "both packages: CPUs on both sockets"
     assert tm.energy_scope([], [1]) == ""
+
+
+def test_ctrl_useful_table_marks_the_one_domain_interleave():
+    runs = pd.DataFrame([dict(mode="snc4", name=n, gbs=g, ctrl_gbs=c) for n, g, c in (
+        ("q4_read_hbm_interleave_k14_d1_thpon_random", 191.0, 184.3), ("q4_read_hbm_interleave_k14_d1_thpon_random", 190.0, 183.4),
+        ("q8_read_hbm_k14_dom0_boxes_random", 223.0, 222.8))])
+    out = tm.ctrl_useful_table(runs).set_index("name")
+    one = out.loc["q4_read_hbm_interleave_k14_d1_thpon_random"]
+    assert one.launches == 2 and one.ctrl_over_useful_low == pytest.approx(184.3 / 191.0)
+    assert "mechanism unknown" in one.reading and "Candidate (estimated)" in one.reading
+    assert out.loc["q8_read_hbm_k14_dom0_boxes_random"].reading == ""
+    assert tm.ctrl_useful_table(pd.DataFrame()).empty
