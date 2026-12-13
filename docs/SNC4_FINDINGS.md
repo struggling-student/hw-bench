@@ -165,3 +165,24 @@ Least certain:
 2. **The mechanism of the hybrid interference** (section 6). The effect is measured and repeated; the queue-occupancy
    reading has no counter behind it.
 3. **The mechanism of the DDR step at 2–4 cores** (section 5). The effect is measured; its cause is open.
+
+## Quadrant runs needed
+
+124 SNC4 cases have no same-protocol Quadrant counterpart (`comparison.csv`, verdict "no reference"; the run each one
+needs is in `analysis/two_modes/quadrant_reference.csv`, column `needed_quadrant_run`). Eight of them, the cross-tile
+roles, have none possible. By value, most valuable first:
+
+1. **hbm13 back in Quadrant, anchor + Q3 at 56 cores + Q5 + Q6 idle.** This is the only run that removes the node
+   confound behind every cross-mode GB/s and latency difference (section 9). It needs the node reconfigured (BIOS),
+   so it is Lucian's call. About 1 h.
+2. **Q3 core-count ladder on Quadrant** (39 cases): the same CPU sets as SNC4's k = 4…12 × 1–4 domains and the packed
+   16/24/40 layouts, on the socket's HBM node. This rates P3a and the "no reduced k beats 14" claim in both modes.
+3. **Counters on both sides for Q4 cross-socket and the Q5 Triad.** The Quadrant cross-socket read (112 GB/s) and
+   two-socket Triad (`flat-thesis-20261011T183750Z`) have no uncore counters, so their gaps (0.36 × and 1.29 ×) cannot
+   be decomposed.
+4. **Q6 loaded latency and Q7 data pattern with the SNC4 neighbour sets** (14 cases), for P6c and P7 in both modes.
+5. **Q9/Q9b hybrid and Q10 placement analogues** (15 cases): an HBM + DDR split per socket and the one-process
+   policies on Quadrant's single HBM node per socket. They would show whether the hybrid interference (section 6) is
+   an SNC4 effect or a property of the shared request path.
+6. **Q11 spill** has no direct analogue (Quadrant's HBM node is 64 GiB). A 70 GiB `--preferred` on one socket would
+   show where Quadrant spills.
