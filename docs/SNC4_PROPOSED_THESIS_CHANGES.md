@@ -19,7 +19,7 @@ the observations consistent with a mode effect listed separately and labelled es
 - **Evidence.** `analysis/two_modes/quadrant_node_states.csv` (every cited Flat campaign on hbm14, 4 NUMA nodes); the
   SNC4 topology records (16 nodes, SLIT 10/12/21 DDR, 13/14/23 HBM).
 
-## 2. Socket bandwidth depends on the clustering mode (summary "Steady bandwidth", claims row 2)
+## 2. Socket bandwidth under SNC4 on hbm13, mode and node not separable (summary "Steady bandwidth", claims row 2)
 
 - **Change.** After the HBM 56-core rate, add one sentence. Under SNC4, with one process per domain bound to its own
   HBM node, socket 0 reads 691–702 GB/s (m, block medians) at the same locked PL1 350 W and with the PCU clipping 100%, against 571
@@ -35,16 +35,18 @@ the observations consistent with a mode effect listed separately and labelled es
   Do not state a mode share. The per-GHz factor also varies by 5–11% between the two sockets of hbm13.
 - **Unclipped.** One domain alone reads about like Quadrant's 14 cores: 222 against 225 GB/s (m). That compares one
   local stack with a hash over four, so it does not show the chips are alike.
-- **Why it matters.** It narrows "the HBM plateau is set by power" to "the plateau is set by power **and** by how far
-  each line travels on the mesh". Quadrant's hash sends most lines to another tile.
+- **Why it matters.** The thesis treats the HBM plateau as set by power. On hbm13 the same power limit gives a higher
+  plateau under SNC4. A candidate (e), not a finding: the share of each line's path that crosses tiles under
+  Quadrant's hash. It cannot be separated from the node here.
 
 ## 3. The "defensible mechanism" paragraph can name the mesh
 
 - **Passage.** Summary, "Defensible mechanism" ("… They leave the relative roles of mesh links, controller queues
   and component-level power unresolved").
 - **Change.** Keep the power-limit statement and add the SNC4 control, worded as consistent with, not proof of. At
-  similar package power (357–363 W), SNC4 on hbm13 moves 1.04–1.17× (read, per socket) and about 1.27× (Triad, socket 0)
-  more controller bytes per uncore cycle than Quadrant on hbm14 (d). That is consistent with mesh distance being part
+  similar package power (361–363 W, Slurm campaigns on both nodes), the SNC4 read on hbm13 moves 1.04–1.17× (per
+  socket) more controller bytes per uncore cycle than the Quadrant read on hbm14 (d). (The Triad's 1.27× rests on a
+  one-launch SSH reference and is not used.) That is consistent with mesh distance being part
   of the cost per byte under clipping, but the two nodes' chips differ (hbm13's own sockets differ by 5–11% per
   cycle, and the quantity moves about 3.5% with die temperature within one case), so the mesh role is suggested, not
   isolated.
@@ -75,9 +77,10 @@ the observations consistent with a mode effect listed separately and labelled es
 
 - **Change.** Add as SNC4 controls:
   - cross-socket HBM read with one domain's 14 cores: 40.4 GB/s (m) against Quadrant's 112 GB/s on the same CPUs;
-  - cross-tile: 0.53–0.65× local (m), in three classes that SLIT (14 for every pair) does not show: row neighbour
-    140–143 GB/s, column neighbour 126, diagonal 121; with all four domains crossing at once 0.38–0.47×;
-  - page interleave over the socket's 4 HBM nodes: 0.54–0.62× local at 56 cores (m), with THP off 13% faster than
+  - cross-tile: 0.53–0.65× local (m), in classes that SLIT (14 for every pair) does not show: row neighbour
+    140–143 GB/s, column neighbour 126, diagonal 121 (two classes under the 5% rule; idle DDR latency separates
+    three); with all four domains crossing at once 0.38–0.47×;
+  - page interleave over the socket's 4 HBM nodes: 0.55–0.62× local at 56 cores (m), with THP off 13% faster than
     THP on.
 - **Label.** The cross-socket gap stays "cannot separate mode from node" (no counters on both sides). One remote HBM
   stack against a hashed remote socket is the candidate mechanism (e).
@@ -106,7 +109,7 @@ the observations consistent with a mode effect listed separately and labelled es
 - **Hybrid split:** on one unclipped domain 12 HBM + 2 DDR cores read 1.07× HBM-only (m); under the socket clip no
   split beats HBM-only (h = 13 0.997×). This refines the thesis's hybrid result to "helps only when not power-bound".
 - **Who places pages (Q10):** one process with `--membind` over the 4 HBM nodes and per-thread first touch equals 4
-  bound processes (692 against 691 GB/s, m); one HBM node gives 123, page interleave 381–433, DDR without policy 267.
+  bound processes (692 against 691 GB/s, m); one HBM node gives 123, page interleave 381–432, DDR without policy 267.
 - **Capacity spill (Q11):** `--preferred` to a 16 GiB HBM node spills to the next tile's HBM, not DDR (page counts in
   the records), at no cost up to 28 GiB for 14 cores (1.04–1.05× local).
 - Full list in `docs/SNC4_FINDINGS.md`.
