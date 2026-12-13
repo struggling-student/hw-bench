@@ -122,7 +122,7 @@ if not listed:
 SECTION_TABLES = ['cases', 'comparison', 'drift', 'audit_blocks', 'node_state', 'snc4_q1', 'snc4_q2', 'snc4_q3', 'rank_q3',
                   'snc4_q4', 'q4_thp', 'snc4_q5', 'snc4_q6', 'snc4_q7', 'snc4_q8', 'q8_shares', 'q9', 'q1b', 'q4b',
                   'q4b_all', 'q6b', 'q9b', 'q10', 'q11', 'decomposition', 'node_confound', 'triad_read', 'limitations',
-                  'ctrl_useful', 'q1c']
+                  'ctrl_useful', 'q1c', 'q4b_classes', 'q9_members']
 if listed:
     for name, frame in dict(launches=runs, acceptance=audit_all, predictions=predictions,
                             labels=tm.label_table(*tables.values(), predictions, synthetic=SYNTHETIC),
@@ -358,6 +358,16 @@ if ready(q4b, 'Q4b (block gtile)'):
     if len(tables['q4b_all']):
         table(tables['q4b_all'])
     figure(tm.q4b_figure(q4b, tables['q4b_all'], PALETTE, LABEL), 'q4b_cross_tile_matrix')
+    classes = tables['q4b_classes']
+    if len(classes):
+        say('**By pair of tiles.** Reader i and tile j fall in class i XOR j: the diagonal and the three ways to pair '
+            'the four tiles. `slit` is the firmware distance from the reader\'s CPU node to the tile\'s HBM node.')
+        table(classes.drop(columns=['names']))
+        cross = classes[classes.pair_class.ne(tm.Q4B_CLASSES[0])]
+        say('Cross-tile classes (measured): ' + '; '.join(
+            f"{r.pair_class} {r.gbs_min:.0f}–{r.gbs_max:.0f} GB/s ({r.ratio_min:.2f}–{r.ratio_max:.2f} × local)"
+            for r in cross.itertuples()) + f". SLIT {', '.join(sorted(set(cross.slit)))} for every cross-tile pair: "
+            'the firmware table does not see the three classes.')
 """),
         md("""### Q6b. Does cross-tile latency depend on which tile?
 

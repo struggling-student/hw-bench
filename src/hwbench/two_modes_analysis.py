@@ -130,6 +130,8 @@ COLUMN_LABELS.update({
                               "effective_latency_ns", "mixed_per_core", "alone_per_core", "mixed_over_alone",
                               "slowdown")},
     **{k: "estimated" for k in ("confound_bound", "ref_confound_bound", "mechanism", "lines_per_core")},
+    **{k: "measured" for k in ("gbs_min", "gbs_max", "gbs_median", "node_gib", "alone_pcu_clip", "alone_uncore_ghz")},
+    **{k: "derived" for k in ("ratio_min", "ratio_max")},
 })
 
 
@@ -2488,6 +2490,44 @@ def q4b_matrix(cases: pd.DataFrame) -> pd.DataFrame:
     return frame
 
 
+Q4B_CLASSES = {0: "local (diagonal)", 1: "tiles 0↔1, 2↔3", 2: "tiles 0↔2, 1↔3", 3: "tiles 0↔3, 1↔2"}
+
+
+def q4b_classes(matrix: pd.DataFrame, slit: Sequence[Sequence[int]] | None = None) -> pd.DataFrame:
+    """Q4b: the 4 × 4 matrix by pair of tiles. Reader i and tile j fall in class i XOR j: the diagonal, and the
+    three ways to pair four tiles (0↔1 with 2↔3, 0↔2 with 1↔3, 0↔3 with 1↔2). Per class: the cells, useful
+    GB/s min–max and median (measured), ratio to the reader's local read (derived), and the SLIT distance from
+    the reader's CPU node to the tile's HBM node (firmware table, from the campaign's topology)."""
+
+    if matrix is None or matrix.empty:
+        return pd.DataFrame()
+    m = matrix.assign(reader_tile=matrix.reader.str[-1].astype(int))
+    m = m.assign(pair_class=[r ^ t for r, t in zip(m.reader_tile, m.target_tile)])
+    rows = []
+    for cls, part in m.groupby("pair_class"):
+        dist = sorted({slit[r][8 + t] for r, t in zip(part.reader_tile, part.target_tile)}) if slit else []
+        rows.append(dict(pair_class=Q4B_CLASSES[cls], cells=len(part), gbs_min=part.gbs.min(), gbs_max=part.gbs.max(),
+                         gbs_median=part.gbs.median(), ratio_min=part.ratio.min(), ratio_max=part.ratio.max(),
+                         slit=", ".join(map(str, dist)) if dist else "not recorded",
+                         names=", ".join(part.name)))
+    return pd.DataFrame(rows)
+
+
+def campaign_slit(runs: pd.DataFrame, block: str) -> list[list[int]] | None:
+    """The SLIT (node distance matrix) of the first campaign of ``block``, from its topology.json."""
+
+    if runs is None or runs.empty or "source" not in runs:
+        return None
+    hit = runs[runs.block.eq(block)]
+    if hit.empty:
+        return None
+    topology = Path(hit.iloc[0].source).parent.parent / "topology.json"
+    if not topology.exists():
+        return None
+    nodes = json.loads(topology.read_text()).get("numa_nodes", [])
+    return [n.get("distances") for n in sorted(nodes, key=lambda n: n["node"])] or None
+
+
 def q4b_all_table(cases: pd.DataFrame) -> pd.DataFrame:
     """Q4b: the 4 domains all reading tile + 1 or + 2 at once against the block's all-local anchor (G4)."""
 
@@ -2581,7 +2621,8 @@ def hybrid_table(cases: pd.DataFrame, comparison: pd.DataFrame | None = None,
 
 HYBRID_MEMBER_COLUMNS = ["name", "question", "block", "domains", "h", "tier", "cores_per_domain", "launches",
                          "mixed_gbs", "mixed_low", "mixed_high", "alone_name", "alone_gbs", "mixed_per_core",
-                         "alone_per_core", "mixed_over_alone", "slowdown", "pkg_w", "pcu_clip", "uncore_ghz", "status"]
+                         "alone_per_core", "mixed_over_alone", "slowdown", "pkg_w", "pcu_clip", "uncore_ghz",
+                         "alone_pcu_clip", "alone_uncore_ghz", "status"]
 
 
 def _alone(cases: pd.DataFrame, tier: str, domains: int, k: int) -> pd.Series | None:
@@ -2634,6 +2675,8 @@ def hybrid_members_table(cases: pd.DataFrame, runs: pd.DataFrame | None = None,
                              mixed_over_alone=mixed / alone_gbs if alone_gbs else math.nan,
                              slowdown=alone_gbs / mixed if alone_gbs and mixed else math.nan,
                              pkg_w=row["pkg_w"], pcu_clip=row["pcu_clip"], uncore_ghz=row["uncore_ghz"],
+                             alone_pcu_clip=None if alone is None else alone.get("pcu_clip"),
+                             alone_uncore_ghz=None if alone is None else alone.get("uncore_ghz"),
                              status="measured" if alone is not None else f"no alone case for {k} {tier} cores"))
     frame = pd.DataFrame(rows, columns=HYBRID_MEMBER_COLUMNS)
     if frame.empty:
@@ -2723,7 +2766,7 @@ def capacity_table(cases: pd.DataFrame) -> pd.DataFrame:
                          local_hbm_page_share=local_share,
                          other_hbm_share=(hbm - local_share) if _present(hbm) and _present(local_share) else None,
                          ddr_page_share=(1 - hbm) if _present(hbm) else None, node_share=row.get("node_share"),
-                         base=None if base is None else base["name"],
+                         node_gib=node_gib_text(row), base=None if base is None else base["name"],
                          ratio=row["gbs"] / base["gbs"] if base is not None else math.nan))
     return pd.DataFrame(rows)
 
@@ -2760,6 +2803,7 @@ def build_snc4_tables(runs: pd.DataFrame, reference: pd.DataFrame | None = None,
         q9_members=hybrid_members_table(cases, runs),
         q9b=hybrid_table(cases, None, ("Q9b",)),
         q1b=q1b_table(cases), q4b=q4b_matrix(cases), q4b_all=q4b_all_table(cases), q6b=q6b_table(cases),
+        q4b_classes=q4b_classes(q4b_matrix(cases), campaign_slit(runs, "gtile")),
         q10=placement_table(cases), q11=capacity_table(cases),
         decomposition=decomposition_table(comparison), node_confound=node_confound_table(comparison),
         triad_read=triad_read_table(cases, comparison, quadrant_pairs, counters),
@@ -3469,15 +3513,36 @@ def _g6(c, t, b):
 
 def _g7(c, t, b):
     local = _need(c, "snc4", ("Q1", "Q3"), kind="read", **DOMAIN_HBM)
-    parts, oks = [], []
+    parts, oks, misses, ddr_share, local_share = [], [], [], {}, {}
     for gib, bounds in ((12, (1 - b["g12"], 1 + b["g12"])), (20, b["g20"]), (28, b["g28"])):
         row = _gname(c, f"gplace_read_hbm_spill{gib}_k14_d1_random")
         ratio = row["gbs"] / local["gbs"]
         oks.append(_within(ratio, bounds))
-        ddr = 1 - float(row["hbm_page_share"]) if _present(row.get("hbm_page_share")) else math.nan
-        parts.append(f"{gib} GiB {row['gbs']:.0f} GB/s = {ratio:.3f} × local ({ddr:.0%} of pages on DDR)")
-    return _Outcome("; ".join(parts), HELD if all(oks) else FAILED, all(oks),
-                    "inside every range" if all(oks) else "a size outside its range")
+        if not oks[-1]:
+            misses.append(f"{gib} GiB {_miss(ratio, bounds)}")
+        ddr_share[gib] = 1 - float(row["hbm_page_share"]) if _present(row.get("hbm_page_share")) else math.nan
+        local_share[gib] = _num(row.get("local_hbm_page_share"))
+        parts.append(f"{gib} GiB {row['gbs']:.0f} GB/s = {ratio:.3f} × local; pages {node_gib_text(row)}")
+    fits = local_share[12] is not None and local_share[12] >= 0.95
+    spills = all(ddr_share[g] > 0.01 for g in (20, 28))
+    holds = fits and spills
+    if holds:
+        reason = "12 GiB on the local HBM node; 20 and 28 GiB spill to DDR"
+    elif not spills:
+        reason = ("20 and 28 GiB spill to the next tile's HBM, not to DDR (" + ", ".join(
+            f"{g} GiB {ddr_share[g]:.0%} on DDR" for g in (20, 28)) + ")")
+    else:
+        reason = "12 GiB does not fit on the local HBM node"
+    return _Outcome("; ".join(parts), HELD if holds else FAILED, all(oks), reason, miss="; ".join(misses) or None)
+
+
+def node_gib_text(row: Mapping[str, Any]) -> str:
+    """Where a launch's pages went, in GiB per NUMA node (measured): "N8 15.97 GiB, N9 4.03 GiB"."""
+
+    shares, total = row.get("node_share") or {}, _num(row.get("pages_gib"))
+    if not shares or not total:
+        return "not recorded"
+    return ", ".join(f"N{k} {v * total:.2f} GiB" for k, v in sorted(shares.items(), key=lambda kv: int(kv[0])) if v)
 
 
 def _g8(c, t, b):
@@ -3614,10 +3679,13 @@ def _g16(c, t, b):
     drop = per_core[4] < (1 - THRESHOLD) * per_core[2]
     steps = []
     for k0, k1 in ((4, 5), (5, 6), (6, 7)):
-        if rates[k0] >= b["saturated"] * saturation:
+        # "until the domain's 2 channels saturate": a step that ends at saturation is capped by it, not counted.
+        if rates[k1] >= b["saturated"] * saturation:
             break
         steps.append((k1, rates[k1] - rates[k0]))
     about = all(_within(d, b["step"]) for _, d in steps) and bool(steps)
+    if not steps:  # saturated in the first step: that step is the evidence
+        steps = [(5, rates[5] - rates[4])]
     holds = drop and about
     in_range = all(_within(rates[k], b[f"k{k}"]) for k in (3, 5, 6))
     measured = (", ".join(f"k = {k}: {rates[k]:.1f}" for k in (2, 3, 4, 5, 6, 7)) + f" GB/s (saturation "
@@ -3628,7 +3696,8 @@ def _g16(c, t, b):
     elif not drop:
         reason = "the per-core rate does not drop by 5% between k = 2 and k = 4"
     else:
-        reason = "an added core does not give about 10 GB/s (8–12) from k = 4 until saturation"
+        reason = ("an added core gives " + ", ".join(f"{d:+.1f}" for _, d in steps) + " GB/s from k = 4 until "
+                  "saturation, not about 10 (8–12, the band set before ghybrid ran)")
     misses = [f"k = {k} {m}" for k in (3, 5, 6) if (m := _miss(rates[k], b[f"k{k}"], "GB/s", 1))]
     return _Outcome(measured, HELD if holds else FAILED, in_range, reason, miss="; ".join(misses) or None)
 

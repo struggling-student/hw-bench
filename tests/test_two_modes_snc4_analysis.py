@@ -677,7 +677,10 @@ def test_g16_g17_and_the_q1c_table():
     partly = g16(_q1c_cases({**Q1C_Q1, 3: 48.0, 5: 49.8, 6: 59.5}), {}, bounds["G16"])
     assert (partly.verdict, partly.in_range) == ("held", False) and partly.miss.startswith("k = 3 48.0 GB/s is 3.0")
     failed = g16(_q1c_cases({**Q1C_Q1, 3: 40.0, 5: 66.0, 6: 67.0}), {}, bounds["G16"])
-    assert failed.verdict == "failed" and "about 10 GB/s" in failed.reason
+    assert failed.verdict == "failed" and "+26.2 GB/s from k = 4 until saturation, not about 10" in failed.reason
+    # The step that ends at saturation is capped by it and not counted.
+    capped = g16(_q1c_cases({**Q1C_Q1, 3: 40.0, 5: 49.8, 6: 59.5}), {}, bounds["G16"])  # 59.5 → 68.2: capped
+    assert capped.verdict == "held" and "to k = 7" not in capped.measured
     out = g17(held, {}, bounds["G17"])
     assert (out.verdict, out.in_range) == ("held", True) and "ratio 1.018" in out.measured
     assert g17(_q1c_cases(Q1C_Q1, thp_off=45.0), {}, bounds["G17"]).verdict == "failed"
@@ -716,3 +719,38 @@ def test_p7_no_difference_in_a_cell_fails_the_statement():
     assert "only in q7_read_hbm_k14_d4_const" in out.reason and "no difference (within 5%" in out.reason
     q7.random_over_pattern = 1 / 1.08
     assert tm.CAMPAIGN_CHECKS["P7"](pd.DataFrame(), dict(q7=q7), bounds).snc4_half == "held"
+
+
+def test_q4b_classes_pair_tiles_by_xor():
+    rows = []
+    for i in range(4):
+        rows.append(dict(reader=f"s0d{i}", target_tile=i, offset=0, name=f"local{i}", gbs=222.0, ratio=1.0))
+        for n in (1, 2, 3):
+            j = (i + n) % 4
+            gbs = {1: 142.0, 2: 126.0, 3: 121.0}[i ^ j]
+            rows.append(dict(reader=f"s0d{i}", target_tile=j, offset=n, name=f"r{i}t{j}", gbs=gbs, ratio=gbs / 222))
+    slit = [[10] * 8 + [13 if j == i else 14 for j in range(4)] + [23] * 4 for i in range(4)]
+    out = tm.q4b_classes(pd.DataFrame(rows), slit).set_index("pair_class")
+    assert list(out.cells) == [4, 4, 4, 4]
+    assert out.loc["tiles 0↔1, 2↔3"].gbs_median == 142.0 and out.loc["tiles 0↔3, 1↔2"].gbs_max == 121.0
+    assert out.loc["local (diagonal)"].slit == "13" and out.loc["tiles 0↔2, 1↔3"].slit == "14"
+    assert tm.q4b_classes(pd.DataFrame()).empty
+
+
+def test_node_gib_text_and_g7_spill_target():
+    assert tm.node_gib_text(dict(node_share={"9": 0.2, "8": 0.8}, pages_gib=20.0)) == "N8 16.00 GiB, N9 4.00 GiB"
+    assert tm.node_gib_text({}) == "not recorded"
+    bounds = {p.id: p.bounds for p in tm.GAP_PREDICTIONS}["G7"]
+    spill = lambda g, gbs, shares: row(f"gplace_read_hbm_spill{g}_k14_d1_random", question="Q11", gbs=gbs,
+                                       hbm_page_share=sum(v for k, v in shares.items() if int(k) >= 8),
+                                       local_hbm_page_share=shares.get("8", 0.0), node_share=shares, pages_gib=g,
+                                       **DOMAIN)
+    local = row("q3_read_hbm_k14_d1_spread_random", gbs=222.0, layout="spread", **DOMAIN)
+    hbm = frame(local, spill(12, 223.0, {"8": 1.0}), spill(20, 233.0, {"8": 0.8, "9": 0.2}),
+                spill(28, 232.0, {"8": 0.57, "9": 0.43}))
+    out = tm.CAMPAIGN_CHECKS["G7"](hbm, {}, bounds)
+    assert out.verdict == "failed" and "next tile's HBM, not to DDR" in out.reason and "N9 4.00 GiB" in out.measured
+    ddr = frame(local, spill(12, 223.0, {"8": 1.0}), spill(20, 200.0, {"8": 0.8, "0": 0.2}),
+                spill(28, 170.0, {"8": 0.57, "0": 0.43}))
+    out = tm.CAMPAIGN_CHECKS["G7"](ddr, {}, bounds)
+    assert (out.verdict, out.in_range) == ("held", True)
