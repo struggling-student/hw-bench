@@ -183,6 +183,27 @@ Once the gate job has left the queue, `HW_BENCH_SNC4_GATE_CLEARED=1` replaces `H
 has ended, `bash scripts/fetch_two_modes.sh <campaign id>` copies it into `data/raw/two_modes/`, replaces the cluster
 path prefixes, scrubs it and checks the result. The campaign id then goes into `configs/two_modes.json` under its mode.
 
+### 4.2 SNC4 gap blocks
+
+Four more blocks follow block 8 on the SNC4 node only. Under Quadrant every one of their cases is n/a and the scripts
+refuse them for that node. Each opens with the drift anchor. `gsmoke` has the smoke block's stop rule: one rejected or
+failed launch stops it. Their launches are the second part of [`two_modes_dry_run.txt`](two_modes_dry_run.txt). Their
+questions are not part of the frozen predictions in section 3.
+
+| # | Block | Questions | Launches | Estimate, min | Gate to the next block |
+| --- | --- | --- | --- | --- | --- |
+| 9 | `gsmoke` | one launch per new mechanism: the `tile2_hbm` role, `firsttouch_bind`, `local`, membind over `local_both`, `preferred_spill` | 6 | 2.6 | every launch accepted |
+| 10 | `gtile` | Q4b cross-tile read from each socket-0 domain to the tiles 1, 2 and 3 further on, and the whole socket crossing tiles; Q6b idle latency to tiles 2 and 3; Q1b the four domains of socket 1 | 66 | 19.1 | no stop |
+| 11 | `gplace` | Q10 software placement: membind and page interleave over a domain's DDR and HBM; one 56-thread process first-touched over the 4 HBM nodes, bound to one HBM node, or with no policy; one 112-thread process over all 8 HBM nodes. Q11 capacity: preferred local HBM at 12, 20 and 28 GiB, 20 GiB bound to two HBM nodes, 48 GiB first-touched | 36 | 10.5 | no stop |
+| 12 | `ghybrid` | Q9b concurrent HBM and DDR readers: h = 12, 13 HBM cores of 14 on one domain, h = 7, 10, 12, 13 on all four | 21 | 6.5 | — |
+
+New placement policies (`src/hwbench/groups.py`): `firsttouch_bind` is one multi-domain process with `--membind` to
+several nodes, and its pages must be spread over them. `local` passes no memory flag (the OS default), so the pages
+must lie on the nodes of the process's CPUs. `preferred_spill` is `--preferred` to the first of its nodes, and any
+split over the listed nodes is accepted. Its spill set is the local HBM node, the socket's other HBM nodes and the
+local DDR node, because the kernel falls back from a CPU-less HBM node to the other HBM nodes (distance 14) before the
+local DDR node (13, plus one for a node with CPUs and one for a lower-numbered node).
+
 ## 5. Evaluation
 
 After the data.
