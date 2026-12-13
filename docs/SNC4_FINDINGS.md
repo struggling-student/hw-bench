@@ -94,7 +94,7 @@ Two kinds of statement appear below:
     the harness is not established; a run of 4 readers on CPUs 1–4 alone, and on CPUs 0–3 with an idle chaser, would
     decide it.
   - Little's law (e), calibrated on the measured 104 ns idle latency, puts the effective latency near 105 ns up to
-    k = 2 and at 185–205 ns from k = 4 on: a jump, not a queueing curve.
+    k = 2 and at 184–203 ns from k = 4 on: a jump, not a queueing curve.
   - **Mechanism not identified.** Prefetch throttling and controller page policy are candidates (e).
   - G16 failed: the drop holds, but the per-core increment is 12.4 against "about 10" (8–12, set before the data).
     A post-hoc reading that rated it "partly held" was reverted after the independent review. The k = 3/5/6 ranges
@@ -122,7 +122,7 @@ Two kinds of statement appear below:
 
 ## 7. Data pattern: at most about 5%, and only where the package clips (within SNC4)
 
-- Constant data against random, each against its own block's random case: +4.9% at 56 cores (zero data +5.5%; uncore
+- Constant data against random, each against its own block's random case: +4.9% at 56 cores (zero data +5.6%; uncore
   1.80 against 1.71 GHz), +2.6% at 4 × 8 cores, +0.4% on one unclipped domain (m). Only the zero-data cell clears 5%,
   barely.
 - Same direction as Quadrant's E6 (+9%), smaller. P7 failed: no constant-data cell clears 5%.
