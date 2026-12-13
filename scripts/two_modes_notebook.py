@@ -436,7 +436,7 @@ Useful GB/s = uncore GHz × (controller GB/s per uncore GHz) × (useful ÷ contr
 * **controller GB/s per uncore GHz factor**: the bytes moved per uncore cycle;
 * **useful ÷ controller bytes factor**: the kernel's byte accounting.
 
-The split is a **description**: no factor is attributed to the mode. Each row is socket-matched: SNC4 socket 0 against Quadrant socket 0 (the q2q5 anchor, the 56-core read and the rest), SNC4 socket 1 against Quadrant socket 1 (`q5_read_hbm_k14_s1`), and the two halves of the two-socket read (`q5_read_hbm_k14_d8`) against the two halves of the Quadrant two-socket read (`s01_split_h56`, per-socket controller CAS from the raw records of `flat-bandwidth-search-20261101T112108Z`). The product of the medians of the factors must reproduce the measured ratio: `residual` is the check. A case without counters on both sides has its per-core ratio instead. The Triad on 4 × 14 cores has no counters in its primary reference (`flat-thesis-20261011T183750Z`, one launch); its factors use the same harness's `flat-ustreams-20261019T205225Z` 56-core Triad (SSH, 19 October 2026; median of the steady windows with the socket-0 package within 2% of PL1, measured). P3f's uncore comparison has its own row for every clipped read (`P3f: SNC4 − Quadrant uncore clock (GHz)`)."""),
+The split is a **description**: no factor is attributed to the mode. The uncore clock difference cannot be separated from the node (a different chip of the same SKU reaches a different clock at its limit), and now neither can the per-GHz factor: within hbm13 the two sockets differ by up to 11% in controller GB/s per uncore GHz while hbm14's agree within 0.4% (13c), so a chip moves the bytes per cycle too, and "a different chip shifts the clock, not the bytes per cycle" does not hold. Each row is socket-matched: SNC4 socket 0 against Quadrant socket 0 (the q2q5 anchor, the 56-core read and the rest), SNC4 socket 1 against Quadrant socket 1 (`q5_read_hbm_k14_s1`), and the two halves of the two-socket read (`q5_read_hbm_k14_d8`) against the two halves of the Quadrant two-socket read (`s01_split_h56`, per-socket controller CAS from the raw records of `flat-bandwidth-search-20261101T112108Z`). The product of the medians of the factors must reproduce the measured ratio: `residual` is the check. A case without counters on both sides has its per-core ratio instead. The Triad on 4 × 14 cores has no counters in its primary reference (`flat-thesis-20261011T183750Z`, one launch); its factors use the same harness's `flat-ustreams-20261019T205225Z` 56-core Triad (SSH, 19 October 2026; median of the steady windows with the socket-0 package within 2% of PL1, measured). P3f's uncore comparison has its own row for every clipped read (`P3f: SNC4 − Quadrant uncore clock (GHz)`)."""),
         code("""decomposition, node_rows = tables['decomposition'], tables['node_confound']
 if ready(decomposition, 'the factor split (counters on both sides)'):
     table(decomposition.drop(columns=['confounds']))
@@ -448,7 +448,9 @@ if ready(node_rows, 'the node-confound rows'):
     p3f = node_rows[node_rows.factor.eq(tm.P3F_ROW)]
     if len(p3f):
         say('**P3f (uncore clock, SNC4 − Quadrant, derived):** ' + ', '.join(
-            f"`{r.name}` {r.value:+.2f} GHz" for r in p3f.itertuples()) + f" — {tm.VERDICT_CONFOUNDED}.")
+            f"`{r.name}` {r.value:+.2f} GHz" for r in p3f.itertuples()) + f" — {tm.VERDICT_CONFOUNDED}: the uncore "
+            'difference cannot be separated from the node, and now neither can the per-GHz factor (13c: the two '
+            'sockets of hbm13 differ by up to 11% in bytes per uncore cycle).')
 ctrl = tables['ctrl_useful']
 if ready(ctrl, 'controller over useful bytes (blocks q4 and q7q8)'):
     say('**Controller bytes per useful byte of the page interleave (derived from measured rates).** '

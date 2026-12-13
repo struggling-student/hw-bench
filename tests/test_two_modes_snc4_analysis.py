@@ -847,3 +847,13 @@ def test_clipped_verdict_names_the_bound_and_evidence_is_given():
     text = out.iloc[0]
     assert "0.981–0.989" in text and "≤ 3.3% on both nodes" in text and "6 × smaller than this case's 21%" in text
     assert "(1.05–1.17 ×, socket-matched)" in text and "1.175" in text and text.endswith("not a separation.")
+
+
+def test_p3f_says_neither_factor_separates_from_the_node():
+    comparison = pd.DataFrame([dict(name="q3_read_hbm_k14_d4_spread_random", snc4_pcu_clip=1.0, quadrant_pcu_clip=0.99,
+                                    snc4_uncore_ghz=1.74, quadrant_uncore_ghz=1.61, verdict="SNC4 higher (× 1.210)",
+                                    question="Q3", same_as=None, kind="read")])
+    bounds = {p.id: p.bounds for p in tm.PREDICTIONS}["P3f"]
+    out = tm.CAMPAIGN_CHECKS["P3f"](pd.DataFrame(), dict(comparison=comparison), bounds)
+    assert out.verdict == "inconclusive" and "+0.13" in out.measured
+    assert "neither can the per-GHz factor be separated from the node" in out.reason

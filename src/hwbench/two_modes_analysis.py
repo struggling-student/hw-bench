@@ -3523,9 +3523,12 @@ def _g_p3f(c, t, b):
         diff = float(r.snc4_uncore_ghz) - float(r.quadrant_uncore_ghz)
         shown.append(f"{r.name}: {r.snc4_uncore_ghz:.2f} vs {r.quadrant_uncore_ghz:.2f} GHz ({diff:+.2f})")
     diffs = rows.snc4_uncore_ghz.astype(float) - rows.quadrant_uncore_ghz.astype(float)
-    # The uncore clock reached at the power limit is exactly the factor a different chip of the same SKU shifts.
-    verdict, reason = INCONCLUSIVE, (f"{VERDICT_CONFOUNDED}: the SNC4 − Quadrant uncore clock is the clock factor "
-                                     "of the node confound (Quadrant on hbm14, SNC4 on hbm13)")
+    # The uncore clock reached at the power limit is a factor a different chip of the same SKU shifts; the chip
+    # spread (socket_spread) shows the bytes per uncore cycle shift too, so neither factor separates the mode.
+    verdict, reason = INCONCLUSIVE, (f"{VERDICT_CONFOUNDED}: the SNC4 − Quadrant uncore clock is the clock factor of "
+                                     "the node confound (Quadrant on hbm14, SNC4 on hbm13), and now neither can the "
+                                     "per-GHz factor be separated from the node: the two sockets of hbm13 differ by up "
+                                     "to 11% in controller GB/s per uncore GHz (socket_spread)")
     outside = [f"{d:+.2f} GHz ({n})" for n, d in zip(rows.name, diffs) if not _within(d, b["diff"])]
     return _Outcome("; ".join(shown), verdict, bool(diffs.between(*b["diff"]).all()), reason,
                     miss=("outside 0 to +0.15 GHz: " + ", ".join(outside)) if outside else None)
