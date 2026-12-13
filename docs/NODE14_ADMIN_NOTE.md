@@ -25,7 +25,7 @@ was not inspected.) The MSR and the counters below are the authoritative readbac
 ## 2. The PCU clips for power on every bandwidth-bound run
 
 * PCU counter `unc_p_freq_max_power_cycles` is at **100%** of cycles in every HBM run with 28 or more reading
-  cores (161 of 161 lever-block launches, and every such configuration of the replica blocks). Package power is held at 347–355 W, and PCU thermal-limit cycles are 0 (hottest package 64 °C).
+  cores (161 of 161 lever-block launches; 98.8–100% in the replica blocks). Package power is held at 347–355 W, and PCU thermal-limit cycles are 0 (hottest package 64 °C).
 * The clipped quantity is the uncore (mesh) clock. It falls from 2.5 GHz at idle to **1.5–1.65 GHz** with 56
   reading cores. Controller bandwidth follows it at about 350 GB/s per uncore GHz (370 for Copy-shaped traffic).
   One socket delivers 540 GB/s (read) to 652 GB/s (Copy, best case).
