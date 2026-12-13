@@ -576,9 +576,10 @@ def test_notebook_renders_synthetic_records_into_a_scratch_directory(tmp_path):
     assert done.returncode == 0, done.stderr[-3000:]
     notebook = json.loads((out / "08_two_modes.ipynb").read_text())
     text = json.dumps(notebook)
-    assert "SYNTHETIC" in text and "Core table" in text
+    assert "SYNTHETIC" in text and "The power operating point (Q3)" in text and "Gap questions" in text
     assert (out / "figures/08_two_modes/q3_operating_points.svg").stat().st_size > 1000
-    assert (out / "data/processed/two_modes/core.csv").exists()
+    assert (out / "data/processed/two_modes/snc4_q3.csv").exists()
+    assert (out / "data/processed/two_modes/comparison.csv").exists()
     assert (out / "data/processed/two_modes/predictions.csv").exists()
 
 

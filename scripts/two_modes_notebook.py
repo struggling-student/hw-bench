@@ -21,6 +21,18 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 NAME = "08_two_modes"
 
+#: The colours of notebook 08 and of the slide deck (import them from here: ``from two_modes_notebook import
+#: PALETTE``). SNC4 measured values are solid lines and filled marks in the colour of their memory tier; a
+#: Quadrant reference value is a grey hollow marker or a grey dashed line; a predicted range (estimated) is a
+#: light grey band.
+HBM_COLOR = "#822433"  # Sapienza maroon
+DDR_COLOR = "#2F6F9F"  # steel blue
+HYBRID_COLOR = "#C89B14"  # ochre: HBM + DDR
+QUADRANT_COLOR = "#7F7F7F"  # Quadrant reference: dashed line or hollow marker
+RANGE_COLOR = "#D9D9D9"  # predicted range band
+PALETTE = {"hbm": HBM_COLOR, "ddr": DDR_COLOR, "hybrid": HYBRID_COLOR, "quadrant": QUADRANT_COLOR,
+           "range": RANGE_COLOR}
+
 
 def _setup(params: dict | None) -> str:
     if params is None:
@@ -46,6 +58,8 @@ import pandas as pd
 import plotly.io as pio
 from IPython.display import Markdown, display
 {where}
+sys.path.insert(0, str(ROOT / 'scripts'))
+from two_modes_notebook import PALETTE
 from hwbench.analysis import export_figure
 
 pio.renderers.default = 'notebook+png'
@@ -74,42 +88,48 @@ def export(frame, name):
 
 def ready(frame, what):
     if frame is None or frame.empty:
-        say(f'*No accepted launches for {{what}} yet.*')
+        say(f'*No data yet for {{what}}: its block is not fetched or not listed in `configs/two_modes.json`.*')
         return False
     return True
 
 
-def envelope(frame, mode, digits=0):
-    return [f"{{g:.{{digits}}f}} [{{lo:.{{digits}}f}}–{{hi:.{{digits}}f}}]" if pd.notna(g) else '—'
-            for g, lo, hi in zip(frame[f'{{mode}}_gbs'], frame[f'{{mode}}_low'], frame[f'{{mode}}_high'])]
-
-
 listed = sum(len(ids) for ids in MANIFEST['campaigns'].values())
 runs, audit = tm.load_campaigns(ROOT, MANIFEST, raw=DATA)
-if SYNTHETIC:
-    assert audit.synthetic.all(), 'a synthetic render was given real records'
+checks = tm.check_campaigns(DATA, MANIFEST)
+if any(checks['campaigns'].values()):
+    check_runs, check_audit = tm.load_campaigns(ROOT, checks, raw=DATA)
 else:
-    assert not audit.synthetic.any(), 'configs/two_modes.json lists synthetic records'
-tables = tm.build_tables(runs)
-predictions = tm.evaluate_predictions(tables)
+    check_runs, check_audit = None, audit.iloc[:0]
+audit_all = pd.concat([check_audit, audit], ignore_index=True)
 if SYNTHETIC:
-    say('**SYNTHETIC RECORDS.** Every number below was invented by the dry-run generator to exercise this notebook; '
+    assert audit_all.synthetic.all(), 'a synthetic render was given real records'
+else:
+    assert not audit_all.synthetic.any(), 'configs/two_modes.json lists synthetic records'
+reference = tm.load_reference(ROOT)
+quadrant_states = tm.load_node_states(ROOT)
+tables = tm.build_snc4_tables(runs, reference, check_runs)
+tables['audit_blocks'] = tm.audit_by_block(audit_all)
+tables['node_state'] = tm.node_state_table(DATA, [c for ids in (MANIFEST['campaigns'].get('snc4') or [],
+                                                                  checks['campaigns'].get('snc4') or []) for c in ids])
+predictions = tm.evaluate_campaign_predictions(tables)
+if SYNTHETIC:
+    say('**SYNTHETIC RECORDS.** Every SNC4 number below was invented by the dry-run generator to exercise this notebook; '
         'none is a measurement, whatever its label says. Rendered outside the repository.')
 if not listed:
     say('**No campaigns listed yet.** `configs/two_modes.json` lists no Quadrant or SNC4 campaign, so there is nothing '
         'to analyse. List the fetched block campaigns there, by mode, and rebuild this notebook.')
-else:
-    for name, frame in dict(launches=runs, acceptance=audit, predictions=predictions,
-                            labels=tm.label_table(*tables.values(), synthetic=SYNTHETIC),
-                            **tables).items():
+SECTION_TABLES = ['cases', 'comparison', 'drift', 'audit_blocks', 'node_state', 'snc4_q1', 'snc4_q2', 'snc4_q3', 'rank_q3',
+                  'snc4_q4', 'q4_thp', 'snc4_q5', 'snc4_q6', 'snc4_q7', 'snc4_q8', 'q8_shares', 'q9', 'q1b', 'q4b',
+                  'q4b_all', 'q6b', 'q9b', 'q10', 'q11']
+if listed:
+    for name, frame in dict(launches=runs, acceptance=audit_all, predictions=predictions,
+                            labels=tm.label_table(*tables.values(), predictions, synthetic=SYNTHETIC),
+                            **{{k: tables[k] for k in SECTION_TABLES}}).items():
         export(frame, name)
-    say(f"**Campaigns:** {{', '.join(f'{{tm.MODE_NAMES[m]}} {{len(ids)}}' for m, ids in MANIFEST['campaigns'].items())}}; "
-        f"{{int(audit.accepted.sum())}} accepted and {{int((~audit.accepted).sum())}} rejected or missing records "
-        "(none dropped, none rerun).")
-    table(audit.groupby(['mode', 'campaign', 'accepted', 'reason'], dropna=False).size().reset_index(name='records'))
-    rejected = audit[~audit.accepted]
-    if len(rejected):
-        table(rejected[['mode', 'campaign', 'record', 'reason']])"""
+    say(f"**Campaigns:** {{', '.join(f'{{tm.MODE_NAMES[m]}} {{len(ids)}}' for m, ids in MANIFEST['campaigns'].items())}} "
+        f"listed, plus {{sum(len(v) for v in checks['campaigns'].values())}} check-block campaign(s) found on disk (audit "
+        f"and drift only); {{int(audit_all.accepted.sum())}} accepted and {{int((~audit_all.accepted).sum())}} rejected or "
+        "missing records (none dropped, none rerun). Tables behind every figure: `data/processed/two_modes/`.")"""
 
 
 def cells(params: dict | None = None) -> list:
@@ -117,133 +137,222 @@ def cells(params: dict | None = None) -> list:
     from nbformat.v4 import new_markdown_cell as md
 
     return [
-        md("""# 08 — Two memory modes: Quadrant and SNC4 under one protocol
+        md("""# 08 — Two memory modes: SNC4 measured, Quadrant from the reference
 
-**Question.** Does the clustering mode change what one socket of the Xeon Max 9480 delivers from HBM, and where the 350 W package limit puts the best operating point? The same launch list, written in roles ("the local HBM of this domain"), ran on a Flat/Quadrant node and a Flat/SNC4 node. Under SNC4 a domain is a NUMA domain of 14 cores with its own HBM and DDR nodes; under Quadrant it is the block of the same 14 CPUs on the socket's nodes. Cases have the same name on both nodes and are compared by name. The questions and the predictions frozen before any data are in [TWO_MODES.md](../docs/TWO_MODES.md).
+**Question.** Does the clustering mode change what one socket of the Xeon Max 9480 delivers from HBM, and where the 350 W package limit puts the best operating point? The questions and the predictions frozen before any data are in [TWO_MODES.md](../docs/TWO_MODES.md) (§3: Q1–Q9, P1a–P8; §3.1: the gap questions Q1b, Q4b, Q6b, Q9b, Q10, Q11 and G1–G15).
 
-**Rules.** Each record is summarised again from its raw windows: matched steady windows (≥ 95% overlap), checksums over the visited bytes, every page on an allowed node. A configuration's rate is the median of its launch medians with the full [min–max] envelope over every window of every launch; only configurations with three accepted launches rank or decide a prediction. Rejected records stay in the audit with their reason; nothing is dropped, selected or rerun. Useful bytes rank; controller (CAS) bytes are a diagnostic. A difference within the 5% day-to-day level is "no difference". Every column is labelled measured or derived (table at the end); predicted ranges are estimated."""),
+**What ran.** Only the SNC4 side ran the protocol (node hbm13, Flat/SNC4, 13 December 2026; [SNC4_CAMPAIGN_LOG.md](../docs/SNC4_CAMPAIGN_LOG.md), deviation D1). The Quadrant side of every comparison is a historical campaign of the Quadrant node hbm14 (October–December 2026) chosen per case in [`analysis/two_modes/quadrant_reference.csv`](../analysis/two_modes/QUADRANT_REFERENCE.md): match quality *close* or *none*, never *exact*. Smoke blocks (`smoke`, `gsmoke`) never enter a result table; they enter the audit and the drift anchor.
+
+**Rules.** Each record is summarised again from its raw windows (matched steady windows, checksums, every page on an allowed node). A configuration's rate is the median of its launch medians with the full [min–max] envelope; only configurations with three accepted launches rank or decide a prediction. Rejected records stay in the audit with their reason; nothing is dropped, selected or rerun. Useful GB/s and controller (CAS) GB/s are different metrics: controller bytes never replace useful bytes in a ranking. pJ per useful byte is given for socket 0's package (the active socket) and, separately, for both packages. Within SNC4 a difference within 5% is "no difference". **Across modes a difference is real only if it exceeds 5% and every quantified confound listed next to it** (node, date and node state, launch method, data pattern, window, CPU layout); otherwise the verdict is "can't separate mode from node". The chip-to-chip difference between hbm13 and hbm14 is listed with every comparison and never quantified: no hw-bench Quadrant data exist on hbm13.
+
+**Labels.** Every number is measured, derived or estimated (column labels at the end; the prediction table labels its values). **Colours** (shared with the slide deck, `scripts/two_modes_notebook.py`): HBM maroon, DDR steel blue, HBM + DDR ochre; SNC4 measured values solid and filled; Quadrant reference values grey, hollow or dashed; predicted ranges (estimated) light grey bands."""),
         code(_setup(params)),
-        md("""## 1. Core table: the power operating point (Q3)
+        md("""## 1. Node state
 
-Every Q3 operating point in both modes, side by side: useful GB/s (measured), package W of the streaming socket (measured, RAPL), PCU power-clipping fraction (measured), uncore GHz (measured), core busy MHz (measured, turbostat), controller GB/s per uncore GHz (derived) and pJ per useful byte (derived: the streaming socket's package energy over useful bytes). The ratio is SNC4 over Quadrant. SNC4 k cores on d domains run the same CPU ids as the Quadrant point of the same name; "packed" points use cores 0..n−1 of the socket."""),
-        code("""core = tables['core']
-if ready(core, 'Q3'):
-    view = core[['name', 'kind', 'tier', 'layout', 'domains_active', 'cores_per_domain', 'total_cores']].copy()
-    view['Quadrant GB/s'] = envelope(core, 'quadrant')
-    view['SNC4 GB/s'] = envelope(core, 'snc4')
-    view = view.assign(ratio=core.ratio_gbs, verdict=core.gbs_verdict,
-                       launches=[f'{q or 0:.0f} / {s or 0:.0f}' for q, s in zip(core.quadrant_launches, core.snc4_launches)])
-    table(view)
-    power = core[['name'] + [f'{m}_{x}' for x in ('pkg_w', 'pcu_clip', 'uncore_ghz', 'bzy_mhz', 'ctrl_per_ghz', 'pj_per_useful_byte')
-                             for m in ('quadrant', 'snc4')] + ['ratio_uncore_ghz', 'ratio_pj_per_useful_byte', 'pj_per_useful_byte_verdict']]
-    table(power, 2)
+The node-state readback at the start of each SNC4 block (measured: idle package W and the uncore clock at rest from the start snapshot's perf counters), then the Quadrant node's state for every campaign the reference cites. hbm13 now has a cpufreq driver, about 139 W idle per package and the uncore at 0.8 GHz at rest: like the Quadrant node in October/November, not in December (no driver, 167–171 W idle). A December Quadrant reference therefore carries a node-state confound."""),
+        code("""state = tables['node_state']
+if ready(state, 'the SNC4 node state'):
+    table(state)
+if len(quadrant_states):
+    table(quadrant_states[['campaign', 'date', 'launch_method', 'cpufreq_driver_governor', 'idle_pkg_w_s0_s1',
+                           'uncore_ghz_at_rest', 'pl1_pl2', 'cells_used']])
 """),
-        md("""Ranks within each mode, kind and memory tier: by useful GB/s and, separately, by pJ per useful byte. "Tied" means within 5% of the best, i.e. no difference from it. A point that repeats another launch exactly (`same_as`) does not rank twice."""),
-        code("""rank = tables['rank_q3']
-if ready(rank, 'the Q3 ranking'):
-    table(rank)
-    for (mode, kind, tier), part in rank.groupby(['mode', 'kind', 'tier']):
-        fast, cheap = part.loc[part.gbs.idxmax()], part.dropna(subset=['pj_per_useful_byte'])
-        text = f"**{tm.MODE_NAMES[mode]}, {kind} {tier.upper()}:** highest GB/s `{fast['name']}` {fast.gbs:.0f} [{fast.low:.0f}–{fast.high:.0f}] GB/s"
-        if len(cheap):
-            cheap = cheap.loc[cheap.pj_per_useful_byte.idxmin()]
-            text += f"; lowest pJ/B `{cheap['name']}` {cheap.pj_per_useful_byte:.0f} pJ per useful byte"
-        say(text + f"; {int(part.tied_gbs.sum())} point(s) within 5% of the best rate.")
-cases = tables['cases']
-if len(cases) and (cases.question.eq('Q3') & cases.kind.eq('read')).any():
-    figure(tm.q3_figure(cases, LABEL), 'q3_operating_points')
-"""),
-        md("""## 2. Ceilings per domain and per socket (Q1)
+        md("""## 2. Data audit and drift
 
-Read, Triad and Copy from local HBM and local DDR: 1–14 cores on the first domain (SNC4) or the first 14-CPU block (Quadrant, the socket's node), and 56 cores as four domains or blocks of 14."""),
-        code("""q1 = tables['q1']
-if ready(q1, 'Q1'):
-    view = q1[['name', 'kind', 'tier', 'domains_active', 'total_cores']].copy()
-    view['Quadrant GB/s'] = envelope(q1, 'quadrant')
-    view['SNC4 GB/s'] = envelope(q1, 'snc4')
-    table(view.assign(quadrant_per_core=q1.quadrant_gbs_per_core, snc4_per_core=q1.snc4_gbs_per_core,
-                      ratio=q1.ratio_gbs, verdict=q1.gbs_verdict))
-    figure(tm.q1_figure(cases, LABEL), 'q1_ceilings')
+Accepted, rejected and not-run records per block (check blocks included), then the drift anchor — the 56-core HBM read on socket 0 that opens every block — against the median anchor (the 5% check) and against the block before it."""),
+        code("""table(tables['audit_blocks'])
+rejected = audit_all[~audit_all.accepted]
+if len(rejected):
+    table(rejected[['mode', 'campaign', 'record', 'reason']])
+drift = tables['drift']
+if ready(drift, 'the drift anchor'):
+    table(drift)
+    flagged = drift[drift.drift]
+    say(f"**Drift:** anchors {drift.gbs.min():.0f}–{drift.gbs.max():.0f} GB/s (measured) over {len(drift)} campaigns; "
+        f"largest deviation from the median {(drift.ratio - 1).abs().max():.1%} (derived); "
+        + ('blocks beyond 5%: ' + ', '.join(flagged.campaign) if len(flagged) else 'no block beyond 5%.'))
+    anchor_ref = tables['comparison'].query("question == 'anchor'").quadrant_value.dropna()
+    figure(tm.drift_figure(drift, PALETTE, float(anchor_ref.iloc[0]) if len(anchor_ref) else None, LABEL), 'drift_anchor')
 """),
-        md("""## 3. Domains streaming at once (Q2)
+        md("""## 3. Ceilings per domain and per socket (Q1)
 
-1–4 domains of socket 0, 14 cores each, each on its local HBM (Quadrant: the same CPU sets on the socket's node). The per-domain rate is set against one domain alone, the socket rate against Quadrant's 56-core socket of the same kind. The 1- and 4-domain points are the Q1 launches."""),
-        code("""q2 = tables['q2']
+Read, Triad and Copy from local HBM and local DDR, 1–14 cores on s0d0 and 56 cores as four domains, each with its Quadrant reference (same CPU ids on the socket's node) where one exists."""),
+        code("""q1 = tables['snc4_q1']
+if ready(q1, 'Q1 (block q1)'):
+    table(q1)
+    figure(tm.q1_snc4_figure(q1, PALETTE, LABEL), 'q1_ceilings')
+"""),
+        md("""## 4. Domains streaming at once (Q2)
+
+1–4 domains of socket 0, 14 cores each, each on its local HBM. The per-domain rate is set against one domain alone (P2b); the grey bands are the predicted ranges of P2a and P2b."""),
+        code("""q2 = tables['snc4_q2']
 if ready(q2, 'Q2'):
     table(q2)
-    figure(tm.q2_figure(q2, LABEL), 'q2_domains')
+    figure(tm.q2_snc4_figure(q2, PALETTE, LABEL), 'q2_domains')
 """),
-        md("""## 4. Locality (Q4)
+        md("""## 5. The power operating point (Q3)
 
-One domain's 14 cores reading its local HBM, another tile's HBM (SNC4 only; not run under Quadrant), the other socket's HBM, and the socket's HBM nodes page-interleaved with THP on and off; 56 cores with per-domain first touch against one process interleaved over the socket's HBM. Under Quadrant the socket's HBM is one node, so "interleaved" is the hardware interleave and first touch lands on the same node; both run as named. Ratios: 14-core cases to local, 56-core cases to first touch."""),
-        code("""q4 = tables['q4']
-if ready(q4, 'Q4'):
+Every SNC4 operating point: useful GB/s, socket-0 package W, PCU clipping, uncore GHz, core busy MHz (measured), controller GB/s and controller GB/s per uncore GHz (measured and derived: a diagnostic, never a ranking), pJ per useful byte for socket 0's package and for both packages (derived), and the Quadrant reference with its package W, clipping and uncore clock where that run recorded them."""),
+        code("""q3 = tables['snc4_q3']
+if ready(q3, 'Q3'):
+    table(q3, 2)
+    rank = tables['rank_q3']
+    rank = rank[rank['mode'].eq('snc4')]
+    table(rank)
+    for (kind, tier), part in rank.groupby(['kind', 'tier']):
+        fast = part.loc[part.gbs.idxmax()]
+        cheap = part.dropna(subset=['pj_per_useful_byte'])
+        text = (f"**SNC4 {kind} {tier.upper()}:** highest useful rate `{fast['name']}` {fast.gbs:.0f} "
+                f"[{fast.low:.0f}–{fast.high:.0f}] GB/s (measured)")
+        if len(cheap):
+            cheap = cheap.loc[cheap.pj_per_useful_byte.idxmin()]
+            text += f"; lowest socket-0 pJ per useful byte `{cheap['name']}` {cheap.pj_per_useful_byte:.0f} (derived)"
+        say(text + f"; {int(part.tied_gbs.sum())} point(s) within 5% of the best rate.")
+    figure(tm.q3_snc4_figure(q3, PALETTE, LABEL), 'q3_operating_points')
+    figure(tm.q3_energy_figure(q3, PALETTE, LABEL), 'q3_energy')
+"""),
+        md("""## 6. Locality (Q4)
+
+One domain's 14 cores reading its local HBM, the next tile's HBM, the other socket's HBM, and the socket's 4 HBM nodes page-interleaved (THP on and off); 56 cores with per-domain first touch against one process interleaved over the 4 HBM nodes. Ratios: 14-core cases to local, 56-core cases to first touch (derived). The Quadrant reference of an interleave case is the socket's single HBM node (hardware interleave)."""),
+        code("""q4 = tables['snc4_q4']
+if ready(q4, 'Q4 (block q4)'):
     table(q4)
     if len(tables['q4_thp']):
         table(tables['q4_thp'])
-    modes = tables['q4_modes']
-    table(modes[['name', 'quadrant_name', 'quadrant_gbs', 'snc4_gbs', 'ratio_gbs', 'gbs_verdict']])
-    figure(tm.q4_figure(q4, LABEL), 'q4_locality')
+    labels = [f"{r.total_cores:.0f} cores · {r.mem_role} · {r.policy} · THP {r.thp}" for r in q4.itertuples()]
+    figure(tm.bar_reference_figure(q4.assign(tier='hbm'), PALETTE, 'Q4 · locality, HBM read', labels, label=LABEL), 'q4_locality')
 """),
-        md("""## 5. Two sockets (Q5)
+        md("""## 7. Two sockets (Q5)
 
-All eight domains (both sockets) at once against each socket alone; socket 0 alone is the Q1 56-core launch."""),
-        code("""q5 = tables['q5']
-if ready(q5, 'Q5'):
+All eight domains at once against each socket alone (socket 0 alone is the 56-core Q1/Q3 launch)."""),
+        code("""q5 = tables['snc4_q5']
+if ready(q5, 'Q5 (block q2q5)'):
     table(q5)
+    tidy = q5.melt(id_vars=['kind'], value_vars=['s0_gbs', 's1_gbs', 'both_gbs'], var_name='case', value_name='gbs')
+    tidy['quadrant_ref'] = [r.quadrant_ref_both if c == 'both_gbs' else r.quadrant_ref_s1 if c == 's1_gbs' else None
+                            for c, r in zip(tidy.case, q5.set_index('kind').loc[tidy.kind].itertuples())]
+    export(tidy, 'q5_tidy')
+    labels = [f"{k} · {c.replace('_gbs', '').replace('both', 'both sockets').replace('s0', 'socket 0').replace('s1', 'socket 1')}"
+              for k, c in zip(tidy.kind, tidy.case)]
+    figure(tm.bar_reference_figure(tidy.assign(low=tidy.gbs, high=tidy.gbs, tier='hbm'), PALETTE,
+                                   'Q5 · two sockets against each alone, local HBM', labels, label=LABEL), 'q5_two_sockets')
 """),
-        md("""## 6. Latency (Q6)
+        md("""## 8. Latency (Q6)
 
-Dependent-load chase on the first core of the domain to local, cross-tile (SNC4) and cross-socket HBM and DDR, idle and with 4 or 13 streaming neighbours on the next cores of the domain reading the chase's target node. `delta_ns` is the difference to local at the same load, `ratio_to_idle` the ratio to the same target idle."""),
-        code("""q6 = tables['q6']
-if ready(q6, 'Q6'):
+Dependent-load chase on the domain's first core to local, cross-tile and cross-socket HBM and DDR, idle and with 4 or 13 streaming neighbours. `delta_ns` is the difference to local at the same load, `ratio_to_idle` the ratio to the same target idle (derived)."""),
+        code("""q6 = tables['snc4_q6']
+if ready(q6, 'Q6 (block q6)'):
     table(q6, 1)
-    figure(tm.q6_figure(q6, LABEL), 'q6_latency')
+    figure(tm.q6_snc4_figure(q6, PALETTE, LABEL), 'q6_latency')
 """),
-        md("""## 7. Data pattern (Q7)
+        md("""## 9. Data pattern (Q7)
 
-Constants and zeros in three control cells against the same cell with random data, the default everywhere else. `random_over_pattern` below 1 means random data delivers less."""),
-        code("""q7 = tables['q7']
-if ready(q7, 'Q7'):
+Constants and zeros in three control cells against the same cell with random data. `random_over_pattern` below 1 means random data delivers less (derived)."""),
+        code("""q7 = tables['snc4_q7']
+if ready(q7, 'Q7 (block q7q8)'):
     table(q7)
+    tidy = pd.concat([q7[['name', 'pattern', 'gbs', 'low', 'high', 'quadrant_ref']],
+                      q7[['random_name', 'random_gbs']].rename(columns={'random_name': 'name', 'random_gbs': 'gbs'})
+                      .assign(pattern='random')]).drop_duplicates('name').reset_index(drop=True)
+    tidy['low'] = tidy.low.fillna(tidy.gbs)
+    tidy['high'] = tidy.high.fillna(tidy.gbs)
+    export(tidy, 'q7_tidy')
+    figure(tm.bar_reference_figure(tidy.assign(tier='hbm'), PALETTE, 'Q7 · data pattern, HBM read',
+                                   [f"{n} ({p})" for n, p in zip(tidy.name, tidy.pattern)], label=LABEL), 'q7_pattern')
 """),
-        md("""## 8. Uncore box mapping (Q8)
+        md("""## 10. Uncore box mapping (Q8)
 
-One domain at a time streams its local HBM, then its local DDR, with per-box controller counters (32 HBM boxes and the DDR controllers of the socket). The top group is the 8 HBM boxes (2 DDR controllers) with the most traffic; no box-to-domain map is assumed. Under Quadrant every block's traffic should spread over all boxes (control)."""),
-        code("""q8 = tables['q8']
-cases = tables['cases']
-if q8.empty and len(cases) and cases.question.eq('Q8').any():
-    say('*The Q8 launches carry no per-box controller counts (`hbm_rd_bNN` / `ddr_rd_iNN` columns of the perf session); '
-        'the box mapping cannot be read from them.*')
-elif ready(q8, 'Q8'):
+One domain at a time streams its local HBM, then its local DDR, with per-box controller counters. The top group is the 8 HBM boxes (2 DDR controllers) with the most traffic; no box-to-domain map is assumed. Controller bytes here locate traffic; they rank nothing."""),
+        code("""q8 = tables['snc4_q8']
+if ready(q8, 'Q8 (block q7q8)'):
     table(q8)
-    figure(tm.q8_figure(tables['q8_shares'], LABEL), 'q8_boxes')
+    figure(tm.q8_snc4_figure(tables['q8_shares'], PALETTE, LABEL), 'q8_boxes')
 """),
-        md("""## 9. Hybrid placement (Q9, optional)
+        md("""## 11. Hybrid placement (Q9)
 
-h of one domain's 14 cores on local HBM and the rest on local DDR."""),
+h of one domain's 14 cores on local HBM and 14 − h on local DDR (h = 4, 7, 10): useful GB/s of the HBM and the DDR members, stacked; the line is the HBM-only domain."""),
         code("""q9 = tables['q9']
-if ready(q9, 'Q9'):
-    table(q9[['name', 'hbm_cores', 'ddr_cores', 'quadrant_gbs', 'snc4_gbs', 'ratio_gbs', 'gbs_verdict']])
+if ready(q9, 'Q9 (block q9)'):
+    table(q9)
+    figure(tm.hybrid_figure(q9, PALETTE, 'Q9 · hybrid HBM + DDR, one domain', LABEL), 'q9_hybrid')
 """),
-        md("""## 9b. Block-to-block drift
+        md("""## 12. Gap questions (SNC4 only, §3.1)
 
-The same 56-core HBM read on socket 0 opens every block. A block whose anchor sits more than 5% from its mode's median anchor is flagged: its comparisons with other blocks carry that drift, and nothing is dropped or rerun."""),
-        code("""drift = tables['drift']
-if ready(drift, 'drift anchor'):
-    table(drift)
+### Q1b. Does the per-domain ceiling hold on the other socket?
+
+14 cores of each socket-1 domain on its local HBM (`gtile`), against s0d0; socket-0 domains other than s0d0 come from the Q8 per-box launches when those exist. The band is G1's range."""),
+        code("""q1b = tables['q1b']
+if ready(q1b, 'Q1b (block gtile)'):
+    table(q1b)
+    figure(tm.q1b_figure(q1b, PALETTE, LABEL), 'q1b_domains')
 """),
-        md("""## 10. The frozen predictions
+        md("""### Q4b. Does the cross-tile penalty depend on which tile?
 
-Each prediction of [TWO_MODES.md](../docs/TWO_MODES.md) §3 against the tables above. The verdict answers the statement from medians of launch medians, with the 5% threshold where the statement is about a difference: yes, no, or inconclusive (a case it needs is missing or has fewer than three accepted launches, or a difference lies between zero and the threshold). `in_range` says whether the estimated range held. A "no" is a valid answer."""),
+The 4 × 4 read matrix of socket 0: 14 cores of the row's domain reading the HBM of the column's tile (diagonal: the domain's local read, from the block that measured it). Cell colour: ratio to the reader's local read (derived); text: useful GB/s (measured). Right: all four domains crossing tiles at once against the block's all-local anchor (G4 band)."""),
+        code("""q4b = tables['q4b']
+if ready(q4b, 'Q4b (block gtile)'):
+    table(q4b)
+    if len(tables['q4b_all']):
+        table(tables['q4b_all'])
+    figure(tm.q4b_figure(q4b, tables['q4b_all'], PALETTE, LABEL), 'q4b_cross_tile_matrix')
+"""),
+        md("""### Q6b. Does cross-tile latency depend on which tile?
+
+Idle chase from s0d0 to the HBM and DDR of tiles + 1, + 2, + 3 (tile + 1 is the Q6 launch); `delta_ns` to local (derived)."""),
+        code("""q6b = tables['q6b']
+if ready(q6b, 'Q6b (block gtile)'):
+    table(q6b, 1)
+    figure(tm.q6b_figure(q6b, PALETTE, LABEL), 'q6b_tile_latency')
+"""),
+        md("""### Q9b. Does concurrent HBM + DDR reading beat HBM only?
+
+h of 14 cores per domain on local HBM and 14 − h on local DDR: h = 12, 13 on one domain (against s0d0's HBM-only read), h = 7, 10, 12, 13 on all four domains (against the block's HBM-only anchor). Bands: G14 and G15."""),
+        code("""q9b = tables['q9b']
+if ready(q9b, 'Q9b (block ghybrid)'):
+    table(q9b)
+    figure(tm.hybrid_figure(q9b, PALETTE, 'Q9b · concurrent HBM + DDR readers', LABEL,
+                            bands={1: (0.90, 1.00, 'G14'), 4: (0.90, 1.05, 'G15')}), 'q9b_hybrid')
+"""),
+        md("""### Q10. What does each software placement give?
+
+Every placement side by side: one domain (ratio to s0d0's local HBM read), one socket (ratio to the 4-process all-local anchor of the same block) and one 112-thread process over the node (ratio to twice the 56-thread first touch). Bar colour: where the pages were (measured from `numa_maps`)."""),
+        code("""q10 = tables['q10']
+if ready(q10, 'Q10 (block gplace)'):
+    table(q10)
+    figure(tm.q10_figure(q10, PALETTE, LABEL), 'q10_placement')
+"""),
+        md("""### Q11. What happens beyond 16 GiB of HBM per domain?
+
+`--preferred` local HBM at 12, 20, 28 GiB; 20 GiB bound to the local and the next tile's HBM; 48 GiB first-touched by 56 threads. Left: where the pages went (measured); right: the rate over the fitting case (derived)."""),
+        code("""q11 = tables['q11']
+if ready(q11, 'Q11 (block gplace)'):
+    table(q11)
+    figure(tm.q11_figure(q11, PALETTE, LABEL), 'q11_capacity')
+"""),
+        md("""## 13. SNC4 against the Quadrant reference
+
+Every SNC4 case with its Quadrant reference value, the ratio (derived), the match quality, the confounds (each with its estimated bound) and the verdict: "no difference (within 5%)", "can't separate mode from node" (beyond 5% but inside a confound bound), "SNC4 higher" / "SNC4 lower" (beyond 5% and every quantified confound), or "no reference". Aliases (`same_as`) repeat a measured case under a second name and are shown, not counted twice."""),
+        code("""comparison = tables['comparison']
+if ready(comparison, 'the comparison'):
+    table(comparison[['name', 'question', 'metric', 'snc4_value', 'snc4_low', 'snc4_high', 'launches', 'quadrant_value',
+                      'quadrant_min', 'quadrant_max', 'ratio', 'match_quality', 'quadrant_campaign', 'quadrant_date',
+                      'launch_method', 'confound_bound', 'verdict', 'confounds', 'same_as']])
+    counted = comparison[comparison.same_as.isna()]
+    say('**Verdicts:** ' + ', '.join(f'{v} {n}' for v, n in counted.verdict.value_counts().items()) + '.')
+    if counted.verdict.ne(tm.VERDICT_NO_REFERENCE).any():
+        figure(tm.comparison_figure(comparison, PALETTE), 'snc4_vs_quadrant')
+"""),
+        md("""## 14. The predictions
+
+P1a–P8 (§3, frozen before any two-mode data) and G1–G15 (§3.1, frozen before the gap blocks) against the data. `measured` gives the values (labels in `label`), `in_range` whether the estimated range held, `verdict` held / failed / inconclusive with a one-line reason. A cross-mode statement inside a confound is inconclusive; a both-modes statement whose Quadrant half needs a Quadrant block is failed when its SNC4 half fails, else inconclusive (`snc4_half` keeps the SNC4 half's verdict). A failed prediction is a valid answer."""),
         code("""table(predictions)
 if listed:
     say('**Verdicts:** ' + ', '.join(f'{v} {n}' for v, n in predictions.verdict.value_counts().items()) + '.')
 """),
-        md("""## 11. Labels
+        md("""## 15. Labels
 
-Every column of the tables above, measured or derived. Rates, power, clocks and latencies are measured; ratios, controller GB/s per uncore GHz and pJ per useful byte are derived; the predicted ranges are estimated. In a synthetic render every would-be measurement is modelled."""),
-        code("""table(tm.label_table(*tables.values(), synthetic=SYNTHETIC))"""),
+Every column of the tables above: measured, derived or estimated. Rates, power, clocks, latencies and page shares are measured; ratios, differences, controller GB/s per uncore GHz and pJ per useful byte are derived; confound bounds and predicted ranges are estimated. In a synthetic render every would-be measurement is modelled."""),
+        code("""table(tm.label_table(*tables.values(), predictions, synthetic=SYNTHETIC))"""),
     ]
 
 
