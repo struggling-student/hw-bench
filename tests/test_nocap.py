@@ -267,6 +267,25 @@ def test_turbostat_command_is_the_sampler_command(capsys):
     assert out[:3] == ["sudo", "-n", "/usr/bin/turbostat"] and "0.1" in out and "0,56" in out
 
 
+def test_turbostat_command_at_10_ms_for_the_burst_test(capsys):
+    nocap.main(["turbostat-command", "--cpus", "0,56", "--interval", "0.01", "--chunk", "100"])
+    out = capsys.readouterr().out.split()
+    assert out[out.index("--interval") + 1] == "0.01" and out[out.index("--num_iterations") + 1] == "100"
+
+
+def test_fast_events_are_a_base_subset_plus_aperf_and_mperf(capsys):
+    from hwbench import uncore
+    nocap.main(["events", "--set", "fast"])
+    assert capsys.readouterr().out.strip() == ",".join(uncore.FAST_EVENTS.values())
+    extra = {k: v for k, v in uncore.FAST_EVENTS.items() if k not in uncore.BASE_EVENTS}
+    assert extra == {"aperf": "msr/aperf/", "mperf": "msr/mperf/"}
+    for name in ("hbm_cas_rd", "hbm_cas_wr", "energy_pkg_j", "cha_clockticks", "pcu_clockticks",
+                 "pcu_power_limit_cycles", "pcu_thermal_limit_cycles"):
+        assert uncore.FAST_EVENTS[name] == uncore.BASE_EVENTS[name]
+    nocap.main(["events"])
+    assert capsys.readouterr().out.strip() == ",".join(uncore.BASE_EVENTS.values())
+
+
 # --------------------------------------------------------------------------- the campaign script
 def dry(block, **env):
     done = subprocess.run(
@@ -280,7 +299,7 @@ def launches(text):
 
 
 @pytest.mark.parametrize("block, count", [("smoke", 4), ("e6", 24), ("ustreams", 36), ("e7c", 54),
-                                          ("uloaded", 12), ("sustained", 4), ("dual", 4)])
+                                          ("uloaded", 12), ("sustained", 4), ("dual", 4), ("anchor", 7)])
 def test_dry_run_lists_every_block(block, count):
     out = dry(block)
     assert len(launches(out)) == count

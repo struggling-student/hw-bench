@@ -61,6 +61,39 @@ show() { # show FILE...: print "path: value" for every readable file
   done
   section thp
   show /sys/kernel/mm/transparent_hugepage/enabled /sys/kernel/mm/transparent_hugepage/defrag
+  # Added for the HBM-ceiling campaign (docs/HBM_CEILING.md): idle states, the PM QoS hold, tuned,
+  # hugetlb pools and the per-CPU EPB, all read as an unprivileged user.
+  section cpuidle
+  show /sys/devices/system/cpu/cpuidle/current_driver /sys/devices/system/cpu/cpuidle/current_governor \
+    /sys/devices/system/cpu/cpuidle/current_governor_ro /sys/module/intel_idle/parameters/max_cstate \
+    /sys/module/processor/parameters/max_cstate
+  for c in 0 56; do
+    for s in /sys/devices/system/cpu/cpu${c}/cpuidle/state*; do
+      show "${s}/name" "${s}/desc" "${s}/latency" "${s}/residency" "${s}/disable" "${s}/usage" "${s}/time"
+    done
+    show "/sys/devices/system/cpu/cpu${c}/power/pm_qos_resume_latency_us" \
+      "/sys/devices/system/cpu/cpu${c}/power/energy_perf_bias"
+  done
+  section pm_qos
+  ls -l /dev/cpu_dma_latency 2>&1
+  echo "holders among this user's processes (other users' descriptors are not readable):"
+  for p in /proc/[0-9]*; do
+    if ls -l "${p}/fd" 2>/dev/null | grep -q cpu_dma_latency; then echo "  pid ${p#/proc/} $(cat "${p}/comm" 2>/dev/null)"; fi
+  done
+  section tuned
+  show /etc/tuned/active_profile /etc/tuned/profile_mode
+  echo "tuned service: $(systemctl is-active tuned 2>&1) / $(systemctl is-enabled tuned 2>&1)"
+  timeout 10 tuned-adm active 2>&1 | head -3
+  echo "running services:"
+  systemctl list-units --type=service --state=running --no-pager --no-legend 2>&1 | awk '{print "  " $1}'
+  echo "root-owned process names:"
+  ps -eo user=,comm= 2>/dev/null | awk '$1 == "root" {print $2}' | sort | uniq -c | sort -rn | awk '{print "  " $2 " x" $1}'
+  section hugepages
+  show /proc/sys/vm/nr_hugepages /proc/sys/kernel/numa_balancing /proc/sys/vm/zone_reclaim_mode
+  for h in /sys/devices/system/node/node*/hugepages/hugepages-*; do
+    show "${h}/nr_hugepages" "${h}/free_hugepages"
+  done
+  grep -i huge /proc/meminfo
   section toolchain
   gcc --version | head -1; python3 --version; /usr/bin/perf --version 2>&1
   section sudoers

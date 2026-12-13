@@ -87,6 +87,17 @@ CACHE_EVENTS: dict[str, str] = {
     "hbm_tag_miss_dirty": "uncore_type_14/event=0xd3,umask=0x4,name=hbm_tag_miss_dirty/",
 }
 EVENT_SETS: dict[str, dict[str, str]] = {"base": BASE_EVENTS, "cache": {**BASE_EVENTS, **CACHE_EVENTS}}
+# The 10 ms set of the HBM-ceiling burst test (docs/HBM_CEILING.md): the controller, energy, clock and
+# PCU-limit counters of BASE_EVENTS without the UPI and M2M boxes, plus the per-socket sums of APERF and
+# MPERF (busy core clock = TSC rate x APERF / MPERF), so that one read every 10 ms stays cheap.  perf
+# refuses intervals below 10 ms; RAPL energy updates about every 1 ms.
+FAST_EVENTS: dict[str, str] = {
+    **{k: BASE_EVENTS[k] for k in ("ddr_cas_rd", "ddr_cas_wr", "hbm_cas_rd", "hbm_cas_wr", "energy_pkg_j",
+                                   "energy_ram_j", "cha_clockticks", "pcu_clockticks", "pcu_power_limit_cycles",
+                                   "pcu_thermal_limit_cycles")},
+    "aperf": "msr/aperf/",
+    "mperf": "msr/mperf/",
+}
 LINE_BYTES = 64
 # perf prints the energy events by their own name.
 PRINTED = {"power/energy-pkg/": "energy_pkg_j", "power/energy-ram/": "energy_ram_j"}

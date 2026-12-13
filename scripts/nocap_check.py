@@ -19,8 +19,11 @@
         --ntimes of a stream_gap launch that runs S seconds at the rate of a calibration launch.
     nocap_check.py estimate [--turbostat] < run_campaign.py --dry-run output
         Wall-time estimate per record of a run_campaign part (model below), and the total.
-    nocap_check.py turbostat-command --cpus 0,56
-        The command hwbench.turbostat runs, for the shell sampler.
+    nocap_check.py turbostat-command --cpus 0,56 [--interval S --chunk N]
+        The command hwbench.turbostat runs, for the shell sampler (other interval and run length
+        for the burst test).
+    nocap_check.py events [--set base|fast]
+        The perf event list, comma separated: uncore.BASE_EVENTS (default) or uncore.FAST_EVENTS.
     nocap_check.py meta FILE KEY VALUE [KEY VALUE ...]
         Set top-level keys of the block's metadata (JSON values; plain text is kept as a string).
 """
@@ -372,6 +375,10 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("--turbostat", action="store_true")
     a = sub.add_parser("turbostat-command")
     a.add_argument("--cpus", required=True)
+    a.add_argument("--interval", type=float, default=turbostat.INTERVAL_S)
+    a.add_argument("--chunk", type=int, default=turbostat.CHUNK)
+    a = sub.add_parser("events")
+    a.add_argument("--set", choices=("base", "fast"), default="base")
     a = sub.add_parser("meta")
     a.add_argument("file", type=Path)
     a.add_argument("pairs", nargs="+")
@@ -418,7 +425,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"TOTAL_SECONDS={total:.0f}")
         return 0
     if args.cmd == "turbostat-command":
-        print(shlex.join(turbostat.command(cpus=args.cpus)))
+        print(shlex.join(turbostat.command(args.interval, args.chunk, cpus=args.cpus)))
+        return 0
+    if args.cmd == "events":
+        events = uncore.FAST_EVENTS if args.set == "fast" else uncore.BASE_EVENTS
+        print(",".join(events.values()))
         return 0
     if args.cmd == "meta":
         update_meta(args.file, args.pairs)

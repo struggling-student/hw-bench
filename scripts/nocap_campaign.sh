@@ -20,6 +20,10 @@
 #   sustained  two 120 s counted 56-core reads on socket 0's HBM, constants and random mantissas
 #   dual       the read cases of run_campaign.py part udual (both sockets on local HBM, on DDR,
 #              each with its one-socket control)
+# HBM-ceiling campaign (docs/HBM_CEILING.md), December 2026:
+#   anchor     the drift anchor: 56-core HBM read on socket 0, constants and random mantissas, 600
+#              iterations as E6, 3 rotated repeats; first, the 10 ms sampling probes (perf FAST_EVENTS
+#              and turbostat at 10 ms, 1 s each, on the idle node)
 # Every launch: foreign-job check (the allocation's own job excepted), perf (uncore.BASE_EVENTS,
 # 100 ms) and turbostat (hwbench.turbostat's command, 100 ms) ended with the launch, both gzipped,
 # and a thermal watchdog: any package at TjMax - 5 C kills the launch, writes ABORT_THERMAL and
@@ -34,9 +38,9 @@ if [[ "${1:-}" == --dry-run ]]; then
 fi
 STAGE="${1:?staged source tree}"
 OUT="${2:?campaign output directory}"
-BLOCK="${3:?block: smoke|e6|ustreams|e7c|uloaded|sustained|dual}"
+BLOCK="${3:?block: smoke|e6|ustreams|e7c|uloaded|sustained|dual|anchor}"
 case "${BLOCK}" in
-  smoke | e6 | ustreams | e7c | uloaded | sustained | dual) ;;
+  smoke | e6 | ustreams | e7c | uloaded | sustained | dual | anchor) ;;
   *) echo "unknown block: ${BLOCK}" >&2; exit 2 ;;
 esac
 PY="${NOCAP_PYTHON:-python3}"
@@ -343,6 +347,41 @@ block_sustained() {
   done
 }
 
+# The 10 ms sampling the burst test needs, tried for 1 s on the idle node: does perf accept -I 10
+# with FAST_EVENTS (msr/aperf/, msr/mperf/ included), and does turbostat run at 10 ms?
+probe_sampling() {
+  if ((DRY)); then
+    plan 8 "probes: perf -I 10 FAST_EVENTS 1 s; turbostat --interval 0.01 x 100 (idle node)"
+    return 0
+  fi
+  check_alone
+  local dir="${OUT}/system/probes" fast rc=0
+  mkdir -p "${dir}"
+  fast="$("${PY}" "${CHECK}" events --set fast)"
+  echo "${fast}" >"${dir}/fast_events.txt"
+  sudo -n /usr/bin/perf stat -a --per-socket -I 10 -x, -e "${fast}" -- sleep 1 >"${dir}/perf_10ms_idle.csv" 2>&1 || rc=$?
+  log "probe perf -I 10 FAST_EVENTS: exit ${rc}, $(grep -c ',S0,' "${dir}/perf_10ms_idle.csv" || true) socket-0 rows"
+  local -a fast_ts
+  read -ra fast_ts <<<"$("${PY}" "${CHECK}" turbostat-command --cpus "${FIRST_CPUS}" --interval 0.01 --chunk 100)"
+  rc=0
+  "${fast_ts[@]}" >"${dir}/turbostat_10ms_idle.txt" 2>&1 || rc=$?
+  log "probe turbostat 10 ms: exit ${rc}, $(wc -l <"${dir}/turbostat_10ms_idle.txt") lines"
+}
+
+# The drift anchor of the HBM-ceiling campaign: E6's 56-core read, constants and random, rotated.
+block_anchor() {
+  local inits=(const random) rep k init
+  probe_sampling
+  for rep in $(seq 1 "${REPEATS}"); do
+    log "repeat ${rep}"
+    for k in 0 1; do
+      init="${inits[$(((k + rep - 1) % 2))]}"
+      counted "anchor_read_hbm_${init}_r${rep}" "${S0_HBM}" "${S0_CORES}" close 13 \
+        --kernel read --init "${init}" --elements "${READ_E}" --ntimes 600
+    done
+  done
+}
+
 run_block() {
   case "${BLOCK}" in
     smoke) block_smoke ;;
@@ -352,6 +391,7 @@ run_block() {
     uloaded) run_part uloaded ;;
     sustained) block_sustained ;;
     dual) run_part udual HW_BENCH_UDUAL_READS_ONLY=1 ;;
+    anchor) block_anchor ;;
   esac
 }
 
@@ -457,12 +497,12 @@ meta schema_version 1 campaign_id "\"$(basename "${OUT}")\"" block "\"${BLOCK}\"
   thermal_stop "{\"tjmax_c\": ${TJMAX_C}, \"tjmax_source\": \"${TJMAX_SOURCE}\", \"tjmax_file\": \"${TJMAX_FILE}\", \"turbostat_tcc_c\": \"${TURBOSTAT_TCC_C}\", \"coretemp_crit_c\": \"${CORETEMP_CRIT_C}\", \"margin_c\": ${THERMAL_MARGIN_C}, \"limit_mc\": ${LIMIT_MC}, \"poll_s\": 1, \"pcu_thermal_cycles\": \"steady state: first 2 s and last 0.5 s of each launch excluded\"}" \
   topology "{\"s0_cpus\": \"${S0_CPUS}\", \"s0_ddr\": ${S0_DDR}, \"s0_hbm\": ${S0_HBM}, \"s1_cpus\": \"${S1_CPUS}\", \"s1_ddr\": ${S1_DDR}, \"s1_hbm\": ${S1_HBM}}" \
   options "{\"HW_BENCH_SKIP_ISA\": \"${HW_BENCH_SKIP_ISA:-}\", \"NOCAP_SUSTAINED_NTIMES\": \"${NOCAP_SUSTAINED_NTIMES:-}\", \"STREAMGAP_REPEATS\": ${REPEATS}}" \
-  replicates '{"smoke": "run_campaign.py uidle + one counted 56-core HBM read", "e6": "scripts/streamgap_e6.sh (flat-streamgap_e6-20261019T212743Z)", "ustreams": "run_campaign.py ustreams (flat-ustreams-20261019T205225Z)", "e7c": "scripts/streamgap_e7c.sh (flat-streamgap_e7c-20261101T103151Z)", "uloaded": "run_campaign.py uloaded (flat-uloaded-20261019T211812Z)", "sustained": "new: two 120 s counted reads", "dual": "run_campaign.py udual, read cases (flat-udual-20261031T182202Z)"}' \
+  replicates '{"smoke": "run_campaign.py uidle + one counted 56-core HBM read", "e6": "scripts/streamgap_e6.sh (flat-streamgap_e6-20261019T212743Z)", "ustreams": "run_campaign.py ustreams (flat-ustreams-20261019T205225Z)", "e7c": "scripts/streamgap_e7c.sh (flat-streamgap_e7c-20261101T103151Z)", "uloaded": "run_campaign.py uloaded (flat-uloaded-20261019T211812Z)", "sustained": "new: two 120 s counted reads", "dual": "run_campaign.py udual, read cases (flat-udual-20261031T182202Z)", "anchor": "HBM ceiling: E6 56-core read, constants and random (flat-streamgap_e6-20261019T212743Z, flat-nocap_e6-20261209T121515Z)"}' \
   source_sha256 "$(cd "${STAGE}" && "${PY}" -c 'import hashlib, json, sys; print(json.dumps({p: hashlib.sha256(open(p, "rb").read()).hexdigest() for p in sys.argv[1:]}))' \
     scripts/nocap_campaign.sh scripts/nocap_check.py benchmarks/streamgap/stream_gap.c scripts/run_campaign.py src/hwbench/execution.py)"
 
 case "${BLOCK}" in
-  smoke | e6 | e7c | sustained)
+  smoke | e6 | e7c | sustained | anchor)
     gcc -O3 -march=sapphirerapids -fopenmp -std=gnu11 -Wall -Wextra -o "${BUILD}/stream_gap" \
       "${STAGE}/benchmarks/streamgap/stream_gap.c"
     ;;
