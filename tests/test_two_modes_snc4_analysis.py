@@ -877,3 +877,16 @@ def test_a_reference_with_fewer_than_three_launches_gives_no_verdict():
     assert not tm.is_higher(triad.verdict)
     assert out.loc["q3_read_hbm_k14_d1_spread_random", "verdict"] == tm.VERDICT_SAME
     assert tm.few_reference_verdict(2) == "reference has 2 launches; " + tm.VERDICT_CONFOUNDED
+
+
+def test_p6b_rates_only_its_snc4_half():
+    lat = {"local_hbm": 127.0, "tile_hbm": 139.2, "remote_hbm": 248.0, "local_ddr": 104.0, "tile_ddr": 114.2,
+           "remote_ddr": 221.0}
+    cases = frame(*(row(f"q6_latency_{r}_n00", question="Q6", gbs=None, latency_ns=v, mem_role=r, neighbours=0,
+                        kind="chase") for r, v in lat.items()))
+    bounds = {p.id: p.bounds for p in tm.PREDICTIONS}["P6b"]
+    out = tm.CAMPAIGN_CHECKS["P6b"](cases, {}, bounds)
+    # the half's statement holds; the four-level rule makes it "partly held" from the miss
+    assert out.verdict == "inconclusive" and out.snc4_half == "held" and not out.in_range
+    assert "Quadrant has no cross-tile role" in out.reason
+    assert out.miss == "SNC4 HBM cross-socket 121.0 ns is 1.0 ns above 60.0–120.0 ns"

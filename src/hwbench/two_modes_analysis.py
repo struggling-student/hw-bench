@@ -3604,6 +3604,10 @@ def _g_p6a(c, t, b):
 
 
 def _g_p6b(c, t, b):
+    """P6b names both modes. The SNC4 half is rated (local < cross-tile < cross-socket, with the frozen steps);
+    the Quadrant half cannot be: its reference latencies have one launch each and Quadrant has no cross-tile
+    role. The reference values are shown, not rated."""
+
     texts, holds, ranges, misses = [], [], [], []
     for tier in ("hbm", "ddr"):
         local, tile, remote = (_latency(c, "snc4", f"{p}_{tier}") for p in ("local", "tile", "remote"))
@@ -3616,16 +3620,19 @@ def _g_p6b(c, t, b):
                    if (m := _miss(d, bounds, "ns", 1))]
         texts.append(f"SNC4 {tier.upper()} local {local.latency_ns:.0f} ns, tile {tile.latency_ns - local.latency_ns:+.0f}, "
                      f"remote {remote.latency_ns - local.latency_ns:+.0f}")
-        q_local = _comparison_row(t, local["name"]).quadrant_value
-        q_remote = _comparison_row(t, remote["name"]).quadrant_value
-        holds.append(q_local < q_remote)
-        ranges.append(_within(q_remote - q_local, b["remote"]))
-        if (m := _miss(q_remote - q_local, b["remote"], "ns", 1)):
-            misses.append(f"Quadrant reference {tier.upper()} cross-socket {m}")
-        texts.append(f"Quadrant reference {tier.upper()} local {q_local:.0f} ns, remote {q_remote - q_local:+.0f}")
-    return _Outcome("; ".join(texts), HELD if all(holds) else FAILED, all(ranges),
-                    "order holds (Quadrant half from the reference latencies)" if all(holds) else "order broken",
+        try:
+            q_local = _comparison_row(t, local["name"])
+            q_remote = _comparison_row(t, remote["name"])
+            texts.append(f"Quadrant reference {tier.upper()} local {q_local.quadrant_value:.0f} ns, remote "
+                         f"{q_remote.quadrant_value - q_local.quadrant_value:+.0f} "
+                         f"({_num(q_remote.get('quadrant_launches')) or 0:.0f} launch each, not rated)")
+        except _Missing:
+            pass
+    snc4 = _Outcome("; ".join(texts), HELD if all(holds) else FAILED, all(ranges),
+                    "local < cross-tile < cross-socket on both tiers" if all(holds) else "order broken",
                     miss="; ".join(misses) or None)
+    return _untested_quadrant(snc4, "a Quadrant block on the same protocol",
+                              "the Quadrant reference latencies have 1 launch each and Quadrant has no cross-tile role")
 
 
 def _g_p6c(c, t, b):
