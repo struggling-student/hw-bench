@@ -119,3 +119,12 @@ campaign ids are the directory names under `data/raw/nocap/`.
   against the opening anchor +1.3% (constants) and +0.6% (random): pass. PL1 still 350 W, locked, at the end.
   Lever chain finished: 8 blocks, 8 jobs, all COMPLETED, nothing rerun. No foreign Slurm job at any per-launch
   check (`check_alone` runs before every launch and stops the block on one; every block ran to its end).
+- 20:40 Analysis run on the final data: notebook 09 executed (3 figures, 4 tables), §3 and the scorecard written,
+  VERDICT and PROPOSED_THESIS_CHANGES drafted, dry-run listing `docs/hbm_ceiling_dry_run.txt` added with a staleness
+  test; `pytest -q` 529 passed, 10 skipped.
+- 20:50 Self-review. Fixed: the verdict said Quadrant "would stay below" 1 TB/s although the estimate reaches 990
+  ("most likely", and which fit reaches it); SNC4 κ is one point per shape on node 13 (stated); the admin note's SNC4
+  κ read 415–475 (corrected to 395 / 474) and its gain +27–28% (+27%, same shape); the tiers controls and two-socket
+  rows were scored against a one-socket reference (now "control" / "node total"); two-socket pJ/B divided one
+  package's power by the node's bytes (both packages now); the proposed thesis text claimed the κ line passes
+  through the origin, which data spanning 1.4–2.0 GHz cannot show (removed).

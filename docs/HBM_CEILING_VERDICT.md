@@ -8,7 +8,8 @@ estimated. "1 TB/s" comparisons use controller bytes of one socket, which here e
 **Verdict.** Nothing in our hands moves one socket's HBM bandwidth by more than 5% for a given workload. The
 socket is held by its 350 W package limit (PL1), which is enabled and locked in firmware. The PCU meets that limit
 by clipping the uncore (mesh) clock to 1.5–1.65 GHz, and bandwidth is proportional to that clock. Even with the
-clip removed, Quadrant mode would stay below 1 TB/s per socket (estimated 830–990 GB/s). 1 TB/s needs SNC4
+clip removed, Quadrant mode would most likely stay below 1 TB/s per socket (estimated 830–990 GB/s; only
+Copy-shaped traffic on the least-squares line reaches the upper end). 1 TB/s needs SNC4
 clustering *and* a higher power limit, and both are firmware settings.
 
 ## Best numbers (measured)
@@ -64,7 +65,8 @@ None of these, nor any lever that can be applied to a fixed workload, passes the
 | SNC4 read (node 13, measured 687 ctrl at 1.74 GHz) | 395 | 988 [954–1,015] | 2.53 GHz, at the maximum |
 | SNC4 Copy (node 13, measured 756 ctrl at 1.60 GHz) | 474 | 1,184 [1,142–1,215] | **2.11 GHz** |
 
-The gap from the measured 532 GB/s (ctrl, read) to 1,000 GB/s decomposes into three steps:
+The SNC4 κ values come from one measured configuration each, on node 13; their bands carry node 14's fit spread,
+not a fit of their own. The gap from the measured 532 GB/s (ctrl, read) to 1,000 GB/s decomposes into three steps:
 - **traffic shape:** × 1.13, measured
 - **clustering mode:** × 1.26, measured on node 13, which runs a different OS power state
 - **uncore clock:** × 1.57 to reach 2.5 GHz, estimated

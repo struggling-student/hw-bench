@@ -54,7 +54,7 @@ Not requested: an EPB change. It is already 0 (performance), and turbostat decod
 | Setting | Why firmware | Measured or estimated effect |
 | --- | --- | --- |
 | **PL1 / PL2 values and the lock bit** | `MSR_PKG_POWER_LIMIT` bit 63 is set | *Estimated*: with the uncore at its 2.5 GHz maximum, a 56-core read would reach **830–960 controller GB/s** per socket and Copy-shaped traffic 850–990. This is a linear extrapolation of the clipped line beyond its highest measured point (2.02 GHz), so the power it would need is unknown. Even with the package above PL1 (up to 395 W, inside PL2) the 56-core uncore never exceeded 2.02 GHz. |
-| SNC4 sub-NUMA clustering | BIOS memory mode | *Measured* on node 13 (SNC4, same CPU, different OS power state): 691 GB/s read, 760 GB/s Copy per socket at the same 350 W clip. That is **+27–28%** over Quadrant here, from more bytes per uncore cycle (κ ≈ 415–475). |
+| SNC4 sub-NUMA clustering | BIOS memory mode | *Measured* on node 13 (SNC4, same CPU, different OS power state): 691 GB/s read, 760 GB/s Copy per socket at the same 350 W clip. That is **+27%** over Quadrant here with the same traffic shape (useful bytes), from more bytes per uncore cycle (κ ≈ 395 read, 474 Copy, against 349 and 368 here). |
 | HWP enable; deeper C-states (C6) in ACPI `_CST` | BIOS | none expected for full-socket bandwidth; partial-socket jobs only |
 
 Intel's "up to 1 TB/s" HBM figure is not reachable on this node as configured. No OS-side setting we can test
