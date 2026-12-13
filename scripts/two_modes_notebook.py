@@ -123,7 +123,8 @@ if not listed:
 SECTION_TABLES = ['cases', 'comparison', 'drift', 'audit_blocks', 'node_state', 'snc4_q1', 'snc4_q2', 'snc4_q3', 'rank_q3',
                   'snc4_q4', 'q4_thp', 'snc4_q5', 'snc4_q6', 'snc4_q7', 'snc4_q8', 'q8_shares', 'q9', 'q1b', 'q4b',
                   'q4b_all', 'q6b', 'q9b', 'q10', 'q11', 'decomposition', 'node_confound', 'triad_read', 'limitations',
-                  'ctrl_useful', 'q1c', 'q1c_context', 'q4b_classes', 'q9_members', 'socket_spread']
+                  'ctrl_useful', 'q1c', 'q1c_context', 'q4b_classes', 'q9_members', 'socket_spread',
+                  'needed_counts']
 if listed:
     for name, frame in dict(launches=runs, acceptance=audit_all, predictions=predictions,
                             labels=tm.label_table(*tables.values(), predictions, synthetic=SYNTHETIC),
@@ -162,6 +163,13 @@ if len(quadrant_states):
 if len(tables['limitations']):
     say('**Limitation (measured, both modes):** the package power read while clipped is above PL1; it changes no verdict.')
     table(tables['limitations'])
+"""),
+        md("""### 1b. Quadrant runs still needed
+
+Counts of distinct SNC4 case names (derived from the comparison and `analysis/two_modes/quadrant_reference.csv`; exported as `needed_counts.csv`): the cases with no Quadrant reference (alias rows left out), the cross-tile cases among them, the gap-block cases (gtile, gplace, ghybrid) the reference file does not list, and the cases whose reference has fewer than 3 launches, so it decides nothing."""),
+        code("""needed = tables['needed_counts']
+if ready(needed, 'the needed-run counts'):
+    table(needed)
 """),
         md("""## 2. Data audit and drift
 

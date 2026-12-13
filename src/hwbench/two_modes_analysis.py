@@ -127,6 +127,7 @@ COLUMN_LABELS.update({
                               "ctrl_over_useful_low", "ctrl_over_useful_high", "added_per_core",
                               "effective_latency_ns", "mixed_per_core", "alone_per_core", "mixed_over_alone",
                               "slowdown")},
+    "cases_needed": "derived",
     **{k: "estimated" for k in ("confound_bound", "ref_confound_bound", "mechanism", "lines_per_core", "evidence",
                                 "resolution", "clock_reading", "per_ghz_reading")},
     "idle_ns": "measured",
@@ -3017,6 +3018,7 @@ def build_snc4_tables(runs: pd.DataFrame, reference: pd.DataFrame | None = None,
         ctrl_useful=ctrl_useful_table(runs),
         q1c=q1c_table(cases),
         q1c_context=q1c_context_table(cases),
+        needed_counts=needed_counts_table(comparison, cases, reference),
     )
     tables["node_confound"] = node_confound_table(tables["decomposition"], comparison)
     tables["socket_spread"] = socket_spread_table(cases, quadrant_sockets, tables["q1b"])
@@ -4014,6 +4016,53 @@ def _cpu_text(cpus: Sequence[int]) -> str:
     if run:
         out.append(f"{run[0]}–{run[-1]}" if len(run) > 1 else str(run[0]))
     return ", ".join(out)
+
+
+#: The SNC4-only blocks run for the gap questions (§3.1).
+GAP_BLOCKS = ("gtile", "gplace", "ghybrid")
+NEEDED_COUNT_COLUMNS = ["count", "cases_needed", "breakdown", "rule"]
+
+
+def needed_counts_table(comparison: pd.DataFrame, cases: pd.DataFrame,
+                        reference: pd.DataFrame | None) -> pd.DataFrame:
+    """The Quadrant runs a comparison still needs, as counts of distinct SNC4 case names (derived).
+
+    * ``no_reference``: comparison rows with verdict "no reference", alias rows (``same_as``) left out;
+    * ``cross_tile_no_reference``: of those, the cross-tile cases (memory role ``tile_*``, or ``tile1_*``…
+      ``tile3_*`` for the gtile offsets);
+    * ``gap_not_in_reference``: SNC4 cases of the gap blocks (:data:`GAP_BLOCKS`, aliases left out) whose name
+      is not a ``snc4_case`` of ``quadrant_reference.csv``;
+    * ``one_launch_reference``: comparison rows whose Quadrant reference has fewer than 3 launches.
+    """
+
+    if comparison is None or comparison.empty or cases is None or cases.empty:
+        return pd.DataFrame(columns=NEEDED_COUNT_COLUMNS)
+    snc4 = cases[cases["mode"].eq("snc4")]
+    block = dict(zip(snc4.name, snc4.block))
+    role = dict(zip(snc4.name, snc4.mem_role))
+    own = comparison[comparison.same_as.isna()] if "same_as" in comparison else comparison
+    none = sorted(set(own[own.verdict.eq(VERDICT_NO_REFERENCE)].name))
+    tile = [n for n in none if any(part.startswith("tile") for part in str(role.get(n) or "").split("+"))]
+    listed = set(reference["snc4_case"]) if reference is not None and "snc4_case" in reference else set()
+    gap = snc4[snc4.block.isin(GAP_BLOCKS) & (snc4.same_as.isna() if "same_as" in snc4 else True)]
+    unlisted = sorted(set(gap.name) - listed)
+    few = sorted(set(comparison[comparison.verdict.map(is_few_reference)].name))
+
+    def by_block(names):
+        counts = pd.Series([block.get(n) for n in names]).value_counts()
+        return ", ".join(f"{b} {n}" for b, n in counts.items())
+
+    rows = [
+        dict(count="no_reference", cases_needed=len(none), breakdown=by_block(none),
+             rule="distinct SNC4 cases with no Quadrant reference, alias rows left out"),
+        dict(count="cross_tile_no_reference", cases_needed=len(tile), breakdown=by_block(tile),
+             rule="of those, cross-tile cases (memory role tile_* or tile<offset>_*)"),
+        dict(count="gap_not_in_reference", cases_needed=len(unlisted), breakdown=by_block(unlisted),
+             rule="gap-block cases (gtile, gplace, ghybrid; aliases left out) not listed in quadrant_reference.csv"),
+        dict(count="one_launch_reference", cases_needed=len(few), breakdown=by_block(few),
+             rule="cases whose Quadrant reference has fewer than 3 launches (verdict 'reference has n launch(es)')"),
+    ]
+    return pd.DataFrame(rows, columns=NEEDED_COUNT_COLUMNS)
 
 
 def q1c_little_check(cases: pd.DataFrame, q1c: pd.DataFrame) -> dict[str, float] | None:

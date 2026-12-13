@@ -979,3 +979,20 @@ def test_q1c_notes_and_the_loaded_latency_check():
     assert check["readers"] == 4 and check["gbs_per_core"] == pytest.approx(56.1 / 4)
     assert check["little_latency_ns"] == pytest.approx(lines * 64 / (56.1 / 4))
     assert check["little_latency_ns"] < 0.8 * check["latency_ns"]  # the measured loaded point does not fit
+
+
+def test_needed_counts_count_distinct_cases():
+    cases = frame(row("gtile_read_hbm_s0d0_tile1_k14_random", block="gtile", mem_role="tile1_hbm"),
+                  row("gplace_read_hbm_a_random", block="gplace"),
+                  row("q6_latency_tile_ddr_n04", question="Q6", block="q6", mem_role="tile_ddr"),
+                  row("q1_read_hbm_k01_d1_random", question="Q1", block="q1"),
+                  row("q1_alias_random", question="Q1", block="q1"))
+    comparison = pd.DataFrame(dict(
+        name=["gtile_read_hbm_s0d0_tile1_k14_random", "gplace_read_hbm_a_random", "q6_latency_tile_ddr_n04",
+              "q1_read_hbm_k01_d1_random", "q1_alias_random"],
+        verdict=[tm.VERDICT_NO_REFERENCE, tm.VERDICT_SAME, tm.VERDICT_NO_REFERENCE, tm.few_reference_verdict(1),
+                 tm.VERDICT_NO_REFERENCE],
+        same_as=[None, None, None, None, "q1_read_hbm_k01_d1_random"]))
+    ref = pd.DataFrame(dict(snc4_case=["gplace_read_hbm_a_random"]))
+    out = tm.needed_counts_table(comparison, cases, ref).set_index("count").cases_needed
+    assert out.to_dict() == dict(no_reference=2, cross_tile_no_reference=2, gap_not_in_reference=1, one_launch_reference=1)
