@@ -863,3 +863,17 @@ def test_p3f_says_neither_factor_separates_from_the_node():
     out = tm.CAMPAIGN_CHECKS["P3f"](pd.DataFrame(), dict(comparison=comparison), bounds)
     assert out.verdict == "inconclusive" and "+0.13" in out.measured
     assert "neither can the per-GHz factor be separated from the node" in out.reason
+
+
+def test_a_reference_with_fewer_than_three_launches_gives_no_verdict():
+    cases = frame(row("q3_triad_hbm_k14_d4_spread_random", gbs=725.3, pcu_clip=1.0, **{**SOCKET, "kind": "triad"}),
+                  row("q3_read_hbm_k14_d1_spread_random", gbs=222.0, pcu_clip=0.0, **DOMAIN))
+    ref = reference(q3_triad_hbm_k14_d4_spread_random=dict(quadrant_value=554.2, kind="triad", n_launches=1),
+                    q3_read_hbm_k14_d1_spread_random=dict(quadrant_value=224.7, n_launches=3))
+    out = tm.reference_comparison(cases, ref).set_index("name")
+    triad = out.loc["q3_triad_hbm_k14_d4_spread_random"]
+    assert triad.verdict == "reference has 1 launch; " + tm.VERDICT_CONFOUNDED
+    assert triad.ratio == pytest.approx(725.3 / 554.2) and tm.is_few_reference(triad.verdict)
+    assert not tm.is_higher(triad.verdict)
+    assert out.loc["q3_read_hbm_k14_d1_spread_random", "verdict"] == tm.VERDICT_SAME
+    assert tm.few_reference_verdict(2) == "reference has 2 launches; " + tm.VERDICT_CONFOUNDED

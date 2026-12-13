@@ -1677,6 +1677,17 @@ VERDICT_SAME = "no difference (within 5%)"
 VERDICT_CONFOUNDED = "can't separate mode from node"
 VERDICT_NO_REFERENCE = "no reference"
 VERDICT_FEW = "fewer than 3 launches"
+
+
+def few_reference_verdict(launches: float) -> str:
+    """The verdict of a comparison whose Quadrant reference has fewer than 3 launches (the ratio is kept)."""
+
+    n = int(launches)
+    return f"reference has {n} launch{'' if n == 1 else 'es'}; {VERDICT_CONFOUNDED}"
+
+
+def is_few_reference(verdict: Any) -> bool:
+    return str(verdict).startswith("reference has ")
 NO_DATA = "no data yet"
 #: Every Quadrant reference campaign ran on cresco8-hbm14 (quadrant_node_states.csv, column ``node``), every
 #: SNC4 campaign on cresco8-hbm13. The campaign-to-campaign spread of hbm14 does not bound chip-to-chip
@@ -2056,7 +2067,9 @@ def reference_comparison(cases: pd.DataFrame, reference: pd.DataFrame,
     unbounded different-node confound (:data:`NODE_CONFOUND`), so no difference beyond 5% reads plain "SNC4
     higher". ``verdict``: within 5% "no difference"; "can't separate mode from node" when another confound
     explains the difference (``confound_bound``, estimated; ``inf`` for a different CPU layout or kernel) or
-    otherwise "SNC4 higher (× r); can't separate mode from node". Where counters exist on both sides the
+    otherwise "SNC4 higher (× r); can't separate mode from node". A reference with fewer than 3 launches
+    (``n_launches``) gives "reference has n launch(es); can't separate mode from node", its ratio kept. Where
+    counters exist on both sides the
     ratio is described by :func:`decompose_ratio` (clock × per GHz × bytes); no factor is attributed to the
     mode.
     ``counters`` (from :func:`counter_references`) supply Quadrant counters for a case whose reference has
@@ -2121,6 +2134,10 @@ def reference_comparison(cases: pd.DataFrame, reference: pd.DataFrame,
                        confounds="; ".join(confounds), confound_bound=bound,
                        verdict=_node_verdict(ratio, bound, case.get("launches"), regime, latency, per_core,
                                              spread=_num(ref.get("cross_campaign_spread_pct"))))
+            q_launches = _num(ref.get("n_launches"))
+            if q_launches is not None and q_launches < MINIMUM_LAUNCHES and row["verdict"] != VERDICT_FEW:
+                # A comparison needs three launches on each side; the reference's ratio stays shown.
+                row["verdict"] = few_reference_verdict(q_launches)
         rows.append(row)
     frame = pd.DataFrame(rows)
     for column in COMPARISON_COLUMNS:
@@ -3569,7 +3586,9 @@ def _g_p5(c, t, b):
     misses = [f"{r.kind} {m}" for r in rows.itertuples() if r.kind == "read" and (m := _miss(r.both_gbs, b["snc4"], "GB/s", 0))]
     return _untested_quadrant(_Outcome(shown, HELD if holds else FAILED, in_range,
                                        "within 5% of the sum" if holds else "beyond 5% of the sum",
-                                       miss="; ".join(misses) or None))
+                                       miss="; ".join(misses) or None),
+                              why="the reference holds only the prior it was built from, and its two-socket and "
+                                  "socket-1 Triad references have 1 launch each")
 
 
 def _g_p6a(c, t, b):
@@ -3577,9 +3596,11 @@ def _g_p6a(c, t, b):
     row = _comparison_row(t, s["name"])
     verdict = {VERDICT_SAME: FAILED}.get(row.verdict, INCONCLUSIVE)  # a latency difference beyond 5% sits in the node confound
     diff = row.quadrant_value - row.snc4_value
-    return _Outcome(_ref_text(row, "ns") + f"; Quadrant − SNC4 {diff:+.1f} ns", verdict, _within(diff, b["diff"]),
-                    {FAILED: "SNC4 not lower by 5%"}.get(verdict, f"{VERDICT_CONFOUNDED}: a latency has no factor split, "
-                                                             "so a difference beyond 5% stays inside the node confound"))
+    reason = (f"the Quadrant reference has {_num(row.get('quadrant_launches')) or 0:.0f} launch(es) (3 needed); "
+              f"{VERDICT_CONFOUNDED}" if is_few_reference(row.verdict) else
+              {FAILED: "SNC4 not lower by 5%"}.get(verdict, f"{VERDICT_CONFOUNDED}: a latency has no factor split, "
+                                                            "so a difference beyond 5% stays inside the node confound"))
+    return _Outcome(_ref_text(row, "ns") + f"; Quadrant − SNC4 {diff:+.1f} ns", verdict, _within(diff, b["diff"]), reason)
 
 
 def _g_p6b(c, t, b):
