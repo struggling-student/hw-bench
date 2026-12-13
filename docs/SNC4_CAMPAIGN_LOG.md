@@ -246,6 +246,21 @@ gap block runs from one smoke-gated commit.
 
 - 19:40 submitted `q4`: job **6101240**, campaign `snc4-twomodes_q4-20261213T184032Z`.
 
+### q4 (job 6101240, 19:41–19:47, `COMPLETED`)
+
+QA: 21 of 21 accepted, no flags; timing ratio 1.05; anchors 702.6 / 695.7 / 693.5 GB/s (0.99–1.00 of every earlier
+block); package ≤ 63 °C. Added to `configs/two_modes.json`. First reading (measured, 3 launches): cross-tile read
+(14 cores of s0d0 on another tile's HBM) 143 GB/s, 0.64 × local; cross-socket 40.4 GB/s, 0.18 ×; page interleave over
+the socket's 4 HBM nodes, one domain 191 (THP on) / 218 (THP off), 56 cores 381 (THP on) / 433 (THP off), that is
+0.54–0.62 × the local anchor. With 4 KiB pages the interleave is 13% faster at 56 cores; ctrl/useful is 1.003 in
+both, so it is not hidden traffic.
+
+Timing observation: q1 and q4 have five launches in all that took about 4 s more than estimated (19.8–20.4 s
+against 16), one at a time, with the next launch on time; their measurement windows are complete and overlap as
+required. Recorded as a harness gap between launches, not a data issue.
+
+- 19:52 submitted `q6`: job **6101246**, campaign `snc4-twomodes_q6-20261213T185207Z`.
+
 ### Analysis review 1 (19:20): notebook 08 merged (`c7a0416`…`b5c1765`)
 
 Rejected in the first draft and fixed:
@@ -278,4 +293,5 @@ table. Accepted rating choices: P3d is rated on SNC4 alone (its statement names 
 | 6101223 | q3b | `snc4-twomodes_q3b-20261213T173312Z` | 18:33 | COMPLETED 18:33–19:01; 99/99 accepted |
 | 6101232 | q1 | `snc4-twomodes_q1-20261213T180300Z` | 19:03 | COMPLETED 19:03–19:31; 102/102 accepted |
 | 6101239 | q2q5 | `snc4-twomodes_q2q5-20261213T183458Z` | 19:35 | COMPLETED 19:35–19:39; 15/15 accepted |
-| 6101240 | q4 | `snc4-twomodes_q4-20261213T184032Z` | 19:40 | running |
+| 6101240 | q4 | `snc4-twomodes_q4-20261213T184032Z` | 19:40 | COMPLETED 19:41–19:47; 21/21 accepted |
+| 6101246 | q6 | `snc4-twomodes_q6-20261213T185207Z` | 19:52 | running |
