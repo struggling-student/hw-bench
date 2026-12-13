@@ -54,30 +54,36 @@ def test_same_case_names_and_blocks_on_both_nodes(both):
     for mode, t in both.items():
         for c in two_modes.cases(t):
             assert c["block"] in two_modes.BLOCK_ORDER and re.fullmatch(r"[a-z0-9_]+", c["name"])
-            assert c["name"].startswith(c["question"].lower() + "_") or c["block"] == "smoke"
+            assert c["name"].startswith((c["question"].lower() + "_", c["block"] + "_")), c["name"]
+            if c["block"] in two_modes.GAP_BLOCKS and c["question"] != two_modes.ANCHOR:
+                assert c["name"].startswith(c["block"] + "_"), c["name"]
 
 
 def test_specification_has_no_node_numbers():
     for spec in two_modes.specs():
         for group in spec["groups"]:
-            assert "nodes" not in group and group["mem_role"] in roles.ROLES
+            assert "nodes" not in group and set(group["mem_role"].split("+")) <= set(roles.ROLES)
     source = (ROOT / "src/hwbench/two_modes.py").read_text()
     code = source.split('"""', 2)[2]  # after the module docstring, which explains why literals are wrong
     assert not re.search(r"(membind|interleave|preferred)=\d", code)
 
 
-def _home(topo, member):
-    """The domain id whose roles the member's nodes must equal."""
-    domain = member["domain"]
-    if re.fullmatch(r"s\d+", domain):
-        return two_modes.domain_id(topo, int(domain[1:]), 0)
-    return domain
+def _expected_nodes(topo, member):
+    """The member's nodes from its roles: a domain's, a whole socket's (seen from its first domain), or, for a
+    node-wide member ("s0+s1"), each socket's in turn."""
+    homes = [member["domain"]]
+    if re.fullmatch(r"s\d+(\+s\d+)*", member["domain"]):
+        homes = [two_modes.domain_id(topo, int(s[1:]), 0) for s in member["domain"].split("+")]
+    return list(dict.fromkeys(n for home in homes for n in roles.role_nodes(topo, home, member["mem_role"])))
 
 
 def test_every_member_resolves_through_roles(topo):
+    cpu_node = {cpu: n["node"] for n in topo["numa_nodes"] for cpu in n["cpus"]}
     for c in two_modes.cases(topo):
         for m in c["members"]:
-            assert m["nodes"] == roles.memory_nodes(topo, _home(topo, m), m["mem_role"]), (c["name"], m["name"])
+            assert m["nodes"] == _expected_nodes(topo, m), (c["name"], m["name"])
+            if m["policy"] == "local":  # the OS default: the nodes are those of the member's CPUs
+                assert m["nodes"] == sorted({cpu_node[cpu] for cpu in m["cpus"]}), c["name"]
             assert m["policy"] in groups.POLICIES and m["kind"] in groups.KINDS
             assert m["init"] == c["pattern"] and m["thp"] in groups.THP_MODES
             groups.build_command(m, "hardware", two_modes.SECONDS)  # every member is a valid command
@@ -131,10 +137,16 @@ def test_cases_are_skipped_only_for_the_design_reasons(both):
     assert not [c for c in two_modes.cases(both["snc4"]) if "skip" in c]
     skipped = [c for c in two_modes.cases(both["quadrant"]) if "skip" in c]
     assert skipped and all(c["skip"] in two_modes.SKIP_REASONS for c in skipped)
+    gap = {c["name"] for c in skipped if c["block"] in two_modes.GAP_BLOCKS}
+    assert gap == {n for b in two_modes.GAP_BLOCKS for n in two_modes.blocks()[b]}  # the anchors too
+    assert all(c["skip"] == two_modes.SKIP_SNC4_GAP for c in skipped if c["name"] in gap)
     tile = {s["name"] for s in two_modes.specs() if any(g["mem_role"].startswith("tile_") for g in s["groups"])}
-    assert {c["name"] for c in skipped} == tile
+    assert {c["name"] for c in skipped} - gap == tile
     names = {c["name"] for c in two_modes.cases(both["quadrant"])}
     for c in skipped:
+        if c["name"] in gap:  # the Quadrant counterpart is listed outside the case list
+            assert c["counterpart"] == c["name"] and "same_as" not in c and not c["members"]
+            continue
         assert c["counterpart"] in names and c["counterpart"] != c["name"] and c["note"] or c["block"] == "smoke"
     # Q8 runs on Quadrant as a control.
     q8 = [c for c in two_modes.cases(both["quadrant"]) if c["question"] == "Q8" and c["block"] == "q7q8"]
@@ -161,13 +173,20 @@ SAME_AS = {
     "q4_read_hbm_local_k14_d1_random": "q3_read_hbm_k14_d1_spread_random",
     "q4_read_hbm_firsttouch_k56_s0_random": "q3_read_hbm_k14_d4_spread_random",
 }
+#: SNC4 only (under Quadrant the gap blocks are n/a, and a case that is not launched for a reason is not same_as).
+SAME_AS_SNC4 = {
+    "gtile_read_hbm_s0d0_tile1_k14_random": "q4_read_hbm_tile_k14_d1_random",
+    "gtile_latency_tile1_hbm_n00": "q6_latency_tile_hbm_n00",
+    "gtile_latency_tile1_ddr_n00": "q6_latency_tile_ddr_n00",
+}
 
 
 def test_same_as_cases_repeat_a_launched_case_of_an_earlier_block_exactly(topo):
     cases = {c["name"]: c for c in two_modes.cases(topo)}
-    assert {c["name"]: c["same_as"] for c in cases.values() if "same_as" in c} == SAME_AS
+    expected = dict(SAME_AS, **(SAME_AS_SNC4 if topo["numa_mode"] == "snc4" else {}))
+    assert {c["name"]: c["same_as"] for c in cases.values() if "same_as" in c} == expected
     order = two_modes.BLOCK_ORDER
-    for name, target in SAME_AS.items():
+    for name, target in expected.items():
         assert two_modes.launchable(cases[target]), name
         assert _identity(cases[name]) == _identity(cases[target]), name
         assert order.index(cases[target]["block"]) <= order.index(cases[name]["block"]), name
@@ -176,12 +195,12 @@ def test_same_as_cases_repeat_a_launched_case_of_an_earlier_block_exactly(topo):
 def test_no_launched_case_repeats_another_except_the_drift_anchor(topo):
     """Launched cases of the analysed blocks are pairwise different launches; only the anchor repeats one.
 
-    The smoke block is a machinery check (the analysis excludes it), so its cases may repeat others.
+    The smoke blocks are machinery checks (the analysis excludes them), so their cases may repeat others.
     """
 
     seen = {}
     for c in two_modes.cases(topo):
-        if not two_modes.launchable(c) or c["block"] == "smoke" or c["question"] == two_modes.ANCHOR:
+        if not two_modes.launchable(c) or c["block"] in two_modes.SMOKE_BLOCKS or c["question"] == two_modes.ANCHOR:
             continue
         key = _identity(c)
         assert key not in seen, (c["name"], seen.get(key))
@@ -195,7 +214,11 @@ def test_every_block_starts_with_the_same_drift_anchor(topo):
         name = f"anchor_{block}_read_hbm_k14_d4_random"
         assert two_modes.blocks()[block][0] == name
         anchor = cases[name]
-        assert two_modes.launchable(anchor) and anchor["question"] == two_modes.ANCHOR and anchor["block"] == block
+        assert anchor["question"] == two_modes.ANCHOR and anchor["block"] == block
+        if block in two_modes.GAP_BLOCKS and topo["numa_mode"] == "quadrant":
+            assert anchor["skip"] == two_modes.SKIP_SNC4_GAP and not two_modes.block_launch_order(topo, block)
+            continue
+        assert two_modes.launchable(anchor)
         assert name in {n for _, n in two_modes.block_launch_order(topo, block)}
         anchors.append(_identity(anchor))
     assert len(set(anchors)) == 1
@@ -225,9 +248,148 @@ def test_design_shape(both):
     assert {snc4[n]["pattern"] for n in blocks["q7q8"] if n.startswith("q7_")} == {"const", "zero"}
     assert all(snc4[n]["event_set"] == "boxes" for n in blocks["q7q8"] if n.startswith("q8_"))
     for c in snc4.values():
+        if c["block"] in two_modes.GAP_BLOCKS[1:]:  # their own sizes (test_gap_block_cases_resolve_on_snc4)
+            continue
         for m in c["members"]:
-            if m["kind"] in ("read", "triad", "copy") and c["question"] not in ("Q4", "Q6", "Q9"):
+            if m["kind"] in ("read", "triad", "copy") and c["question"] not in ("Q4", "Q6", "Q9", "Q10", "Q11"):
                 assert m["bytes"] == two_modes.DOMAIN_BYTES, c["name"]
+
+
+# --------------------------------------------------------------------------- SNC4 gap blocks
+GAP_CASES = {
+    "gsmoke": ["gsmoke_read_hbm_tile2_k14_d1_random", "gsmoke_read_hbm_ft56_s0_random",
+               "gsmoke_read_ddr_local56_s0_random", "gsmoke_read_both_k14_d1_random",
+               "gsmoke_read_hbm_spill20_k14_d1_random"],
+    "gtile": ([f"gtile_read_hbm_s0d{i}_tile{n}_k14_random" for i in range(4) for n in (1, 2, 3)]
+              + [f"gtile_latency_tile{n}_{tier}_n00" for n in (1, 2, 3) for tier in ("hbm", "ddr")]
+              + [f"gtile_read_hbm_k14_d4_tile{n}_random" for n in (1, 2)]
+              + [f"gtile_read_hbm_s1d{i}_local_k14_random" for i in range(4)]),
+    "gplace": ["gplace_read_both_k14_d1_random", "gplace_read_hbm_interleave_hd_k14_d1_random",
+               "gplace_read_hbm_spill12_k14_d1_random", "gplace_read_hbm_spill20_k14_d1_random",
+               "gplace_read_hbm_spill28_k14_d1_random", "gplace_read_hbm_two20_k14_d1_random",
+               "gplace_read_hbm_ft56_s0_random", "gplace_read_hbm_one56_s0_random",
+               "gplace_read_ddr_local56_s0_random", "gplace_read_hbm_ft112_random",
+               "gplace_read_hbm_ft56_48g_s0_random"],
+    "ghybrid": ["ghybrid_read_h12_k14_d1_random", "ghybrid_read_h13_k14_d1_random"]
+               + [f"ghybrid_read_h{h:02d}_k14_d4_random" for h in (7, 10, 12, 13)],
+}
+#: Launches per gap block on SNC4: (cases launched incl. the anchor) x launches per case.
+GAP_LAUNCHES = {"gsmoke": 6 * 1, "gtile": (1 + 11 + 4 + 2 + 4) * 3, "gplace": (1 + 11) * 3, "ghybrid": (1 + 6) * 3}
+
+
+def test_gap_blocks_follow_the_campaign_and_are_snc4_only(both):
+    assert two_modes.BLOCK_ORDER[:9] == ("smoke", "q3a", "q3b", "q1", "q2q5", "q4", "q6", "q7q8", "q9")
+    assert two_modes.BLOCK_ORDER[9:] == two_modes.GAP_BLOCKS == ("gsmoke", "gtile", "gplace", "ghybrid")
+    assert two_modes.OPTIONAL_BLOCKS == ("q9",) and two_modes.SMOKE_BLOCKS == ("smoke", "gsmoke")
+    assert two_modes.launches("gsmoke") == 1 and all(two_modes.launches(b) == 3 for b in GAP_CASES if b != "gsmoke")
+    assert two_modes.SKIP_SNC4_GAP == ("n/a in quadrant: SNC4 gap block (Quadrant counterpart listed in "
+                                       "analysis/two_modes/quadrant_reference.csv)")
+    for block, names in GAP_CASES.items():
+        assert two_modes.blocks()[block] == [f"anchor_{block}_read_hbm_k14_d4_random", *names]
+        assert len(two_modes.block_launch_order(both["snc4"], block)) == GAP_LAUNCHES[block], block
+        assert two_modes.block_launch_order(both["quadrant"], block) == [], block
+        assert two_modes.block_estimate_seconds(both["snc4"], block) < 45 * 60, block
+        for c in two_modes.block_cases(both["snc4"], block):
+            assert c["note"] and c["question"] in ("anchor", "Q1b", "Q4b", "Q6b", "Q9b", "Q10", "Q11"), c["name"]
+
+
+def _members(case):
+    return [(m["domain"], m["kind"], m["cpus"], m["nodes"], m["policy"], m["bytes"]) for m in case["members"]]
+
+
+def test_gap_block_cases_resolve_on_snc4(both):
+    topo = both["snc4"]
+    c = {c["name"]: c for c in two_modes.cases(topo)}
+    d0, s0 = list(range(14)), list(range(56))
+    two = 2 * GIB
+    assert _members(c["gsmoke_read_hbm_tile2_k14_d1_random"]) == [("s0d0", "read", d0, [10], "membind", two)]
+    assert _members(c["gtile_read_hbm_s0d2_tile3_k14_random"]) == [("s0d2", "read", list(range(28, 42)), [9],
+                                                                    "membind", two)]
+    assert _members(c["gtile_latency_tile2_hbm_n00"]) == [("s0d0", "latency", [0], [10], "membind", GIB)]
+    assert _members(c["gtile_latency_tile3_ddr_n00"]) == [("s0d0", "latency", [0], [3], "membind", GIB)]
+    assert [m["nodes"] for m in c["gtile_read_hbm_k14_d4_tile2_random"]["members"]] == [[10], [11], [8], [9]]
+    assert _members(c["gtile_read_hbm_s1d1_local_k14_random"]) == [("s1d1", "read", list(range(70, 84)), [13],
+                                                                     "membind", two)]
+    assert _members(c["gplace_read_both_k14_d1_random"]) == [("s0d0", "read", d0, [0, 8], "membind", two)]
+    assert _members(c["gplace_read_hbm_interleave_hd_k14_d1_random"]) == [("s0d0", "read", d0, [0, 8], "interleave",
+                                                                            two)]
+    for size in (12, 20, 28):
+        assert _members(c[f"gplace_read_hbm_spill{size}_k14_d1_random"]) == [
+            ("s0d0", "read", d0, [8, 9, 10, 11, 0], "preferred_spill", size * GIB)]
+    assert _members(c["gsmoke_read_hbm_spill20_k14_d1_random"]) == _members(c["gplace_read_hbm_spill20_k14_d1_random"])
+    assert _members(c["gplace_read_hbm_two20_k14_d1_random"]) == [("s0d0", "read", d0, [8, 9], "membind", 20 * GIB)]
+    assert _members(c["gplace_read_hbm_ft56_s0_random"]) == [("s0", "read", s0, [8, 9, 10, 11], "firsttouch_bind",
+                                                              8 * GIB)]
+    assert _members(c["gplace_read_hbm_ft56_48g_s0_random"]) == [("s0", "read", s0, [8, 9, 10, 11],
+                                                                  "firsttouch_bind", 48 * GIB)]
+    assert _members(c["gplace_read_hbm_one56_s0_random"]) == [("s0", "read", s0, [8], "membind", 8 * GIB)]
+    assert _members(c["gplace_read_ddr_local56_s0_random"]) == [("s0", "read", s0, [0, 1, 2, 3], "local", 8 * GIB)]
+    ft112 = c["gplace_read_hbm_ft112_random"]
+    assert _members(ft112) == [("s0+s1", "read", list(range(112)), list(range(8, 16)), "firsttouch_bind", 16 * GIB)]
+    assert ft112["members"][0]["cpu_role"] == "node"
+    assert (ft112["scope"], ft112["domains_active"], ft112["cores_per_domain"], ft112["total_cores"]) == (
+        "two_sockets", 8, 14, 112)
+    one56 = c["gplace_read_hbm_one56_s0_random"]
+    assert (one56["scope"], one56["domains_active"], one56["cores_per_domain"]) == ("socket", 4, 14)
+    for name in ("gsmoke_read_hbm_ft56_s0_random", "gsmoke_read_ddr_local56_s0_random", "gsmoke_read_both_k14_d1_random"):
+        assert _members(c[name]) == _members(c[name.replace("gsmoke_", "gplace_")]), name
+    share = two_modes.DOMAIN_BYTES // 14 // 4096 * 4096  # per core, as q9
+    for h in (12, 13):
+        assert _members(c[f"ghybrid_read_h{h}_k14_d1_random"]) == [
+            ("s0d0", "read", list(range(h)), [8], "membind", h * share),
+            ("s0d0", "read", list(range(h, 14)), [0], "membind", (14 - h) * share)]
+    hybrid = c["ghybrid_read_h07_k14_d4_random"]["members"]
+    assert [(m["domain"], m["nodes"], len(m["cpus"])) for m in hybrid] == [
+        (f"s0d{i}", [node], k) for i in range(4) for node, k in ((8 + i, 7), (i, 7))]
+    assert c["ghybrid_read_h13_k14_d4_random"]["cores_per_domain"] == 14
+    assert c["ghybrid_read_h13_k14_d4_random"]["domains_active"] == 4
+
+
+def test_gap_block_commands(both):
+    """The numactl placement each new mechanism launches with (fixture ids)."""
+
+    c = {c["name"]: c for c in two_modes.cases(both["snc4"])}
+
+    def placement(name):
+        (command,) = [groups.build_command(m, "hw", two_modes.SECONDS) for m in c[name]["members"]]
+        return command[1:command.index("hw")]
+
+    assert placement("gplace_read_hbm_spill28_k14_d1_random") == ["--physcpubind=" + ",".join(map(str, range(14))),
+                                                                  "--preferred=8"]
+    assert placement("gplace_read_ddr_local56_s0_random") == ["--physcpubind=" + ",".join(map(str, range(56)))]
+    assert placement("gplace_read_hbm_ft56_s0_random")[1] == "--membind=8,9,10,11"
+    assert placement("gplace_read_hbm_ft112_random")[1] == "--membind=" + ",".join(map(str, range(8, 16)))
+    assert placement("gplace_read_both_k14_d1_random")[1] == "--membind=0,8"
+    assert placement("gplace_read_hbm_interleave_hd_k14_d1_random")[1] == "--interleave=0,8"
+    assert placement("gplace_read_hbm_two20_k14_d1_random")[1] == "--membind=8,9"
+    assert placement("gplace_read_hbm_one56_s0_random")[1] == "--membind=8"
+
+
+def test_node_wide_and_local_groups_are_checked(both):
+    snc4 = both["snc4"]
+    node_wide = two_modes._spec("x_read_node", "Q10", "gplace", [two_modes._group(
+        None, 112, "socket_hbm", socket=None, policy="firsttouch_bind", cpu_role="node")])
+    assert two_modes._resolve(snc4, node_wide)["members"][0]["domain"] == "s0+s1"
+    with pytest.raises(ValueError, match="node-wide group takes whole sockets"):
+        two_modes._resolve(snc4, two_modes._spec("x", "Q10", "gplace", [two_modes._group(0, 14, "local_hbm", socket=None)]))
+    with pytest.raises(ValueError, match="111 cores do not split evenly over 2 sockets"):
+        two_modes._resolve(snc4, two_modes._spec("x", "Q10", "gplace", [two_modes._group(None, 111, "socket_hbm",
+                                                                                          socket=None)]))
+    # local: no memory flag, so its nodes must be the nodes of its CPUs.
+    wrong = two_modes._spec("x", "Q10", "gplace", [two_modes._group(None, 56, "socket_hbm", policy="local",
+                                                                    cpu_role="socket")])
+    with pytest.raises(ValueError, match=r"local placement: nodes \[8, 9, 10, 11\] are not the nodes of its CPUs \[0, 1, 2, 3\]"):
+        two_modes._resolve(snc4, wrong)
+    partial = two_modes._spec("x", "Q10", "gplace", [two_modes._group(0, 14, "local_ddr", policy="local")])
+    assert two_modes._resolve(snc4, partial)["members"][0]["nodes"] == [0]
+
+
+def test_spill_is_not_counted_against_the_hbm_budget(both):
+    c = {c["name"]: c for c in two_modes.cases(both["snc4"])}
+    assert two_modes.hbm_bytes_per_node(c["gplace_read_hbm_spill28_k14_d1_random"], both["snc4"]) == {}
+    assert two_modes.hbm_bytes_per_node(c["gplace_read_hbm_ft56_48g_s0_random"], both["snc4"]) == {
+        n: 12 * GIB for n in (8, 9, 10, 11)}
+    assert two_modes.hbm_bytes_per_node(c["gplace_read_both_k14_d1_random"], both["snc4"]) == {8: GIB}
 
 
 # --------------------------------------------------------------------------- launch order and estimates
@@ -246,6 +408,9 @@ def test_every_launch_appears_once_in_the_rotated_order(topo):
 def test_block_estimates_under_an_hour_and_time_limits_under_a_day(topo):
     for block in two_modes.BLOCK_ORDER:
         est = two_modes.block_estimate_seconds(topo, block)
+        if block in two_modes.GAP_BLOCKS and topo["numa_mode"] == "quadrant":
+            assert est == two_modes.SETUP_S, block  # nothing launched
+            continue
         assert two_modes.SETUP_S < est < 60 * 60, block
         hours = int(two_modes.time_limit(est).split(":")[0])
         assert hours < 24
@@ -297,6 +462,9 @@ def test_dry_run_of_every_block(mode):
         minutes = float(re.search(r"= ~([\d.]+) min", last).group(1))
         assert minutes < 60, last
         assert f"{block} ({mode}):" in last and "sbatch --time" in last
+        if block in two_modes.GAP_BLOCKS and mode == "quadrant":
+            assert f"{block} (quadrant): 0 launches" in last and "cpus " not in done.stdout
+            continue
         assert "cpus " in done.stdout and "nodes " in done.stdout
 
 
@@ -368,6 +536,33 @@ def test_synthetic_model_depends_on_mode_and_power(both):
     cases = {c["name"]: c for c in two_modes.cases(both["snc4"])}
     record = driver.synthetic_record(both["snc4"], cases["q3_read_hbm_k14_d4_spread_random"], 1, 0, {})
     assert driver.steady_thermal_cycles(record) == 0.0
+
+
+def test_synthetic_model_places_the_new_policies(both):
+    """local and firsttouch_bind: every thread on its own tile's node; preferred_spill: the preferred node up to
+    its capacity, the rest on the next allowed node (all modelled)."""
+
+    driver = load_driver()
+    topo = both["snc4"]
+    cases = {c["name"]: c for c in two_modes.cases(topo)}
+    gbs = lambda name: sum(driver.model_launch(topo, cases[name])["rate"])  # noqa: E731
+    anchor = gbs("anchor_gplace_read_hbm_k14_d4_random")
+    assert gbs("gplace_read_hbm_ft56_s0_random") == pytest.approx(anchor, rel=0.02)
+    assert gbs("gplace_read_ddr_local56_s0_random") < 0.6 * anchor
+    assert gbs("gplace_read_hbm_one56_s0_random") < 0.5 * anchor
+    assert gbs("gplace_read_hbm_ft112_random") > 1.8 * anchor
+    wide = driver.model_launch(topo, cases["gplace_read_hbm_ft112_random"])
+    assert set(wide["power"]) == {0, 1} and wide["clip"][0] == wide["clip"][1] > 0
+    assert gbs("gplace_read_hbm_spill28_k14_d1_random") < gbs("gplace_read_hbm_spill12_k14_d1_random")
+    pages = {}
+    for size in (12, 20, 28):
+        record = driver.synthetic_record(topo, cases[f"gplace_read_hbm_spill{size}_k14_d1_random"], 1, 0, {})
+        (pages[size],) = record["resident_pages"]
+        assert groups.summarize_group(record)["members"][0]["policy"] == "preferred_spill"
+    assert set(pages[12]) == {"8"} and set(pages[20]) == set(pages[28]) == {"8", "9"}
+    assert pages[28]["8"] == pages[20]["8"] < 16 * GIB // 4096 < pages[28]["8"] + pages[28]["9"]
+    local = driver.synthetic_record(topo, cases["gplace_read_ddr_local56_s0_random"], 1, 0, {})
+    assert local["resident_pages"] == [{str(n): 8 * GIB // 4096 // 4 for n in range(4)}]
 
 
 def test_synthetic_box_records_have_the_real_per_box_shape(both):
@@ -617,6 +812,20 @@ def test_third_rejection_stops_a_block_and_the_first_stops_smoke(block_env):
     calls.clear()
     code, out = run("smoke")
     assert code == 1 and len(calls) == 1 and (out / "STOPPED").exists()
+
+
+def test_the_first_rejection_stops_the_gap_smoke_block(block_env):
+    _, run, calls, behaviour = block_env
+    behaviour["reject"] = lambda name: True
+    code, out = run("gsmoke")
+    meta = json.loads((out / "campaign.json").read_text())
+    assert code == 1 and len(calls) == 1 and (out / "STOPPED").exists()
+    assert meta["stop_rules"]["max_failed_launches"] == 1 and meta["launches"] == 1
+    calls.clear()
+    behaviour["reject"] = lambda name: False
+    code, out = run("gplace")
+    meta = json.loads((out / "campaign.json").read_text())
+    assert code == 0 and len(calls) == 36 and meta["stop_rules"]["max_failed_launches"] == 3
 
 
 def test_thermal_abort_file_stops_the_block(block_env):

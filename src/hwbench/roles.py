@@ -148,6 +148,21 @@ def memory_nodes(topo: dict[str, Any], domain_id: str, role: str) -> list[int]:
     return sorted({d[f"{t}_node"] for d in targets for t in tiers})
 
 
+def role_nodes(topo: dict[str, Any], domain_id: str, mem_role: str) -> list[int]:
+    """Nodes of ``mem_role``: one role (:func:`memory_nodes`) or several joined by "+" ("local_hbm+local_ddr").
+
+    Joined roles keep the listed order without repeats, so the first node is the first role's (the preferred
+    node of a ``preferred_spill`` member).
+    """
+
+    out: list[int] = []
+    for role in mem_role.split("+"):
+        for node in memory_nodes(topo, domain_id, role):
+            if node not in out:
+                out.append(node)
+    return out
+
+
 def _blocks(topo: dict[str, Any], socket: int) -> list[list[int]]:
     """The 4 CPU blocks of a socket that "spread" draws from: SNC4 domains, or Quadrant virtual domains."""
 

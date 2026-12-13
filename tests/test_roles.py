@@ -156,6 +156,23 @@ def test_quadrant_virtual_domains_use_the_socket_memory(quadrant):
         memory_nodes(quadrant, "s0v2", "tile_hbm")
 
 
+def test_role_nodes_joins_roles_in_the_listed_order(snc4, quadrant):
+    """A member's nodes may name several roles joined by '+': listed order, no repeats (preferred node first)."""
+
+    assert roles.role_nodes(snc4, "s0d0", "local_hbm+socket_hbm+local_ddr") == [8, 9, 10, 11, 0]
+    assert roles.role_nodes(snc4, "s0d2", "local_hbm+tile1_hbm") == [10, 11]
+    assert roles.role_nodes(snc4, "s1d1", "tile1_hbm+local_hbm") == [14, 13]
+    for d in snc4["domains"]:
+        for role in roles.ROLES:
+            assert roles.role_nodes(snc4, d["id"], role) == memory_nodes(snc4, d["id"], role)
+    assert roles.role_nodes(quadrant, "s0v1", "local_hbm+local_ddr") == [2, 0]
+    with pytest.raises(ValueError, match="needs SNC4"):
+        roles.role_nodes(quadrant, "s0v1", "local_hbm+tile1_hbm")
+    for bad in ("local_hbm+", "+local_hbm", "local_hbm++local_ddr", "local_hbm+near_ddr"):
+        with pytest.raises(ValueError, match="unknown role"):
+            roles.role_nodes(snc4, "s0d0", bad)
+
+
 # ---------------------------------------------------------------- virtual domains
 def test_virtual_domains_are_the_snc4_domains_of_the_same_hardware(snc4, quadrant):
     for socket in (0, 1):

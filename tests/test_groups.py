@@ -534,3 +534,16 @@ def test_a_firsttouch_bind_launch_whose_pages_stayed_on_one_node_is_rejected():
     record["resident_pages"] = [{"8": 500_000, "9": 500_000, "10": 500_000, "11": 500_000}]
     summary = summarize_group(record)
     assert summary["members"][0]["policy"] == "firsttouch_bind" and summary["gbs"] == pytest.approx(500, rel=0.01)
+
+
+def test_a_node_wide_member_counts_in_no_single_socket():
+    """One process over both sockets ("s0+s1"): its rate is not split per socket, so socket_gbs leaves it out."""
+
+    record = group_record(rates=(700, 100))
+    wide = member(name="s0+s1_read_socket_hbm", cpus=range(112), nodes=range(8, 16), policy="firsttouch_bind",
+                  domain="s0+s1", bytes=16 * GIB)
+    record["case"]["members"] = [wide, record["case"]["members"][1]]
+    record["resident_pages"] = [{str(n): 100 for n in range(8, 16)}, {"9": 500_000}]
+    summary = summarize_group(record)
+    assert set(summary["domain_gbs"]) == {"s0+s1", "s0d1"}
+    assert summary["socket_gbs"] == {"s0": pytest.approx(100, rel=0.01)}

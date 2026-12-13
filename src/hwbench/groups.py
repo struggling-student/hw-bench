@@ -312,6 +312,10 @@ def _median_range(values: Sequence[float]) -> dict[str, float]:
 
 
 def _socket(domain: Any) -> str | None:
+    """``s0`` for ``s0``, ``s0d2`` or ``s0v2``; None for a member over several sockets (``s0+s1``)."""
+
+    if "+" in str(domain or ""):
+        return None
     match = re.match(r"^s(\d+)", str(domain or ""))
     return f"s{match.group(1)}" if match else None
 

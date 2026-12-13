@@ -41,24 +41,35 @@ LAUNCHES = 3
 #: Largest sum of working sets placed on one HBM node: a 16 GiB SNC4 HBM node with margin.
 HBM_NODE_BUDGET = 12 * GIB
 
-BLOCK_ORDER = ("smoke", "q3a", "q3b", "q1", "q2q5", "q4", "q6", "q7q8", "q9")
+#: The SNC4 gap blocks: cross-tile geometry, software placement and capacity, hybrid HBM+DDR at socket scale.
+#: They run on the SNC4 node only and after the campaign's blocks, so every ``same_as`` they name exists.
+GAP_BLOCKS = ("gsmoke", "gtile", "gplace", "ghybrid")
+BLOCK_ORDER = ("smoke", "q3a", "q3b", "q1", "q2q5", "q4", "q6", "q7q8", "q9") + GAP_BLOCKS
 OPTIONAL_BLOCKS = ("q9",)
-#: Launches per case: the smoke block checks the machinery once per case.
-BLOCK_LAUNCHES = {"smoke": 1}
+#: Machinery checks: one launch per case, and the first failed or rejected launch stops the block.
+SMOKE_BLOCKS = ("smoke", "gsmoke")
+#: Launches per case: the smoke blocks check the machinery once per case.
+BLOCK_LAUNCHES = {block: 1 for block in SMOKE_BLOCKS}
 EVENT_SETS = ("base", "boxes")
 
 #: The only reasons a case is not launched in a mode (the campaign design).
 SKIP_TILE = "n/a in quadrant: tile_* roles need SNC4 domains (Quadrant has one memory domain per socket)"
-SKIP_REASONS = (SKIP_TILE,)
+SKIP_SNC4_GAP = ("n/a in quadrant: SNC4 gap block (Quadrant counterpart listed in "
+                 "analysis/two_modes/quadrant_reference.csv)")
+SKIP_REASONS = (SKIP_TILE, SKIP_SNC4_GAP)
 
 STREAM_KINDS = ("read", "triad", "copy")
 
 
 # --------------------------------------------------------------------------- specification
-def _group(index: int | None, k: int, mem_role: str, kind: str = "read", *, socket: int = 0, offset: int = 0,
+def _group(index: int | None, k: int, mem_role: str, kind: str = "read", *, socket: int | None = 0, offset: int = 0,
            policy: str = "membind", thp: str = "default", cpu_role: str = "domain",
            nbytes: int = DOMAIN_BYTES) -> dict[str, Any]:
-    """One member in roles: ``k`` cores of domain ``index`` of ``socket`` (None: the whole socket's first k)."""
+    """One member in roles: ``k`` cores of domain ``index`` of ``socket`` (index None: the whole socket's first
+    k; socket None too: one process over every socket, k/sockets cores of each, cpu_role "node").
+
+    ``mem_role`` is one role of :mod:`hwbench.roles` or several joined by "+" (:func:`hwbench.roles.role_nodes`).
+    """
 
     return dict(socket=socket, index=index, k=k, offset=offset, mem_role=mem_role, kind=kind, policy=policy,
                 thp=thp, cpu_role=cpu_role, bytes=nbytes)
@@ -259,6 +270,142 @@ def _smoke() -> list[dict[str, Any]]:
     ]
 
 
+# --------------------------------------------------------------------------- SNC4 gap blocks
+#: Where the pages of a ``preferred_spill`` member may land: the local HBM node first (the preferred node), then
+#: the socket's other HBM nodes and the local DDR node.  A CPU-less HBM node's fallback order is the kernel's
+#: zonelist of that node: SLIT distance, plus one for a node with CPUs and one for a lower-numbered node, so the
+#: other HBM nodes of the socket (14) come before the local DDR node (13 + 2); the spill is expected on a tile.
+SPILL_ROLE = "local_hbm+socket_hbm+local_ddr"
+#: Working set of a whole-socket process: the anchor's 4 x 2 GiB.
+SOCKET_BYTES = 4 * DOMAIN_BYTES
+
+
+def _gap(name: str, question: str, block: str, groups: list[dict[str, Any]], note: str, **extra) -> dict[str, Any]:
+    """A gap-block case: SNC4 only (n/a under Quadrant, its counterpart listed outside the case list)."""
+
+    return _spec(name, question, block, groups, snc4_only=SKIP_SNC4_GAP, note=note, **extra)
+
+
+def _socket_process(mem_role: str, policy: str = "membind", nbytes: int = SOCKET_BYTES) -> list[dict[str, Any]]:
+    """One 56-thread process on socket 0."""
+
+    return [_group(None, 56, mem_role, policy=policy, cpu_role="socket", nbytes=nbytes)]
+
+
+def _spill(gib: int) -> list[dict[str, Any]]:
+    return _domains(1, 14, SPILL_ROLE, policy="preferred_spill", nbytes=gib * GIB)
+
+
+SPILL_NOTE = ("numactl --preferred to the local HBM node (16 GiB); the pages beyond its free memory spill in the "
+              "kernel's fallback order (expected: another tile's HBM before the local DDR); the record keeps the split")
+
+
+def _gsmoke() -> list[dict[str, Any]]:
+    """One launch per new mechanism; every launch must be accepted."""
+
+    return [
+        _gap("gsmoke_read_hbm_tile2_k14_d1_random", "Q4b", "gsmoke", _domains(1, 14, "tile2_hbm"),
+             "mechanism check: the tile2_hbm role (the domain two further on the socket)"),
+        _gap("gsmoke_read_hbm_ft56_s0_random", "Q10", "gsmoke", _socket_process("socket_hbm", "firsttouch_bind"),
+             "mechanism check: firsttouch_bind residency (one 56-thread process over the socket's 4 HBM nodes, "
+             "each thread's pages on its own tile)"),
+        _gap("gsmoke_read_ddr_local56_s0_random", "Q10", "gsmoke", _socket_process("socket_ddr", "local"),
+             "mechanism check: local residency (no memory flag; each thread's pages on its own CPU's DDR node)"),
+        _gap("gsmoke_read_both_k14_d1_random", "Q10", "gsmoke", _domains(1, 14, "local_both"),
+             "mechanism check: membind over the domain's own DDR and HBM nodes (local_both)"),
+        _gap("gsmoke_read_hbm_spill20_k14_d1_random", "Q11", "gsmoke", _spill(20),
+             "mechanism check: preferred_spill residency at 20 GiB; " + SPILL_NOTE),
+    ]
+
+
+def _gtile() -> list[dict[str, Any]]:
+    """Q4b/Q6b: cross-tile geometry (every domain to every other tile), tile latency, Q1b: socket 1's domains."""
+
+    out = []
+    for i in range(4):
+        for n in (1, 2, 3):
+            out.append(_gap(f"gtile_read_hbm_s0d{i}_tile{n}_k14_random", "Q4b", "gtile", [_group(i, 14, f"tile{n}_hbm")],
+                            f"cross-tile HBM read matrix: s0d{i}'s 14 cores reading the HBM of the domain {n} further "
+                            "on the socket",
+                            same_as="q4_read_hbm_tile_k14_d1_random" if (i, n) == (0, 1) else None))
+    for n in (1, 2, 3):
+        for tier in ("hbm", "ddr"):
+            out.append(_gap(f"gtile_latency_tile{n}_{tier}_n00", "Q6b", "gtile",
+                            [_group(0, 1, f"tile{n}_{tier}", "latency", cpu_role="chase", nbytes=CHASE_BYTES)],
+                            f"idle latency from s0d0 to the {tier.upper()} of the domain {n} further on the socket",
+                            same_as=f"q6_latency_tile_{tier}_n00" if n == 1 else None))
+    for n in (1, 2):
+        out.append(_gap(f"gtile_read_hbm_k14_d4_tile{n}_random", "Q4b", "gtile", _domains(4, 14, f"tile{n}_hbm"),
+                        f"all socket traffic crossing tiles: each of the 4 domains reading the HBM of the domain {n} "
+                        "further on, against the all-local anchor"))
+    for i in range(4):
+        out.append(_gap(f"gtile_read_hbm_s1d{i}_local_k14_random", "Q1b", "gtile", [_group(i, 14, "local_hbm", socket=1)],
+                        f"per-domain ceiling on the second socket: s1d{i}'s 14 cores on their local HBM"))
+    return out
+
+
+def _gplace() -> list[dict[str, Any]]:
+    """Q10: software placement of one domain and of the socket; Q11: capacity beyond one HBM node."""
+
+    out = [
+        _gap("gplace_read_both_k14_d1_random", "Q10", "gplace", _domains(1, 14, "local_both"),
+             "membind over the domain's own DDR and HBM nodes: where the kernel puts the pages (prediction: all on "
+             "the DDR node, the CPUs' own node)"),
+        _gap("gplace_read_hbm_interleave_hd_k14_d1_random", "Q10", "gplace",
+             _domains(1, 14, "local_both", policy="interleave"),
+             "page interleave over the domain's HBM and DDR nodes (half the pages on DDR)"),
+    ]
+    for gib in (12, 20, 28):
+        out.append(_gap(f"gplace_read_hbm_spill{gib}_k14_d1_random", "Q11", "gplace", _spill(gib),
+                        f"capacity: {gib} GiB; " + SPILL_NOTE))
+    out += [
+        _gap("gplace_read_hbm_two20_k14_d1_random", "Q11", "gplace",
+             _domains(1, 14, "local_hbm+tile1_hbm", nbytes=20 * GIB),
+             "capacity: 20 GiB bound to the local HBM and the next tile's HBM node; the kernel fills the nearer "
+             "(local) node first, so the split between local and cross-tile pages is recorded, not half and half"),
+        _gap("gplace_read_hbm_ft56_s0_random", "Q10", "gplace", _socket_process("socket_hbm", "firsttouch_bind"),
+             "one 56-thread process bound to the socket's 4 HBM nodes: each thread first-touches its pages on its "
+             "own tile (against the anchor's 4 processes)"),
+        _gap("gplace_read_hbm_one56_s0_random", "Q10", "gplace", _socket_process("local_hbm"),
+             "one 56-thread process bound to s0d0's HBM node only (the Quadrant habit of binding to the HBM node)"),
+        _gap("gplace_read_ddr_local56_s0_random", "Q10", "gplace", _socket_process("socket_ddr", "local"),
+             "one 56-thread process with no memory policy (the naive set-up): the OS default puts each thread's "
+             "pages on its own DDR node"),
+        _gap("gplace_read_hbm_ft112_random", "Q10", "gplace",
+             [_group(None, 112, "socket_hbm", socket=None, policy="firsttouch_bind", cpu_role="node",
+                     nbytes=2 * SOCKET_BYTES)],
+             "one 112-thread process over both sockets bound to all 8 HBM nodes: each thread first-touches on its "
+             "own tile"),
+        _gap("gplace_read_hbm_ft56_48g_s0_random", "Q11", "gplace",
+             _socket_process("socket_hbm", "firsttouch_bind", nbytes=48 * GIB),
+             "capacity: 48 GiB first-touched over the socket's 4 HBM nodes (12 GiB per node; fits)"),
+    ]
+    return out
+
+
+def _hybrid_domain(index: int, h: int) -> list[dict[str, Any]]:
+    """Domain ``index`` of socket 0: h cores on local HBM, 14 - h on local DDR, each core's share as in q9."""
+
+    share = DOMAIN_BYTES // 14 // 4096 * 4096
+    return [_group(index, h, "local_hbm", nbytes=h * share),
+            _group(index, 14 - h, "local_ddr", offset=h, nbytes=(14 - h) * share)]
+
+
+def _ghybrid() -> list[dict[str, Any]]:
+    """Q9b: concurrent HBM + DDR readers, one domain and the whole socket."""
+
+    out = []
+    for h in (12, 13):
+        out.append(_gap(f"ghybrid_read_h{h:02d}_k14_d1_random", "Q9b", "ghybrid", _hybrid_domain(0, h),
+                        f"one domain: {h} cores on local HBM, {14 - h} on local DDR (q9 has 4, 7 and 10)"))
+    for h in (7, 10, 12, 13):
+        out.append(_gap(f"ghybrid_read_h{h:02d}_k14_d4_random", "Q9b", "ghybrid",
+                        [g for i in range(4) for g in _hybrid_domain(i, h)],
+                        f"whole socket: each of the 4 domains with {h} cores on local HBM and {14 - h} on local DDR, "
+                        "against the HBM-only anchor (h = 14)"))
+    return out
+
+
 ANCHOR = "anchor"
 
 
@@ -274,6 +421,7 @@ def _anchor(block: str) -> dict[str, Any]:
 
     return _spec(f"anchor_{block}_read_hbm_k14_d4_random", ANCHOR, block, _domains(4, 14, "local_hbm"),
                  counterpart=f"anchor_{block}_read_hbm_k14_d4_random",
+                 snc4_only=SKIP_SNC4_GAP if block in GAP_BLOCKS else None,
                  note="cross-block drift anchor: the 56-core HBM read of socket 0, launched in every block")
 
 
@@ -286,6 +434,7 @@ def specs() -> list[dict[str, Any]]:
     by_block = {
         "smoke": _smoke(), "q3a": _q3("read", "q3a"), "q3b": _q3("triad", "q3b") + _q3_ddr(), "q1": _q1(),
         "q2q5": _q2() + _q5(), "q4": _q4(), "q6": _q6(), "q7q8": _q7() + _q8(), "q9": _q9(),
+        "gsmoke": _gsmoke(), "gtile": _gtile(), "gplace": _gplace(), "ghybrid": _ghybrid(),
     }
     return [spec for block in BLOCK_ORDER for spec in [_anchor(block), *by_block[block]]]
 
@@ -311,16 +460,37 @@ def domain_id(topo: dict[str, Any], socket: int, index: int) -> str:
     raise ValueError(f"the two-mode campaign needs Flat Quadrant or SNC4; numa_mode is {mode}")
 
 
+def _sockets(topo: dict[str, Any]) -> list[int]:
+    return sorted(s["socket"] for s in topo["sockets"])
+
+
 def _member(topo: dict[str, Any], group: dict[str, Any], pattern: str) -> dict[str, Any]:
     socket = group["socket"]
-    if group["index"] is None:
+    if socket is None:  # one process over every socket: each socket's first k/sockets cores and its role's nodes
+        sockets = _sockets(topo)
+        if group["index"] is not None:
+            raise ValueError("a node-wide group takes whole sockets (index None)")
+        if group["k"] % len(sockets):
+            raise ValueError(f"{group['k']} cores do not split evenly over {len(sockets)} sockets")
+        domain = "+".join(f"s{s}" for s in sockets)
+        cpus = [cpu for s in sockets for cpu in roles.cores(topo, f"s{s}", group["k"] // len(sockets), "packed")]
+        nodes = list(dict.fromkeys(node for s in sockets
+                                   for node in roles.role_nodes(topo, domain_id(topo, s, 0), group["mem_role"])))
+    elif group["index"] is None:
         domain = f"s{socket}"
         cpus = roles.cores(topo, domain, group["k"], "packed")
-        nodes = roles.memory_nodes(topo, domain_id(topo, socket, 0), group["mem_role"])
+        nodes = roles.role_nodes(topo, domain_id(topo, socket, 0), group["mem_role"])
     else:
         domain = domain_id(topo, socket, group["index"])
         cpus = roles.cores(topo, domain, group["offset"] + group["k"], "packed")[group["offset"]:]
-        nodes = roles.memory_nodes(topo, domain, group["mem_role"])
+        nodes = roles.role_nodes(topo, domain, group["mem_role"])
+    if group["policy"] == "local":
+        # No memory flag: the OS places each thread's pages on its own CPU's node, so those are the nodes.
+        cpu_node = {cpu: n["node"] for n in topo["numa_nodes"] for cpu in n["cpus"]}
+        own = sorted({cpu_node[cpu] for cpu in cpus})
+        if nodes != own:
+            raise ValueError(f"{domain} {group['mem_role']}: local placement: nodes {nodes} are not the nodes of its "
+                             f"CPUs {own}")
     kind = group["kind"]
     return dict(name=f"{domain}_{kind}_{group['mem_role']}", domain=domain, cpu_role=group["cpu_role"],
                 mem_role=group["mem_role"], kind=kind, cpus=cpus, nodes=nodes, policy=group["policy"],
@@ -332,7 +502,7 @@ def _resolve(topo: dict[str, Any], spec: dict[str, Any]) -> dict[str, Any]:
     mode = topo.get("numa_mode")
     groups = spec["groups"]
     domain_groups = [g for g in groups if g["index"] is not None]
-    sockets = {g["socket"] for g in groups}
+    sockets = {s for g in groups for s in ([g["socket"]] if g["socket"] is not None else _sockets(topo))}
     if spec["snc4_only"] and mode != "snc4":
         members: list[dict[str, Any]] = []
     else:
@@ -347,7 +517,7 @@ def _resolve(topo: dict[str, Any], spec: dict[str, Any]) -> dict[str, Any]:
         per_domain[key] = per_domain.get(key, 0) + g["k"]
     counts = set(per_domain.values())
     if any(g["index"] is None for g in groups):
-        cores_per_domain = groups[0]["k"] // 4 if len(groups) == 1 else None
+        cores_per_domain = groups[0]["k"] // (4 * len(sockets)) if len(groups) == 1 else None
     else:
         cores_per_domain = counts.pop() if len(counts) == 1 else None
     scope = "two_sockets" if len(sockets) > 1 else ("domain" if domains_active == 1 else "socket")
@@ -364,7 +534,7 @@ def _resolve(topo: dict[str, Any], spec: dict[str, Any]) -> dict[str, Any]:
     )
     if spec["snc4_only"] and mode != "snc4":
         case["skip"] = spec["snc4_only"]
-    if spec["same_as"]:
+    elif spec["same_as"]:  # a case not launched for a mode's reason does not stand for another
         case["same_as"] = spec["same_as"]
     return case
 
@@ -520,11 +690,17 @@ def add_box_totals(parsed: dict[str, Any]) -> dict[str, Any]:
 
 # --------------------------------------------------------------------------- checks
 def hbm_bytes_per_node(case: dict[str, Any], topo: dict[str, Any]) -> dict[int, float]:
-    """Bytes the case places on each HBM node (an interleaved member counts evenly on each of its nodes)."""
+    """Bytes the case places on each HBM node (an interleaved member counts evenly on each of its nodes).
+
+    A ``preferred_spill`` member is not counted: its pages beyond the preferred node's free memory spill to its
+    other nodes (that is the case), so it cannot exhaust a node.
+    """
 
     hbm = {n["node"] for n in topo["numa_nodes"] if n.get("memory_tier") == "hbm"}
     out: dict[int, float] = {}
     for m in case["members"]:
+        if m["policy"] == "preferred_spill":
+            continue
         for node in m["nodes"]:
             if node in hbm:
                 out[node] = out.get(node, 0.0) + m["bytes"] / len(m["nodes"])
