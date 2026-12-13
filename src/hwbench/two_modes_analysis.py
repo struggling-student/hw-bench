@@ -3200,15 +3200,24 @@ def _g_p3b(c, t, b):
 
 
 def _g_p2a(c, t, b):
+    """P2a: the frozen range is a numeric test on the SNC4 value alone (545–615 GB/s). Within 5% of Quadrant the
+    statement holds; beyond every bounded confound with the SNC4 value outside the range it fails; inside a
+    bounded confound, or beyond it with the SNC4 value inside the range, it is inconclusive."""
+
     s = _need(c, "snc4", ("Q1", "Q2", "Q3"), kind="read", **SOCKET_HBM)
     row = _comparison_row(t, s["name"])
-    part = _mode_part(row)
-    verdict = {"same": HELD, "higher": FAILED, "lower": FAILED}.get(part, INCONCLUSIVE)
-    reason = {HELD: "no difference at 5%",
-              FAILED: f"{abs(row.ratio - 1):.0%} apart, beyond the {row.confound_bound:.1%} bounded confounds; the "
-                      f"per-GHz factor attributed to the mode alone is {row.per_ghz_factor:.3f}, beyond 5%"
-              }.get(verdict, VERDICT_CONFOUNDED)
-    return _Outcome(_ref_text(row) + _factors_text(row), verdict, _within(s.gbs, b["snc4"]), reason, miss=_miss(s.gbs, b["snc4"], "GB/s", 0))
+    in_range = _within(s.gbs, b["snc4"])
+    lo, hi = b["snc4"]
+    if row.get("verdict") == VERDICT_SAME:
+        verdict, reason = HELD, "no difference at 5%"
+    elif (is_higher(row.get("verdict")) or is_lower(row.get("verdict"))) and not in_range:
+        verdict = FAILED
+        reason = (f"SNC4 {s.gbs:.0f} against the frozen {lo:.0f}–{hi:.0f}; the {row['ratio']:.2f} × over Quadrant "
+                  "cannot be separated from the node formally (different chips), evidence points to the mode "
+                  "(see node-confound section)")
+    else:
+        verdict, reason = INCONCLUSIVE, VERDICT_CONFOUNDED
+    return _Outcome(_ref_text(row) + _factors_text(row), verdict, in_range, reason, miss=_miss(s.gbs, b["snc4"], "GB/s", 0))
 
 
 def _g_p3a(c, t, b):

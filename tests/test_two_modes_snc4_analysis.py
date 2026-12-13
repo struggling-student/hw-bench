@@ -461,10 +461,12 @@ def test_cross_mode_predictions_follow_the_confound_rule():
                           ctrl_gbs=domain_gbs * 0.998, uncore_ghz=domain_uncore, **DOMAIN))
         return tm.CAMPAIGN_CHECKS[pid](cases, _tables(cases, ref), bounds[pid])
 
-    out = run("P2a", 705.0)  # per GHz 1.12: the part attributed to the mode alone is beyond 5%
-    assert (out.verdict, out.in_range) == ("failed", False) and "attributed to the mode alone is 1.1" in out.reason
-    out = run("P2a", 705.0, socket_uncore=1.61 * 705 / 571)  # the whole difference in the clock
-    assert (out.verdict, out.reason) == ("inconclusive", tm.VERDICT_CONFOUNDED)
+    out = run("P2a", 705.0)  # beyond the 9.7% spread and outside the frozen 545–615
+    assert (out.verdict, out.in_range) == ("failed", False)
+    assert out.reason == ("SNC4 705 against the frozen 545–615; the 1.23 × over Quadrant cannot be separated from "
+                          "the node formally (different chips), evidence points to the mode (see node-confound section)")
+    out = run("P2a", 705.0, socket_uncore=1.61 * 705 / 571)  # the same, whichever factor carries it
+    assert out.verdict == "failed" and "attributed" not in out.reason
     assert run("P2a", 590.0).verdict == "held"
     out = run("P2a", 620.0)  # +8.6%: beyond 5% but inside the 9.7% campaign spread
     assert (out.verdict, out.reason) == ("inconclusive", tm.VERDICT_CONFOUNDED)
