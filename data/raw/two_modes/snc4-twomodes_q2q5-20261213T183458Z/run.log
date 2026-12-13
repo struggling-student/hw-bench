@@ -1,0 +1,44 @@
+[18:35:13] two-mode block q2q5 (snc4) on cresco8-hbm13, job 6101239
+node state written to <results-root>/snc4-twomodes_q2q5-20261213T183458Z/system/node_state_start
+[18:36:08] thermal stop at 77000 mC: TjMax 82 C from turbostat (system/node_state_start/turbostat_header.txt); turbostat TCC 82, coretemp crit 82
+avx512_fma: 16 in a loop of _Z11sweep_blockILi16EEvPKdPdmi._omp_fn.0 at 0x40b268
+amx_bf16: 4 in a loop of _ZZ4mainENKUlmE_clEm._omp_fn.6 at 0x407ce0
+amx_int8: 4 in a loop of _ZZ4mainENKUlmE_clEm._omp_fn.6 at 0x408de0
+avx512_vnni: 12 in a loop of _ZZ4mainENKUlmE_clEm._omp_fn.6 at 0x408a5f
+avx512_bf16: 12 in a loop of _ZZ4mainENKUlmE_clEm._omp_fn.6 at 0x40a10a
+nt_store: 1 in a loop of _ZZ4mainENKUlmE_clEm._omp_fn.2 at 0x40ae78
+[18:36:11] run_two_modes.py --block q2q5
+tools missing (recorded in every record; launches still run): uncore_freq_sysfs
+[19:36:11] 1/15 r1 anchor_q2q5_read_hbm_k14_d4_random
+  703.0 GB/s
+[19:36:27] 2/15 r1 q5_read_hbm_k14_d8_random
+  1380.5 GB/s
+[19:36:43] 3/15 r1 q5_read_hbm_k14_s1_random
+  681.0 GB/s
+[19:36:58] 4/15 r1 q5_triad_hbm_k14_d8_random
+  1460.6 GB/s
+[19:37:14] 5/15 r1 q5_triad_hbm_k14_s1_random
+  735.8 GB/s
+[19:37:30] 6/15 r2 anchor_q2q5_read_hbm_k14_d4_random
+  701.7 GB/s
+[19:37:45] 7/15 r2 q5_triad_hbm_k14_s1_random
+  735.3 GB/s
+[19:38:01] 8/15 r2 q5_triad_hbm_k14_d8_random
+  1460.6 GB/s
+[19:38:17] 9/15 r2 q5_read_hbm_k14_s1_random
+  678.5 GB/s
+[19:38:32] 10/15 r2 q5_read_hbm_k14_d8_random
+  1385.6 GB/s
+[19:38:48] 11/15 r3 q5_triad_hbm_k14_d8_random
+  1458.8 GB/s
+[19:39:04] 12/15 r3 q5_triad_hbm_k14_s1_random
+  733.9 GB/s
+[19:39:19] 13/15 r3 anchor_q2q5_read_hbm_k14_d4_random
+  700.7 GB/s
+[19:39:35] 14/15 r3 q5_read_hbm_k14_d8_random
+  1377.1 GB/s
+[19:39:51] 15/15 r3 q5_read_hbm_k14_s1_random
+  678.8 GB/s
+block q2q5: 15 launches, 0 failed or rejected
+node state written to <results-root>/snc4-twomodes_q2q5-20261213T183458Z/system/node_state_end
+[18:40:18] done
