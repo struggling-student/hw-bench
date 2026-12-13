@@ -99,8 +99,9 @@ def test_reference_comparison_joins_by_name_and_alias_and_labels_missing():
                     q6_latency_local_hbm_n00=dict(quadrant_value=139.5, date="2026-10-11"))
     comparison = tm.reference_comparison(cases, ref).set_index("name")
     assert "quad_only" not in comparison.index
-    # Without counters on both sides a difference beyond every bounded confound stays inside the node confound.
-    assert comparison.loc["q3_read_hbm_k14_d4_spread_random", "verdict"] == tm.VERDICT_CONFOUNDED
+    # A difference beyond every bounded confound keeps its direction and size, inside the node confound.
+    socket = comparison.loc["q3_read_hbm_k14_d4_spread_random", "verdict"]
+    assert socket.startswith("SNC4 higher (× 1.226") and socket.endswith(tm.VERDICT_CONFOUNDED)
     assert comparison.loc["q3_read_hbm_k14_d4_spread_random", "node_confound"] == "unbounded"
     alias = comparison.loc["q1_read_hbm_k14_d4_random"]
     assert alias.quadrant_value == 571.0 and alias.same_as == "q3_read_hbm_k14_d4_spread_random"
@@ -117,24 +118,27 @@ def test_reference_comparison_joins_by_name_and_alias_and_labels_missing():
 
 
 def test_decompose_ratio_reproduces_the_measured_ratio():
-    snc4 = dict(gbs=691.4, ctrl_gbs=687.1, uncore_ghz=1.738, ctrl_per_ghz=395.0)
-    quadrant = dict(value=571.19, ctrl_gbs=568.51, uncore_ghz=1.61)
+    snc4 = dict(gbs=691.4, ctrl_gbs=687.1, uncore_ghz=1.738, ctrl_per_ghz=395.0, pcu_clip=1.0)
+    quadrant = dict(value=571.19, ctrl_gbs=568.51, uncore_ghz=1.61, pcu_clip=0.99)
     parts = tm.decompose_ratio(snc4, quadrant)
     assert parts["clock_factor"] == pytest.approx(1.738 / 1.61)
     assert parts["per_ghz_factor"] == pytest.approx(395.0 / (568.51 / 1.61))
     assert parts["bytes_factor"] == pytest.approx((691.4 / 687.1) / (571.19 / 568.51))
     assert parts["product"] * (1 + parts["residual"]) == pytest.approx(691.4 / 571.19)
     assert abs(parts["residual"]) < 0.002  # median per-launch per-GHz against the ratio of medians
-    assert parts["mode_share"] + parts["node_share"] + parts["bytes_share"] == pytest.approx(1, abs=0.01)
+    # A description: no share of the difference is attributed to the mode or the node.
+    assert not {"mode_share", "node_share", "bytes_share", "shares_note"} & parts.keys()
     exact = tm.decompose_ratio({k: v for k, v in snc4.items() if k != "ctrl_per_ghz"}, quadrant)
     assert exact["residual"] == pytest.approx(0, abs=1e-12)
     assert tm.decompose_ratio(dict(gbs=1.0), quadrant) is None
-    verdict = tm.decomposed_verdict(parts)
-    assert verdict.startswith("SNC4 higher: 59% of the gain attributed to the mode, 40% not separable")
-    assert tm.decomposed_verdict(dict(ratio=1.02)) == tm.VERDICT_SAME
-    low = tm.decompose_ratio(dict(gbs=500.0, ctrl_gbs=500.0, uncore_ghz=1.61), quadrant)
-    assert tm.decomposed_verdict(low).startswith("SNC4 lower:") and "of the loss" in tm.decomposed_verdict(low)
-    assert math.isnan(tm.decompose_ratio(dict(gbs=580.0, ctrl_gbs=578.0, uncore_ghz=1.6), quadrant)["mode_share"])
+
+
+def test_node_verdict_keeps_direction_and_size():
+    assert tm._node_verdict(1.21, 0.097, 3, "clipped").startswith("SNC4 higher (× 1.210")
+    unclipped = tm._node_verdict(0.851, 0.016, 3, "unclipped", per_core=0.851)
+    assert unclipped == "SNC4 lower (× 0.851; per core 0.851 ×); " + tm.VERDICT_CONFOUNDED
+    assert tm._node_verdict(1.02, 0.0, 3, "clipped") == tm.VERDICT_SAME
+    assert tm._node_verdict(0.9, 0.2, 3, "clipped", latency=True) == tm.VERDICT_CONFOUNDED
 
 
 def test_comparison_splits_a_difference_when_both_sides_have_counters():
@@ -152,28 +156,32 @@ def test_comparison_splits_a_difference_when_both_sides_have_counters():
                                                           campaign="flat-ustreams-x")}
     comparison = tm.reference_comparison(cases, ref, counters).set_index("name")
     read = comparison.loc["q3_read_hbm_k14_d4_spread_random"]
-    assert read.regime == "clipped" and read.verdict.startswith("SNC4 higher: 59% of the gain attributed to the mode")
+    assert read.regime == "clipped" and read.verdict.startswith("SNC4 higher (× 1.210")
     triad = comparison.loc["q3_triad_hbm_k14_d4_spread_random"]
     assert triad.decomposition_reference == "flat-ustreams-x" and triad.ratio == pytest.approx(725.3 / 554.21)
     assert triad.decomposition_ratio == pytest.approx(725.3 / 553.1)
     small = comparison.loc["q3_read_hbm_k04_d1_spread_random"]
-    assert small.verdict == tm.VERDICT_CONFOUNDED and small.regime == "SNC4 unclipped, Quadrant not recorded"
+    assert small.verdict.endswith(tm.VERDICT_CONFOUNDED) and small.regime == "SNC4 unclipped, Quadrant not recorded"
     assert small.per_core_ratio == pytest.approx(74.3 / 65.7)
-    decomposition = tm.decomposition_table(comparison.reset_index())
+    decomposition = tm.decomposition_table(comparison.reset_index(), cases)
     assert list(decomposition.name) == ["q3_read_hbm_k14_d4_spread_random", "q3_triad_hbm_k14_d4_spread_random"]
+    assert list(decomposition.socket) == ["0", "0"]
     assert decomposition.quadrant_ctrl_over_useful.iloc[1] == pytest.approx(547.2 / 553.1)
-    rows = tm.node_confound_table(comparison.reset_index())
+    rows = tm.node_confound_table(decomposition, comparison.reset_index())
+    assert "attribution" not in rows and not rows.reading.str.contains("attributed to the mode").any()
     read_rows = rows[rows.name.eq("q3_read_hbm_k14_d4_spread_random")].set_index("factor")
-    assert read_rows.loc["uncore clock factor", "attribution"] == tm.VERDICT_CONFOUNDED
-    assert read_rows.loc["controller GB/s per uncore GHz factor", "attribution"] == tm.ATTRIBUTED
+    assert read_rows.loc["uncore clock factor", "reading"] == tm.VERDICT_CONFOUNDED
+    assert read_rows.loc["controller GB/s per uncore GHz factor", "reading"] == tm.PER_GHZ_READING
     assert rows[rows.name.eq("q3_read_hbm_k04_d1_spread_random")].factor.tolist() == ["useful GB/s per core"]
     p3f = read_rows.loc[tm.P3F_ROW]
-    assert p3f.value == pytest.approx(1.738 - 1.61) and p3f.attribution.startswith(tm.VERDICT_CONFOUNDED)
+    assert p3f.value == pytest.approx(1.738 - 1.61) and p3f.reading.startswith(tm.VERDICT_CONFOUNDED)
     assert tm.P3F_ROW not in rows[rows.name.eq("q3_triad_hbm_k14_d4_spread_random")].factor.tolist()
     assert decomposition.uncore_diff_ghz.iloc[0] == pytest.approx(1.738 - 1.61)
     pytest.importorskip("plotly")
     fig = tm.decomposition_figure(decomposition, PALETTE)
     assert len(fig.data) == 4 and fig.layout.barmode == "relative"
+    assert not any("attributed" in (trace.name or "") for trace in fig.data)
+    assert fig.layout.annotations[0].text == "SNC4 socket 0 ÷ Quadrant socket 0"
 
 
 def test_counter_references_take_the_steady_windows(tmp_path):
@@ -224,13 +232,28 @@ def test_triad_against_read_in_both_modes(tmp_path):
 
 
 def test_limitation_row_for_package_power_above_pl1():
-    runs = pd.DataFrame([dict(mode="snc4", pcu_clip=c, pkg_w=w) for c, w in ((1.0, 362.7), (0.95, 364.8), (0.2, 340.0))])
+    runs = pd.DataFrame([dict(mode="snc4", question="Q3", sockets=k, pcu_clip=c, pkg_w=w, pkg_w_s0=s0, pkg_w_s1=s1)
+                         for k, c, w, s0, s1 in (("0", 1.0, 362.7, 362.7, 170.0), ("0", 0.95, 364.8, 364.8, 171.0),
+                                                 ("0", 0.2, 340.0, 340.0, 160.0), ("1", 0.99, 363.1, 180.0, 363.1),
+                                                 ("0,1", 0.99, 725.1, 362.0, 363.1))])
     comparison = pd.DataFrame([dict(quadrant_pcu_clip=0.988, quadrant_pkg_w=362.3, quadrant_campaign="search"),
                                dict(quadrant_pcu_clip=0.0, quadrant_pkg_w=342.9, quadrant_campaign="search")])
-    out = tm.limitations_table(runs, comparison).iloc[0]
-    assert out.snc4 == "362.7–364.8 W over 2 clipped launches" and out.quadrant == "362.3–362.3 W (search)"
-    assert out.label.startswith("measured") and "No verdict changes" in out.effect
+    out = tm.limitations_table(runs, comparison)
+    first, second = out.iloc[0], out.iloc[1]
+    # One-socket launches only, each counted on its streaming socket's package; never the two-package sum.
+    assert first.snc4 == "362.7–364.8 W over 3 clipped one-socket launches" and first.quadrant == "362.3–362.3 W (search)"
+    assert first.label.startswith("measured") and "No verdict changes" in first.effect
+    assert second.snc4 == "package 0 362.0–362.0 W; package 1 363.1–363.1 W over 1 clipped two-socket launches"
     assert tm.limitations_table(pd.DataFrame(), pd.DataFrame()).empty
+
+
+def test_two_socket_power_figure_has_one_bar_per_package():
+    runs = pd.DataFrame([dict(mode="snc4", question="Q5", name=n, pkg_w_s0=a, pkg_w_s1=b)
+                         for n, a, b in (("q5_read_hbm_k14_d8_random", 362.0, 363.0),
+                                         ("q5_read_hbm_k14_s1_random", 180.0, 363.0))])
+    fig = tm.two_socket_power_figure(runs, PALETTE)
+    assert [t.name for t in fig.data] == ["package 0", "package 1"] and len(fig.data[0].x) == 2
+    assert not tm.two_socket_power_figure(pd.DataFrame(), PALETTE).data
 
 
 def test_repository_reference_loads_and_every_row_has_a_known_quality():
@@ -401,7 +424,7 @@ def test_gap_predictions_are_verbatim_in_the_frozen_doc():
 
 def test_campaign_predictions_without_data_are_inconclusive_with_a_reason():
     out = tm.evaluate_campaign_predictions(dict(cases=pd.DataFrame()))
-    assert list(out.columns) == tm.CAMPAIGN_PREDICTION_COLUMNS and len(out) == 38
+    assert list(out.columns) == tm.CAMPAIGN_PREDICTION_COLUMNS and len(out) == 40
     assert set(out.verdict) == {"inconclusive"} and out.reason.str.contains(tm.NO_DATA).all()
 
 
@@ -428,15 +451,19 @@ def test_cross_mode_predictions_follow_the_confound_rule():
                           ctrl_gbs=domain_gbs * 0.998, uncore_ghz=domain_uncore, **DOMAIN))
         return tm.CAMPAIGN_CHECKS[pid](cases, _tables(cases, ref), bounds[pid])
 
-    out = run("P2a", 705.0)  # per GHz 1.12: the part attributed to the mode alone is beyond 5%
-    assert (out.verdict, out.in_range) == ("failed", False) and "attributed to the mode alone is 1.1" in out.reason
-    out = run("P2a", 705.0, socket_uncore=1.61 * 705 / 571)  # the whole difference in the clock
-    assert (out.verdict, out.reason) == ("inconclusive", tm.VERDICT_CONFOUNDED)
+    out = run("P2a", 705.0)  # beyond the 9.7% spread and outside the frozen 545–615
+    assert (out.verdict, out.in_range) == ("failed", False)
+    assert out.reason == ("SNC4 705 against the frozen 545–615; the 1.23 × over Quadrant cannot be separated from "
+                          "the node formally (different chips), evidence points to the mode (see node-confound section)")
+    out = run("P2a", 705.0, socket_uncore=1.61 * 705 / 571)  # the same, whichever factor carries it
+    assert out.verdict == "failed" and "attributed" not in out.reason
     assert run("P2a", 590.0).verdict == "held"
     out = run("P2a", 620.0)  # +8.6%: beyond 5% but inside the 9.7% campaign spread
     assert (out.verdict, out.reason) == ("inconclusive", tm.VERDICT_CONFOUNDED)
     assert run("P1a", 700.0, 222.0).verdict == "held"
-    assert run("P1a", 700.0, 180.0).verdict == "failed"  # same clock, fewer bytes per GHz
+    # Lower beyond 5%: not separable from the node, the per-core ratio given.
+    out = run("P1a", 700.0, 180.0)
+    assert out.verdict == "inconclusive" and "per core 0.80" in out.measured
     with pytest.raises(tm._Missing, match="Quadrant-only"):
         run("P3a", 700.0)
 
@@ -556,3 +583,279 @@ def test_snc4_tables_and_predictions_on_every_generated_block(tmp_path):
     gap = predictions[predictions.id.str.startswith("G")]
     assert gap.verdict.isin(["held", "partly held", "failed"]).all(), gap[gap.verdict == "inconclusive"].reason.tolist()
     assert predictions.set_index("id").loc["P3a", "verdict"] == "inconclusive"
+    remote = tables["snc4_q4"].set_index("name").loc["q4_read_hbm_remote_k14_d1_random"]
+    assert remote.energy_scope == "both packages: CPU socket 0, memory socket 1"
+
+
+def test_energy_scope_names_both_packages_when_cpus_and_memory_differ():
+    assert tm.energy_scope([0], [0]) == "socket-0 package"
+    assert tm.energy_scope([1], []) == "socket-1 package"
+    assert tm.energy_scope([0], [1]) == "both packages: CPU socket 0, memory socket 1"
+    assert tm.energy_scope([0], [0, 1]) == "both packages: CPU socket 0, memory sockets 0 and 1"
+    assert tm.energy_scope([0, 1], [0, 1]) == "both packages: CPUs on both sockets"
+    assert tm.energy_scope([], [1]) == ""
+
+
+def test_ctrl_useful_table_marks_the_one_domain_interleave():
+    runs = pd.DataFrame([dict(mode="snc4", name=n, gbs=g, ctrl_gbs=c) for n, g, c in (
+        ("q4_read_hbm_interleave_k14_d1_thpon_random", 191.0, 184.3), ("q4_read_hbm_interleave_k14_d1_thpon_random", 190.0, 183.4),
+        ("q8_read_hbm_k14_dom0_boxes_random", 223.0, 222.8))])
+    out = tm.ctrl_useful_table(runs).set_index("name")
+    one = out.loc["q4_read_hbm_interleave_k14_d1_thpon_random"]
+    assert one.launches == 2 and one.ctrl_over_useful_low == pytest.approx(184.3 / 191.0)
+    assert "mechanism unknown" in one.reading and "Candidate (estimated)" in one.reading
+    assert out.loc["q8_read_hbm_k14_dom0_boxes_random"].reading == ""
+    assert tm.ctrl_useful_table(pd.DataFrame()).empty
+
+
+def test_mechanisms_are_estimated_and_leave_the_verdict_alone():
+    comparison = pd.DataFrame([
+        dict(name="q6_latency_local_hbm_n00", metric="latency_ns", tier="hbm", mem_role="local_hbm", ratio=127 / 139.5,
+             snc4_value=127.0, quadrant_value=139.5, snc4_pcu_clip=0.0, total_cores=1),
+        dict(name="q3_read_hbm_k04_d1_spread_random", metric="useful_gbs", tier="hbm", mem_role="local_hbm",
+             ratio=74.3 / 65.7, snc4_value=74.3, quadrant_value=65.7, snc4_pcu_clip=0.0, total_cores=4),
+        dict(name="q3_read_hbm_k14_d4_spread_random", metric="useful_gbs", tier="hbm", mem_role="local_hbm",
+             ratio=1.21, snc4_value=691.0, quadrant_value=571.0, snc4_pcu_clip=1.0, total_cores=56),
+        dict(name="q4_read_hbm_remote_k14_d1_random", metric="useful_gbs", tier="hbm", mem_role="remote_hbm",
+             ratio=40.4 / 112.3, snc4_value=40.4, quadrant_value=112.3, snc4_pcu_clip=0.0, total_cores=14),
+        dict(name="q1_read_ddr_k14_d1_random", metric="useful_gbs", tier="ddr", mem_role="local_ddr", kind="read",
+             ratio=67.3 / 211.7, snc4_value=67.3, quadrant_value=211.7, snc4_pcu_clip=0.0, total_cores=14),
+        dict(name="q1_read_ddr_k04_d1_random", metric="useful_gbs", tier="ddr", mem_role="local_ddr", kind="read",
+             ratio=39.8 / 66.9, snc4_value=39.8, quadrant_value=66.9, snc4_pcu_clip=0.0, total_cores=4)])
+    cases = pd.DataFrame([dict(mode="snc4", name=n, tier="ddr", kind="read", domains_active=1, result="gbs", gbs=g)
+                          for n, g in (("q1_read_ddr_k14_d1_random", 67.3), ("q1_read_ddr_k04_d1_random", 39.8))])
+    out = dict(zip(comparison.name, tm.mechanisms(comparison, cases)))
+    assert tm.label_of("mechanism") == "estimated"
+    assert out["q6_latency_local_hbm_n00"] == ""  # a latency row is the evidence, not a case to explain
+    assert "Little's law gives 1.10 × the rate, measured 1.13 ×" in out["q3_read_hbm_k04_d1_spread_random"]
+    assert out["q3_read_hbm_k14_d4_spread_random"] == ""  # clipped: the factor split applies
+    remote = out["q4_read_hbm_remote_k14_d1_random"]
+    assert "one stack" in remote and "4 stacks" in remote and "UPI routing per SNC domain" in remote and "34–40" in remote
+    assert "2 of the socket's 8 DDR channels" in out["q1_read_ddr_k14_d1_random"]
+    assert out["q1_read_ddr_k04_d1_random"] == ""  # below its channels' saturation: the Q1c step, no mechanism
+
+
+def _q1c_cases(rates, thp_off=None):
+    ddr = dict(DOMAIN, mem_role="local_ddr", tier="ddr")
+    out = [row(tm.Q1C_CASES[k], question="Q1" if k in (1, 2, 4, 7, 10, 14) else "Q1c", gbs=g,
+               **dict(ddr, total_cores=k)) for k, g in rates.items()]
+    if thp_off is not None:
+        out.append(row(tm.Q1C_THP_OFF, question="Q1c", gbs=thp_off, **dict(ddr, total_cores=4, thp="off")))
+    return frame(*out)
+
+
+Q1C_Q1 = {1: 19.4, 2: 37.4, 4: 39.8, 7: 68.2, 10: 67.7, 14: 67.3}
+
+
+def test_g16_g17_and_the_q1c_table():
+    bounds = {p.id: p.bounds for p in tm.GAP_PREDICTIONS}
+    g16, g17 = tm.CAMPAIGN_CHECKS["G16"], tm.CAMPAIGN_CHECKS["G17"]
+    only_q1 = _q1c_cases(Q1C_Q1)
+    with pytest.raises(tm._Missing, match="ghybrid_read_ddr_k03_d1_random: not measured yet"):
+        g16(only_q1, {}, bounds["G16"])
+    with pytest.raises(tm._Missing, match="not measured yet"):
+        g17(only_q1, {}, bounds["G17"])
+    table = tm.q1c_table(only_q1).set_index(["k", "thp"])
+    assert table.loc[(3, "default"), "status"] == "no data yet" and table.loc[(4, "off"), "status"] == "no data yet"
+    lines = (19.4 + 37.4 / 2) / 2 * 116 / 64
+    assert table.lines_per_core.iloc[0] == pytest.approx(lines)  # about 34 lines per core
+    assert table.loc[(4, "default"), "effective_latency_ns"] == pytest.approx(lines * 64 / (39.8 / 4))
+    assert table.loc[(4, "default"), "added_per_core"] == pytest.approx((39.8 - 37.4) / 2)
+
+    # The frozen prediction: per core drops from k = 2 to 4, then +10 GB/s per core until saturation.
+    held = _q1c_cases({**Q1C_Q1, 3: 40.0, 5: 49.8, 6: 59.5}, thp_off=40.5)
+    out = g16(held, {}, bounds["G16"])
+    assert (out.verdict, out.in_range) == ("held", True) and "to k = 5 +10.0" in out.measured
+    partly = g16(_q1c_cases({**Q1C_Q1, 3: 48.0, 5: 49.8, 6: 59.5}), {}, bounds["G16"])
+    assert (partly.verdict, partly.in_range) == ("held", False) and partly.miss.startswith("k = 3 48.0 GB/s is 3.0")
+    failed = g16(_q1c_cases({**Q1C_Q1, 3: 40.0, 5: 66.0, 6: 67.0}), {}, bounds["G16"])
+    # the step size is the numeric part: a 26 GB/s step misses it, the drop between k = 2 and 4 still holds
+    assert (failed.verdict, failed.in_range) == ("held", False)
+    assert "+26.2 GB/s from k = 4 until saturation, not about 10" in failed.miss
+    no_drop = g16(_q1c_cases({**Q1C_Q1, 3: 56.0, 4: 74.0, 5: 84.0, 6: 94.0}), {}, bounds["G16"])
+    assert no_drop.verdict == "failed" and "does not drop" in no_drop.reason
+    # The step that ends at saturation is capped by it and not counted.
+    capped = g16(_q1c_cases({**Q1C_Q1, 3: 40.0, 5: 49.8, 6: 59.5}), {}, bounds["G16"])  # 59.5 → 68.2: capped
+    assert capped.verdict == "held" and "to k = 7" not in capped.measured
+    out = g17(held, {}, bounds["G17"])
+    assert (out.verdict, out.in_range) == ("held", True) and "ratio 1.018" in out.measured
+    assert g17(_q1c_cases(Q1C_Q1, thp_off=45.0), {}, bounds["G17"]).verdict == "failed"
+
+
+def test_hybrid_members_mixed_against_alone():
+    ddr = dict(DOMAIN, mem_role="local_ddr", tier="ddr")
+    hybrid = dict(DOMAIN, mem_role="hybrid", tier="hybrid", hbm_cores=4, ddr_cores=10)
+    cases = frame(row("q9_read_hybrid_h04_k14_d1_random", question="Q9", gbs=97.8, pkg_w=291.0, pcu_clip=0.0,
+                      uncore_ghz=2.45, member_gbs={"s0d0_read_local_hbm": 30.7, "s0d0_read_local_ddr": 67.1},
+                      **hybrid),
+                  row("q3_read_hbm_k04_d1_spread_random", gbs=74.3, **dict(DOMAIN, total_cores=4)),
+                  row("q1_read_ddr_k10_d1_random", question="Q1", gbs=67.7, **dict(ddr, total_cores=10)))
+    runs = pd.DataFrame([dict(mode="snc4", name="q9_read_hybrid_h04_k14_d1_random",
+                              member_gbs={"s0d0_read_local_hbm": v, "s0d0_read_local_ddr": 67.0}) for v in (30.6, 30.8)])
+    out = tm.hybrid_members_table(cases, runs).set_index("tier")
+    hbm = out.loc["hbm"]
+    assert (hbm.h, hbm.cores_per_domain, hbm.alone_name) == (4, 4, "q3_read_hbm_k04_d1_spread_random")
+    assert hbm.mixed_gbs == pytest.approx(30.7) and (hbm.mixed_low, hbm.mixed_high) == (30.6, 30.8)
+    assert hbm.slowdown == pytest.approx(74.3 / 30.7) and hbm.mixed_per_core == pytest.approx(30.7 / 4)
+    assert out.loc["ddr"].cores_per_domain == 10 and out.loc["ddr"].mixed_over_alone == pytest.approx(67.1 / 67.7)
+    assert tm.label_of("slowdown") == "derived" and tm.label_of("mixed_gbs") == "measured"
+    lonely = tm.hybrid_members_table(cases.iloc[:1]).set_index("tier")
+    assert lonely.loc["hbm"].status == "no alone case for 4 hbm cores" and math.isnan(lonely.loc["hbm"].mixed_low)
+    fig = tm.hybrid_members_figure(tm.hybrid_members_table(cases, runs), PALETTE)
+    assert len(fig.data) == 4 and fig.data[1].text[0] == "2.42 ×"
+    assert tm.hybrid_members_table(pd.DataFrame()).empty
+
+
+def test_p7_no_difference_in_a_cell_fails_the_statement():
+    bounds = {p.id: p.bounds for p in tm.PREDICTIONS}["P7"]
+    q7 = pd.DataFrame([dict(mode="snc4", name=n, pattern="const", random_over_pattern=r, launches=3)
+                       for n, r in (("q7_read_hbm_k14_d4_const", 1 / 1.056), ("q7_read_hbm_k14_d1_const", 1 / 1.004))])
+    out = tm.CAMPAIGN_CHECKS["P7"](pd.DataFrame(), dict(q7=q7), bounds)
+    assert (out.verdict, out.snc4_half) == ("failed", "failed")
+    assert "only in q7_read_hbm_k14_d4_const" in out.reason and "no difference (within 5%" in out.reason
+    q7.random_over_pattern = 1 / 1.08
+    assert tm.CAMPAIGN_CHECKS["P7"](pd.DataFrame(), dict(q7=q7), bounds).snc4_half == "held"
+
+
+def test_q4b_classes_pair_tiles_by_xor():
+    rows = []
+    for i in range(4):
+        rows.append(dict(reader=f"s0d{i}", target_tile=i, offset=0, name=f"local{i}", gbs=222.0, ratio=1.0))
+        for n in (1, 2, 3):
+            j = (i + n) % 4
+            gbs = {1: 142.0, 2: 126.0, 3: 121.0}[i ^ j]
+            rows.append(dict(reader=f"s0d{i}", target_tile=j, offset=n, name=f"r{i}t{j}", gbs=gbs, ratio=gbs / 222))
+    slit = [[10] * 8 + [13 if j == i else 14 for j in range(4)] + [23] * 4 for i in range(4)]
+    out = tm.q4b_classes(pd.DataFrame(rows), slit).set_index("pair_class")
+    assert list(out.cells) == [4, 4, 4, 4]
+    assert out.loc["tiles 0↔1, 2↔3"].gbs_median == 142.0 and out.loc["tiles 0↔3, 1↔2"].gbs_max == 121.0
+    assert out.loc["local (diagonal)"].slit == "13" and out.loc["tiles 0↔2, 1↔3"].slit == "14"
+    assert tm.q4b_classes(pd.DataFrame()).empty
+
+
+def test_node_gib_text_and_g7_spill_target():
+    assert tm.node_gib_text(dict(node_share={"9": 0.2, "8": 0.8}, pages_gib=20.0)) == "N8 16.00 GiB, N9 4.00 GiB"
+    assert tm.node_gib_text({}) == "not recorded"
+    bounds = {p.id: p.bounds for p in tm.GAP_PREDICTIONS}["G7"]
+    spill = lambda g, gbs, shares: row(f"gplace_read_hbm_spill{g}_k14_d1_random", question="Q11", gbs=gbs,
+                                       hbm_page_share=sum(v for k, v in shares.items() if int(k) >= 8),
+                                       local_hbm_page_share=shares.get("8", 0.0), node_share=shares, pages_gib=g,
+                                       **DOMAIN)
+    local = row("q3_read_hbm_k14_d1_spread_random", gbs=222.0, layout="spread", **DOMAIN)
+    hbm = frame(local, spill(12, 223.0, {"8": 1.0}), spill(20, 233.0, {"8": 0.8, "9": 0.2}),
+                spill(28, 232.0, {"8": 0.57, "9": 0.43}))
+    out = tm.CAMPAIGN_CHECKS["G7"](hbm, {}, bounds)
+    assert out.verdict == "failed" and "next tile's HBM, not to DDR" in out.reason and "N9 4.00 GiB" in out.measured
+    ddr = frame(local, spill(12, 223.0, {"8": 1.0}), spill(20, 200.0, {"8": 0.8, "0": 0.2}),
+                spill(28, 170.0, {"8": 0.57, "0": 0.43}))
+    out = tm.CAMPAIGN_CHECKS["G7"](ddr, {}, bounds)
+    assert (out.verdict, out.in_range) == ("held", True)
+
+
+def test_socket_matched_halves_of_the_two_socket_read():
+    case = row(tm.TWO_SOCKET_READ, gbs=1380.0, pcu_clip=0.99, ctrl_gbs=1372.0, uncore_ghz=1.74, layout=None,
+               question="Q5", total_cores=112, domains_active=8, cores_per_domain=14, tier="hbm", mem_role="local_hbm",
+               sockets="0,1", socket_gbs={"s0": 693.0, "s1": 688.0}, ctrl_gbs_s0=688.5, ctrl_gbs_s1=683.7,
+               uncore_ghz_s0=1.694, uncore_ghz_s1=1.778, pcu_clip_s0=0.996, pcu_clip_s1=0.989)
+    cases = frame(case)
+    ref = reference(**{tm.TWO_SOCKET_READ: dict(quadrant_value=1162.8, quadrant_controller_gbs=1160.9,
+                                               quadrant_uncore_ghz=1.64, quadrant_pcu_power_clip_pct=97.0,
+                                               cross_campaign_spread_pct=5.3, total_cores=112)})
+    comparison = tm.reference_comparison(cases, ref)
+    halves = {("both", k): dict(value=v, ctrl_gbs=c, uncore_ghz=u, pcu_clip=0.98, campaign="quad", case="s01")
+              for k, v, c, u in ((0, 577.6, 576.1, 1.635), (1, 585.2, 582.4, 1.647))}
+    table = tm.decomposition_table(comparison, cases, halves).set_index("name")
+    s0, s1 = table.loc[f"{tm.TWO_SOCKET_READ} · socket 0 half"], table.loc[f"{tm.TWO_SOCKET_READ} · socket 1 half"]
+    assert (s0.socket, s1.socket) == ("0", "1") and s0.regime == "clipped"
+    assert s0.per_ghz_factor == pytest.approx((688.5 / 1.694) / (576.1 / 1.635))
+    assert s1.clock_factor == pytest.approx(1.778 / 1.647)
+    assert s1.decomposition_ratio == pytest.approx(688.0 / 585.2)
+    assert table.loc[tm.TWO_SOCKET_READ, "socket"] == "0,1"
+    assert len(tm.decomposition_table(comparison, cases, None)) == 1
+
+
+def test_quadrant_socket_counters_read_each_socket_of_the_raw_records(tmp_path, monkeypatch):
+    from hwbench import uncore
+    base = tmp_path / tm.BANDWIDTH_SEARCH_RAW / "camp" / "records"
+    base.mkdir(parents=True)
+    assert tm.quadrant_socket_counters(tmp_path, "missing") == {}
+    samples = [dict(elapsed_seconds=0.5, start_ns=int(i * 5e8), end_ns=int((i + 1) * 5e8), planned_start_ns=0,
+                    modeled_bytes=150e9) for i in range(6)]
+    record = dict(case=dict(name="s01", members=[dict(socket=0), dict(socket=1)]), launch=1,
+                  results=[dict(valid=True, samples=samples), dict(valid=True, samples=[dict(x, modeled_bytes=145e9)
+                                                                                         for x in samples])],
+                  uncore=dict(complete=True))
+    (base / "s01_r1.json").write_text(json.dumps(record))
+
+    def cas(gbs):  # HBM read CAS over 0.5 s giving `gbs` GB/s
+        return dict(ddr_cas_rd=0.0, ddr_cas_wr=0.0, hbm_cas_rd=gbs * 1e9 * 0.5 / uncore.HBM_CAS_BYTES, hbm_cas_wr=0.0,
+                    cha_clockticks=1.6e9 * 0.5, pcu_clockticks=1e8, pcu_power_limit_cycles=0.99e8)
+
+    window = dict(counts={0: cas(298.0), 1: cas(288.0)}, seconds=0.5, intervals=5, coverage=1.0)
+    monkeypatch.setattr(uncore, "windows", lambda u, r: [window] * len(r["samples"]))
+    out = tm.quadrant_socket_counters(tmp_path, "camp", (("both", "s01"),))
+    assert set(out) == {("both", 0), ("both", 1)} and out[("both", 0)]["launches"] == 1
+    assert out[("both", 0)]["value"] == pytest.approx(300.0) and out[("both", 1)]["value"] == pytest.approx(290.0)
+    assert out[("both", 0)]["ctrl_gbs"] == pytest.approx(298.0) and out[("both", 1)]["ctrl_gbs"] == pytest.approx(288.0)
+    assert out[("both", 1)]["uncore_ghz"] == pytest.approx(1.6) and out[("both", 1)]["pcu_clip"] == pytest.approx(0.99)
+
+
+def test_socket_spread_compares_the_two_sockets_of_one_node():
+    def socket_case(name, gbs, ctrl, clock, socket, **kw):
+        return row(name, gbs=gbs, ctrl_gbs=ctrl, uncore_ghz=clock, pcu_clip=1.0, layout=None, question="Q5",
+                   total_cores=56, tier="hbm", mem_role="local_hbm", sockets=str(socket), **kw)
+    cases = frame(socket_case("anchor_q2q5_read_hbm_k14_d4_random", 701.7, 697.6, 1.688, 0),
+                  socket_case("q5_read_hbm_k14_s1_random", 678.8, 672.9, 1.820, 1, uncore_ghz_s1=1.820, ctrl_gbs_s1=672.9,
+                              pcu_clip_s1=0.99),
+                  socket_case("q5_read_hbm_k14_d8_random", 1380.5, 1372.7, 1.74, "0,1", socket_gbs={"s0": 693.4, "s1": 688.3},
+                              ctrl_gbs_s0=688.5, ctrl_gbs_s1=683.7, uncore_ghz_s0=1.694, uncore_ghz_s1=1.778,
+                              pcu_clip_s0=1.0, pcu_clip_s1=0.99))
+    quadrant = {("one", 0): dict(value=571.2, ctrl_gbs=568.2, uncore_ghz=1.609, pcu_clip=0.99, campaign="q", case="s0"),
+                ("one", 1): dict(value=586.9, ctrl_gbs=584.4, uncore_ghz=1.654, pcu_clip=0.99, campaign="q", case="s1")}
+    q1b = pd.DataFrame([dict(domain="s0d0", name="q1_read_hbm_k14_d1_random", gbs=222.3),
+                        dict(domain="s1d0", name="gtile_read_hbm_k14_s1d0_random", gbs=223.3)])
+    out = tm.socket_spread_table(cases, quadrant, q1b)
+    hbm14 = out[out.node.eq("cresco8-hbm14")].iloc[0]
+    assert hbm14.gbs_ratio == pytest.approx(586.9 / 571.2) and hbm14.per_ghz_ratio == pytest.approx(1.0, abs=0.002)
+    one = out[out.scope.str.startswith("56 cores, one socket") & out.node.eq("cresco8-hbm13")].iloc[0]
+    assert one.per_ghz_ratio == pytest.approx((672.9 / 1.820) / (697.6 / 1.688)) and one.regime == "clipped"
+    both = out[out.scope.str.contains("both sockets at once") & out.node.eq("cresco8-hbm13")].iloc[0]
+    assert (both.s0_gbs, both.s1_gbs) == (693.4, 688.3) and both.uncore_ratio == pytest.approx(1.778 / 1.694)
+    domain = out[out.scope.str.contains("one domain")].iloc[0]
+    assert domain.gbs_ratio == pytest.approx(223.3 / 222.3) and math.isnan(domain.per_ghz_ratio)
+    assert tm.socket_spread_table(pd.DataFrame(), None, None).empty
+
+
+def test_clipped_verdict_names_the_bound_and_evidence_is_given():
+    assert tm._node_verdict(1.21, 0.097, 3, "clipped", spread=9.7) == (
+        "SNC4 higher (× 1.210, beyond the 9.7% Quadrant campaign spread); " + tm.VERDICT_CONFOUNDED)
+    assert "beyond the 0.4% bounded confounds" in tm._node_verdict(1.157, 0.004, 3, "clipped", spread=0.0)
+    comparison = pd.DataFrame([
+        dict(name="q3_read_hbm_k14_d4_spread_random", metric="useful_gbs", regime="clipped", ratio=1.21,
+             verdict="SNC4 higher (× 1.210, beyond ...); " + tm.VERDICT_CONFOUNDED, quadrant_value=571.0),
+        dict(name="q1_read_hbm_k14_d1_random", metric="useful_gbs", regime="unclipped", ratio=0.989,
+             verdict=tm.VERDICT_SAME, quadrant_value=224.7),
+        dict(name="q3_read_hbm_k04_d1_spread_random", metric="useful_gbs", regime="unclipped", ratio=1.13,
+             verdict="SNC4 higher (× 1.130; per core 1.130 ×); " + tm.VERDICT_CONFOUNDED, quadrant_value=65.7)])
+    spread = pd.DataFrame([
+        dict(node="cresco8-hbm14", kernel="read", scope="56 cores, one socket at a time", regime="clipped",
+             gbs_ratio=1.028, s0_ctrl_per_ghz=353.0, s1_ctrl_per_ghz=353.0, s1_gbs=586.9),
+        dict(node="cresco8-hbm13", kernel="read", scope="56 cores, one socket at a time (block q2q5)", regime="clipped",
+             gbs_ratio=0.967, s0_ctrl_per_ghz=413.0, s1_ctrl_per_ghz=369.6, s1_gbs=678.8),
+        dict(node="cresco8-hbm13", kernel="read", scope="14 cores, one domain (d1), local HBM", regime="unclipped",
+             gbs_ratio=1.0, s0_ctrl_per_ghz=math.nan, s1_ctrl_per_ghz=math.nan, s1_gbs=220.4)])
+    out = tm.node_evidence(comparison, spread)
+    assert out.iloc[1] is None and out.iloc[2] is None
+    text = out.iloc[0]
+    assert "0.981–0.989" in text and "≤ 3.3% on both nodes" in text and "6 × smaller than this case's 21%" in text
+    assert "(1.05–1.17 ×, socket-matched)" in text and "1.175" in text and text.endswith("not a separation.")
+
+
+def test_p3f_says_neither_factor_separates_from_the_node():
+    comparison = pd.DataFrame([dict(name="q3_read_hbm_k14_d4_spread_random", snc4_pcu_clip=1.0, quadrant_pcu_clip=0.99,
+                                    snc4_uncore_ghz=1.74, quadrant_uncore_ghz=1.61, verdict="SNC4 higher (× 1.210)",
+                                    question="Q3", same_as=None, kind="read")])
+    bounds = {p.id: p.bounds for p in tm.PREDICTIONS}["P3f"]
+    out = tm.CAMPAIGN_CHECKS["P3f"](pd.DataFrame(), dict(comparison=comparison), bounds)
+    assert out.verdict == "inconclusive" and "+0.13" in out.measured
+    assert "neither can the per-GHz factor be separated from the node" in out.reason

@@ -73,6 +73,7 @@ fetched, scrubbed, QA'd and committed.
 | D2 | Smoke launch wall-time model recalibrated (`6c5eced`) after smoke 1; smoke rerun. | Smoke 1 launches took 26% less than estimated (safe side but outside ±25%); the model assumed 7.4 s of fixed overhead per launch, the node shows about 1.7 s. |
 | D3 | Four gap blocks (`gsmoke`, `gtile`, `gplace`, `ghybrid`) added after block 8, with questions Q1b, Q4b, Q6b, Q9b, Q10, Q11 and predictions G1–G15 frozen in a dated §3.1 before any of them ran. §3 untouched. | Q1, Q4, Q6, Q9 as frozen leave the SNC4-specific questions (other tiles, other socket's domains, who places pages, capacity spill, hybrid split per domain) unanswered. |
 | D4 | The slide template is the Sapienza Beamer theme from the thesis slides folder (copied into the report folder), not a file under `~/University/templates`; the deck builds with `tectonic`. | `~/University/templates` holds only cheat-sheet and notes templates; `latexmk`/`pdflatex` are not installed, the course decks build with `tectonic`. |
+| D5 | Diagnostic Q1c (4 cases) added to `ghybrid` (`65a670a`), with G16 and G17 frozen in a dated §3.2 before it ran. | `q1` showed the one-domain DDR read flat from k = 2 to 4 and then rising; the cases between q1's k values and a 4 KiB-page case test whether it is a real step and whether page size causes it. |
 
 ## Phase 1–2: preflight and smoke
 
@@ -261,6 +262,158 @@ required. Recorded as a harness gap between launches, not a data issue.
 
 - 19:52 submitted `q6`: job **6101246**, campaign `snc4-twomodes_q6-20261213T185207Z`.
 
+### q6 (job 6101246, 19:52–20:13, `COMPLETED`)
+
+QA: 57 of 57 accepted, no flags; timing ratio 1.01; anchors 705.0 / 701.3 / 698.1 GB/s (0.995–1.008 of every earlier
+block); package ≤ 63 °C. Added to `configs/two_modes.json`. First reading (measured, ns per dependent load, idle /
+4 / 13 streaming neighbours): local HBM 127 / 138 / 161, local DDR 104 / 214 / 410, cross-tile HBM 139 / 150 / 178,
+cross-tile DDR 114 / 222 / 437, cross-socket HBM 248 / 342 / 594, cross-socket DDR 221 / 243 / 388. Idle local is
+about 12 ns below the Quadrant references (HBM 139.5, DDR 116.1) and idle cross-tile matches them, as expected when
+Quadrant hashes each line to any tile. DDR latency doubles with 4 neighbours, consistent with the Q1 DDR step.
+
+- 20:15 submitted `q7q8`: job **6101253**, campaign `snc4-twomodes_q7q8-20261213T191544Z`.
+
+### q7q8 (job 6101253, 20:15–20:28, `COMPLETED`)
+
+QA: 45 of 45 accepted, no flags; timing ratio 1.00; anchors 704.1 / 694.7 / 696.6 GB/s (0.99–1.00 of every earlier
+block); package ≤ 68 °C. Added to `configs/two_modes.json`. First reading (measured): Q7, constant or zero data
+against random at 56 cores 732–740 against 697 GB/s (+5%, uncore 1.80 against 1.70 GHz), at 4 × 8 cores 531–533
+against 518 (+3%), on one unclipped domain 222–225 against 222 (no difference). Same direction as Quadrant's E6, which
+moved 531 → 580 (+9%). Q8, one domain at a time: DDR 67.2 GB/s on each of the 4 domains; HBM 218–228 GB/s (s0d1
+lowest, s0d2/s0d3 highest), a 4% spread. Per-box shares go to the analysis.
+
+- 20:29 submitted `q9`: job **6101255**, campaign `snc4-twomodes_q9-20261213T192922Z`.
+
+### q9 (job 6101255, 20:29–20:33, `COMPLETED`)
+
+QA: 12 of 12 accepted, no flags; timing ratio 1.00; anchors 699.2 / 696.6 / 695.8 GB/s; package cool. Added to
+`configs/two_modes.json`. This ends the staged measurement blocks: all 8 accepted, 351 of 351 launches.
+
+Surprise examined: one domain split h HBM + (14 − h) DDR cores gives 97.8 / 174.0 / 210.7 GB/s for h = 4 / 7 / 10,
+below the HBM-only 222. Per member (measured, 3 launches agree): h = 4, the 4 HBM cores read 30.7 GB/s (7.7 per core;
+alone 74.3, 18.6 per core) while the 10 DDR cores saturate at 67.1; h = 7, HBM 106.5 (alone 125.3, 0.85 ×); h = 10, HBM
+171.4 (alone 170.4, 1.01 ×: not slowed) and the 4 DDR cores 38.9 (the Q1c step). [Corrected 21:10 in analysis
+review 2: the first version of this entry compared h = 10 with the 10-core Copy, 192.6 GB/s, instead of the read.] Pages on the right nodes, package 290–322 W with
+0% clipping and uncore 2.45–2.50 GHz, so neither placement nor power. Reading: DDR readers that saturate their
+domain's 2 channels (h = 4, 7: DDR at 67 GB/s) slow the HBM readers of the same domain; below saturation (h = 10)
+they do not; a candidate mechanism is long-latency DDR requests
+holding shared per-domain queue entries (CHA), which this campaign has no counter for. Mechanism labelled estimated.
+
+- 20:37 submitted `gsmoke` from `hw-bench-gstage` (`65a670a`): job **6101257**, campaign
+  `snc4-twomodes_gsmoke-20261213T193708Z`. Gate for the gap blocks: every launch accepted, timing within ±25%.
+
+### Analysis review 2 (21:12): merged up to `a9d7c7a`
+
+The slide author's data checks and mine led to these fixes:
+- the PL1 limitation range had included two-socket launches;
+- the energy scope is now explicit for cross-socket cases (both packages, because the memory is on socket 1);
+- decomposition shares are given only when both sides clip at least 90% and the bytes factor is within 0.98–1.02; the
+  one-domain interleave and the E7c Triad rows had nonsensical shares before;
+- a column of estimated mechanisms, with verdicts unchanged;
+- G16/G17 and a Q1c table;
+- Q9 per member.
+
+The analyst caught one error of mine (the q9 h = 10 baseline, corrected above). Re-rating with all eight q-blocks:
+P1a–P8 give 7 held, 7 partly held, 4 failed (P2a, P4d, P6c, P7) and 5 inconclusive (Quadrant halves or the node
+confound). Ratings checked against the frozen wording:
+- P7 names every Q7 cell, and random data matches constants on one domain (0.4%) and at 4 × 8 cores (2.6%), so it
+  fails, although the clipped 56-core cell (5.6%) lies inside its range;
+- P6c fails on its SNC4 half (1.27 × against 1.3–2.0), and a both-modes statement fails when either half fails;
+- P5 stays inconclusive because its SNC4 half is only partly held and its Quadrant half has no new data.
+
+### Analysis review 3 (21:55): the per-GHz attribution is withdrawn
+
+Final run merged (`75a2b75`): 40 predictions rated, 16 held, 9 partly held, 10 failed, 5 inconclusive.
+
+**G16 call.** All frozen k ranges hold and the per-core rate drops between k = 2 and 4. The "about 10 GB/s per added
+core" is 12.2–12.6 (the analysis's band, 8–12, was committed at 20:53, before ghybrid). Rated **partly held**: the
+statement's claim is the drop, and the step size is a number like a range, missed by about 24%. The analyst's first
+rating was "failed". Logged as the lead's call.
+
+**Rule withdrawn.** Review 1 attributed the per-GHz factor to the mode because "a different chip of the same SKU shifts
+the clock, not the bytes per cycle". The two-socket data contradict that. Per-socket telemetry, ctrl GB/s per uncore GHz,
+all clipped (measured):
+- hbm14 Quadrant: socket 0 353, socket 1 354 (`flat-bandwidth-search-20261101T112108Z`), agreeing within 0.4%;
+- hbm13 SNC4: socket 0 414, socket 1 373 when each runs alone (`q5_read_hbm_k14_s1`, uncore s1 1.81 GHz against s0
+  1.68); 407 against 383 when both run.
+
+The sockets of one node, in one mode, differ by 6–11% in bytes per uncore cycle, so the per-GHz factor carries chip
+variation too. Socket-matched, SNC4 ÷ Quadrant per GHz is about 1.17 on socket 0 and about 1.05 on socket 1. The gain in
+useful GB/s is 1.16–1.21 on each socket, and it becomes "SNC4 higher, can't separate mode from node" with the
+mode-consistent evidence stated separately (estimated):
+- unclipped domains agree across nodes within 1–3%;
+- clipped useful GB/s differs between the sockets of one node by ≤ 3%;
+- both hbm13 sockets beat both hbm14 sockets per uncore cycle;
+- same-node TinyLlama.c decode gives 1.175.
+
+The mode/node shares are removed. The thesis proposals are corrected to match.
+
+## Phase 4: gap blocks
+
+### gsmoke (job 6101257, 20:37–20:41, `COMPLETED`): gate passed
+
+QA: 6 of 6 accepted, timing within ±25%, anchor 705.2 GB/s, no flags. Each new mechanism checked against its record:
+`tile2_hbm` 125.5 GB/s (tile 1 in q4: 143); `firsttouch_bind` 56 threads over HBM nodes 8–11 put exactly 2.0 GiB on
+each and read 699.3 (the anchor); `local` (no policy) 56 cores on DDR 266.8; membind to {DDR 0, HBM 8} put all 2.0 GiB
+on DDR node 0 and read 67.2 (the DDR rate); `preferred_spill` at 20 GiB put 15.98 GiB on local HBM node 8 and 4.02 GiB
+on tile 1's HBM node 9, none on DDR, as the kernel's fallback order predicts, and read 232.9 GB/s, 5% above the
+2 GiB HBM-only domain (two stacks serve the 14 cores). Not a result block: smoke campaigns stay out of the manifest.
+
+- 20:42 submitted `gtile`: job **6101259**, campaign `snc4-twomodes_gtile-20261213T194154Z`.
+
+### gtile (job 6101259, 20:42–21:02, `COMPLETED`)
+
+QA: 66 of 66 accepted, no flags; timing ratio 1.00; anchors 701.4 / 694.0 / 696.8 GB/s; package ≤ 63 °C. Added to
+`configs/two_modes.json`. First reading (measured, r1, 14 cores of one domain on another tile's HBM). SLIT gives every
+cross-tile pair distance 14, but the rates fall into three classes:
+- domains 0↔1 and 2↔3: 140–143 GB/s;
+- domains 0↔2 and 1↔3: 125–127 GB/s;
+- domains 0↔3 and 1↔2: 120–122 GB/s.
+
+That is a 2 × 2 tile grid of rows, columns and diagonals, and idle HBM latency from domain 0 orders the same way
+(139 / 144 / 155 ns; DDR 114 / 122 / 132). Socket 1's four domains read 220–227 GB/s, like socket 0's 218–228. All four
+domains crossing tiles at once read 268 GB/s (offset 1, a mix of row and diagonal pairs) and 326 GB/s (offset 2, all
+column pairs), 0.38–0.47 × the local anchor.
+
+- 21:04 submitted `gplace`: job **6101264**, campaign `snc4-twomodes_gplace-20261213T200437Z`.
+
+### gplace (job 6101264, 21:04–21:15, `COMPLETED`)
+
+QA: 36 of 36 accepted, no flags; timing ratio 1.04 (three isolated launches 4–5 s long, as in q1/q4); anchors
+704.2 / 694.4 / 690.9 GB/s; package ≤ 66 °C. Added to `configs/two_modes.json`. First reading (measured, page
+residency from the records):
+- **membind {local DDR, local HBM}:** all pages on DDR, 67.2 GB/s.
+- **Page interleave over local DDR + local HBM:** 1.0 + 1.0 GiB, 135 GB/s.
+- **One 56-thread process, first touch bound to HBM nodes 8–11:** 2 GiB per node, 692 GB/s; with 48 GiB (12 per node)
+  691. That is the anchor in both cases.
+- **The same 56 threads bound to one HBM node:** 123 GB/s.
+- **No policy on DDR:** 266.5.
+- **One 112-thread process over all 8 HBM nodes:** 1367 GB/s.
+- **Preferred local HBM with spill:**
+  - 12 GiB stays on node 8 (223 GB/s);
+  - 20 GiB puts 15.97 on node 8 and 4.03 on node 9 (233);
+  - 28 GiB puts 15.97 + 12.04 on node 9 (231).
+
+  The kernel spills to the row neighbour's HBM (tile 1, the fastest cross-tile pair in gtile), never to DDR, and the
+  14 cores gain 4–5% from a second stack. `two20` (bound to nodes 8 + 9) reads the same 233.
+
+- 21:17 submitted `ghybrid`: job **6101267**, campaign `snc4-twomodes_ghybrid-20261213T201714Z`.
+
+### ghybrid (job 6101267, 21:17–21:29, `COMPLETED`): end of the measurements
+
+QA: 33 of 33 accepted, no flags; timing ratio 1.01; anchors 705.4 / 691.9 / 696.4 GB/s; package ≤ 64 °C. Added to
+`configs/two_modes.json`. First reading (measured):
+- **Q1c, one-domain DDR read:** k = 3 reads 39.8 and k = 4 with THP off 39.6 (q1's k = 4: 39.8), k = 5 52.5 and k = 6
+  64.6 GB/s. The step is a plateau at about 40 for k = 2–4, then about +12.5 GB/s per core to saturation near 68, and
+  page size does not change it.
+- **Q9b, one domain:** h = 12 HBM + 2 DDR cores read 237.0 GB/s and h = 13 231.6, above the HBM-only 222. At h = 12 the
+  rates add up: 199.6 + 37.4.
+- **Q9b, whole socket:** h = 13 695 (the anchor), h = 12 669, h = 10 532, h = 7 522, so no split beats HBM-only under
+  the package clip.
+
+All 14 jobs ran on cresco8-hbm13 in exclusive allocations; elapsed 11,679 s = 3.24 node-hours (`sacct`). No job
+failed, aborted or hit a thermal stop; no launch was rejected; no block was rerun except smoke (timing gate, D2).
+
 ### Analysis review 1 (19:20): notebook 08 merged (`c7a0416`…`b5c1765`)
 
 Rejected in the first draft and fixed:
@@ -283,15 +436,44 @@ Spot check from raw: the q3a anchor r1 has uncore s0 1.682 GHz and ctrl/useful 0
 table. Accepted rating choices: P3d is rated on SNC4 alone (its statement names no mode); P3f compares reads only
 (its Triad references are a different kernel).
 
+## Phase 6: lead's sceptical review (22:10)
+
+Physics cross-checks of results not checked block by block (derived):
+- 363 W / 690 GB/s = 526 pJ/B, as reported.
+- A one-domain page interleave over local DDR and local HBM reads 135 GB/s: half the pages are on DDR, which caps at
+  67, so the alternating stream is DDR-bound (2 × 67 = 134).
+- Cross-socket read at 40 GB/s with 248 ns idle latency means about 11 lines in flight per core, against about 34
+  locally, which points to a concurrency limit on remote requests (mechanism estimated).
+- The anchor is about 175 GB/s per HBM stack, 43% of a stack's 409.6 GB/s peak, plausible under power clipping.
+- Triad moves more controller bytes per uncore cycle than read (473 against 414 on socket 0); writes are posted, so a
+  Triad byte needs fewer request round trips.
+
+Nothing contradicts physics. The open items are mechanisms, not numbers: the DDR step, the hybrid interference, the
+cross-socket gap and the 3.5% of one-domain interleave bytes that bypass the controllers.
+
+Analysis review 3 (`a057c9f`…`31627f5`, merged `f133aa7`) also moved P4f from partly held to inconclusive, because its
+rating rested on the withdrawn attribution. Final totals: 40 predictions, 16 held, 8 partly held, 10 failed,
+6 inconclusive (`TWO_MODES.md` §5).
+
 ## Jobs
 
-| Job | Block | Campaign | Submitted | Result |
-| --- | --- | --- | --- | --- |
-| 6097260 | smoke | `snc4-twomodes_smoke-20261213T165447Z` | 2026-12-13 17:54 | COMPLETED 17:55–17:57; 6/6 accepted; timing gate failed (−26%), model recalibrated |
-| 6098016 | smoke (rerun after the fix) | `snc4-twomodes_smoke-20261213T170256Z` | 18:03 | COMPLETED 18:03–18:05; 6/6 accepted; timing ratio 1.01; **gate passed** |
-| 6098426 | q3a | `snc4-twomodes_q3a-20261213T170631Z` | 18:06 | COMPLETED 18:06–18:31; 90/90 accepted |
-| 6101223 | q3b | `snc4-twomodes_q3b-20261213T173312Z` | 18:33 | COMPLETED 18:33–19:01; 99/99 accepted |
-| 6101232 | q1 | `snc4-twomodes_q1-20261213T180300Z` | 19:03 | COMPLETED 19:03–19:31; 102/102 accepted |
-| 6101239 | q2q5 | `snc4-twomodes_q2q5-20261213T183458Z` | 19:35 | COMPLETED 19:35–19:39; 15/15 accepted |
-| 6101240 | q4 | `snc4-twomodes_q4-20261213T184032Z` | 19:40 | COMPLETED 19:41–19:47; 21/21 accepted |
-| 6101246 | q6 | `snc4-twomodes_q6-20261213T185207Z` | 19:52 | running |
+All on cresco8-hbm13, exclusive, times from `sacct` (2026-12-13, local time). Staged from `hw-bench-stage` at `6c5eced`
+(q-blocks) and `hw-bench-gstage` at `65a670a` (gap blocks).
+
+| Job | Block | Campaign | Start–end | Elapsed s | Launches accepted | Note |
+| --- | --- | --- | --- | --- | --- | --- |
+| 6097260 | smoke | `snc4-twomodes_smoke-20261213T165447Z` | 17:55–17:57 | 129 | 6/6 | timing gate failed (−26%), model recalibrated (D2) |
+| 6098016 | smoke rerun | `snc4-twomodes_smoke-20261213T170256Z` | 18:03–18:05 | 130 | 6/6 | gate passed |
+| 6098426 | q3a | `snc4-twomodes_q3a-20261213T170631Z` | 18:06–18:32 | 1539 | 90/90 | |
+| 6101223 | q3b | `snc4-twomodes_q3b-20261213T173312Z` | 18:33–19:02 | 1738 | 99/99 | |
+| 6101232 | q1 | `snc4-twomodes_q1-20261213T180300Z` | 19:03–19:33 | 1805 | 102/102 | |
+| 6101239 | q2q5 | `snc4-twomodes_q2q5-20261213T183458Z` | 19:35–19:40 | 307 | 15/15 | |
+| 6101240 | q4 | `snc4-twomodes_q4-20261213T184032Z` | 19:40–19:51 | 629 | 21/21 | |
+| 6101246 | q6 | `snc4-twomodes_q6-20261213T185207Z` | 19:52–20:14 | 1343 | 57/57 | |
+| 6101253 | q7q8 | `snc4-twomodes_q7q8-20261213T191544Z` | 20:15–20:28 | 779 | 45/45 | |
+| 6101255 | q9 | `snc4-twomodes_q9-20261213T192922Z` | 20:29–20:35 | 383 | 12/12 | |
+| 6101257 | gsmoke | `snc4-twomodes_gsmoke-20261213T193708Z` | 20:37–20:41 | 249 | 6/6 | gap gate passed |
+| 6101259 | gtile | `snc4-twomodes_gtile-20261213T194154Z` | 20:42–21:03 | 1272 | 66/66 | |
+| 6101264 | gplace | `snc4-twomodes_gplace-20261213T200437Z` | 21:04–21:16 | 681 | 36/36 | |
+| 6101267 | ghybrid | `snc4-twomodes_ghybrid-20261213T201714Z` | 21:17–21:29 | 695 | 33/33 | |
+| | **total** | 14 jobs | | **11,679 (3.24 node-h)** | **594/594** | |
