@@ -36,17 +36,21 @@ def span(lo: int, hi: int) -> list[int]:
 
 # ---------------------------------------------------------------- memory roles
 def snc4_expected(k: int) -> dict:
-    """Roles of SNC4 domain k (0-7): DDR k, HBM 8+k, tile = next domain of the socket, remote = same index."""
+    """Roles of SNC4 domain k (0-7): DDR k, HBM 8+k, tile = next domain of the socket, tile<n> = the domain n
+    further on the same socket, remote = same index, local_both = the domain's DDR and HBM nodes."""
 
     socket, index = divmod(k, 4)
-    tile = socket * 4 + (index + 1) % 4
+    tile = [socket * 4 + (index + n) % 4 for n in (0, 1, 2, 3)]
     remote = (1 - socket) * 4 + index
     return {
         "cpus": span(14 * k, 14 * k + 13),
         "local_hbm": [8 + k], "local_ddr": [k],
-        "tile_hbm": [8 + tile], "tile_ddr": [tile],
+        "tile_hbm": [8 + tile[1]], "tile_ddr": [tile[1]],
         "remote_hbm": [8 + remote], "remote_ddr": [remote],
         "socket_hbm": span(8 + 4 * socket, 11 + 4 * socket), "socket_ddr": span(4 * socket, 3 + 4 * socket),
+        **{f"tile{n}_hbm": [8 + tile[n]] for n in (1, 2, 3)},
+        **{f"tile{n}_ddr": [tile[n]] for n in (1, 2, 3)},
+        "local_both": [k, 8 + k],
     }
 
 
@@ -55,12 +59,29 @@ def test_snc4_role_table(snc4):
     assert snc4["role_map"] == role_table(snc4)
 
 
+def test_role_table_keeps_the_original_roles_first(snc4, quadrant):
+    """Records carry the role map: the roles added for the gap blocks come after the original eight."""
+
+    original = ["local_hbm", "local_ddr", "tile_hbm", "tile_ddr", "remote_hbm", "remote_ddr", "socket_hbm", "socket_ddr"]
+    assert list(roles.ROLES[:8]) == original
+    assert list(roles.ROLES[8:]) == ["tile1_hbm", "tile2_hbm", "tile3_hbm", "tile1_ddr", "tile2_ddr", "tile3_ddr",
+                                     "local_both"]
+    for topo in (snc4, quadrant):
+        for row in role_table(topo).values():
+            assert list(row) == ["cpus", *roles.ROLES]
+
+
+NO_TILES = {f"tile{n}_{tier}": None for tier in ("hbm", "ddr") for n in (1, 2, 3)}
+
+
 def test_quadrant_role_table(quadrant):
     assert role_table(quadrant) == {
         "s0d0": {"cpus": span(0, 55), "local_hbm": [2], "local_ddr": [0], "tile_hbm": None, "tile_ddr": None,
-                 "remote_hbm": [3], "remote_ddr": [1], "socket_hbm": [2], "socket_ddr": [0]},
+                 "remote_hbm": [3], "remote_ddr": [1], "socket_hbm": [2], "socket_ddr": [0], **NO_TILES,
+                 "local_both": [0, 2]},
         "s1d0": {"cpus": span(56, 111), "local_hbm": [3], "local_ddr": [1], "tile_hbm": None, "tile_ddr": None,
-                 "remote_hbm": [2], "remote_ddr": [0], "socket_hbm": [3], "socket_ddr": [1]},
+                 "remote_hbm": [2], "remote_ddr": [0], "socket_hbm": [3], "socket_ddr": [1], **NO_TILES,
+                 "local_both": [1, 3]},
     }
     assert quadrant["role_map"] == role_table(quadrant)
 
@@ -78,7 +99,7 @@ def test_every_role_resolves_on_both_fixtures(snc4, quadrant, role):
     for d in snc4["domains"]:
         assert memory_nodes(snc4, d["id"], role) == snc4_expected(d["cpu_node"])[role]
     for d in quadrant["domains"]:
-        if role.startswith("tile_"):
+        if role.startswith("tile"):
             with pytest.raises(ValueError, match="needs SNC4 domains; numa_mode is quadrant"):
                 memory_nodes(quadrant, d["id"], role)
         else:
@@ -88,6 +109,37 @@ def test_every_role_resolves_on_both_fixtures(snc4, quadrant, role):
 def test_tile_wraps_around_the_socket(snc4):
     assert memory_nodes(snc4, "s0d3", "tile_hbm") == [8]
     assert memory_nodes(snc4, "s1d3", "tile_ddr") == [4]
+
+
+def test_tile_offsets_stay_on_the_socket(snc4):
+    """tile<n>: the domain with index (index + n) mod 4 of the same socket; tile_* is tile1_*."""
+
+    assert [memory_nodes(snc4, "s0d0", f"tile{n}_hbm") for n in (1, 2, 3)] == [[9], [10], [11]]
+    assert [memory_nodes(snc4, "s0d2", f"tile{n}_ddr") for n in (1, 2, 3)] == [[3], [0], [1]]
+    assert [memory_nodes(snc4, "s1d3", f"tile{n}_hbm") for n in (1, 2, 3)] == [[12], [13], [14]]
+    for d in snc4["domains"]:
+        for tier in ("hbm", "ddr"):
+            assert memory_nodes(snc4, d["id"], f"tile1_{tier}") == memory_nodes(snc4, d["id"], f"tile_{tier}")
+            seen = {memory_nodes(snc4, d["id"], f"tile{n}_{tier}")[0] for n in (1, 2, 3)}
+            seen.add(memory_nodes(snc4, d["id"], f"local_{tier}")[0])
+            assert seen == set(memory_nodes(snc4, d["id"], f"socket_{tier}")), d["id"]
+
+
+@pytest.mark.parametrize("role", ["tile0_hbm", "tile4_hbm", "tile12_ddr", "tilex_hbm", "local_all", "tile_both"])
+def test_malformed_tile_and_both_roles_are_unknown(snc4, role):
+    with pytest.raises(ValueError, match="unknown role"):
+        memory_nodes(snc4, "s0d0", role)
+
+
+def test_local_both_is_the_domains_ddr_and_hbm(snc4, quadrant):
+    assert memory_nodes(snc4, "s0d0", "local_both") == [0, 8]
+    assert memory_nodes(snc4, "s1d2", "local_both") == [6, 14]
+    assert memory_nodes(quadrant, "s0v3", "local_both") == [0, 2]
+    flat_cache = copy.deepcopy(snc4)
+    for d in flat_cache["domains"]:
+        d["hbm_node"] = None
+    with pytest.raises(ValueError, match="no HBM node for local_both"):
+        memory_nodes(flat_cache, "s0d0", "local_both")
 
 
 def test_unknown_role_and_domain_are_errors(snc4, quadrant):
