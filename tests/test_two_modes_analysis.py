@@ -230,11 +230,20 @@ def test_empty_manifest_gives_empty_tables(tmp_path):
     assert set(predictions.verdict) == {"inconclusive"}
 
 
-def test_repository_manifest_is_empty_and_loads():
+def test_repository_manifest_lists_fetched_campaigns_of_its_mode_and_loads():
+    """Every listed campaign is fetched, in the mode it is listed under, never a check (smoke) block, and loads."""
+
     manifest = json.loads((ROOT / "configs/two_modes.json").read_text())
-    assert manifest["campaigns"] == {"quadrant": [], "snc4": []}
+    listed = [(mode, cid) for mode in tm.MODES for cid in manifest["campaigns"][mode]]
+    for mode, cid in listed:
+        assert cid.startswith(f"{mode}-twomodes_"), cid
+        assert "smoke" not in cid, cid
+        meta = json.loads((ROOT / tm.RAW / cid / "campaign.json").read_text())
+        assert meta["mode"]["numa_mode"] == mode, cid
     runs, audit = tm.load_campaigns(ROOT)
-    assert runs.empty and audit.empty
+    assert len(set(audit.campaign)) == len(listed) if listed else audit.empty
+    if listed:
+        assert set(runs["mode"]) <= {mode for mode, _ in listed} and not runs.synthetic.any()
 
 
 def test_load_accepts_and_labels_by_mode(two_campaigns):
