@@ -138,7 +138,7 @@ Two kinds of statement appear below:
 - **The cause cannot be separated from the node.** Evidence that it is the mode (e):
   - (a) the unclipped match above;
   - (b) clipped GB/s differs between the two sockets of either node by ≤ 3%, far below a 16–21% gain;
-  - (c) both hbm13 sockets move 1.05–1.17 × more controller bytes per uncore cycle than either hbm14 socket;
+  - (c) both hbm13 sockets move 1.04–1.17 × more controller bytes per uncore cycle than either hbm14 socket;
   - (d) TinyLlama.c decode on hbm13 itself is 1.175 × faster with SNC4 domain ranks than with Quadrant.
 - **Withdrawn during the analysis.** An earlier split that attributed the per-cycle factor to the mode did not hold: the
   two sockets of hbm13, in one mode, differ by 6–11% per uncore cycle. No mode share is claimed.

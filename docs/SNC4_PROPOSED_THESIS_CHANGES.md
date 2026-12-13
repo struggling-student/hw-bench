@@ -27,7 +27,7 @@ difference is stated as a mode effect only for the part the node cannot explain 
   campaign spread. Formally it cannot be separated from the node (different chips). The evidence points to the mode (e):
   - unclipped domains read alike on both nodes (within 1–3%);
   - the sockets of one node differ by ≤ 3% in clipped GB/s;
-  - both hbm13 sockets move 1.05–1.17× more controller bytes per uncore cycle than either hbm14 socket;
+  - both hbm13 sockets move 1.04–1.17× more controller bytes per uncore cycle than either hbm14 socket;
   - TinyLlama.c decode on hbm13 itself is 1.175× faster with SNC4 domain ranks.
 
   Do not state a mode share. The per-GHz factor also varies by 6–11% between the two sockets of hbm13.
@@ -41,7 +41,7 @@ difference is stated as a mode effect only for the part the node cannot explain 
 - **Passage.** Summary, "Defensible mechanism" ("… They leave the relative roles of mesh links, controller queues
   and component-level power unresolved").
 - **Change.** Keep the power-limit statement and add the SNC4 control, worded as consistent with, not proof of. At
-  equal package power (363 W), SNC4 on hbm13 moves 1.05–1.17× (read, per socket) and about 1.27× (Triad, socket 0)
+  equal package power (363 W), SNC4 on hbm13 moves 1.04–1.17× (read, per socket) and about 1.27× (Triad, socket 0)
   more controller bytes per uncore cycle than Quadrant on hbm14 (d). That is consistent with mesh distance being part
   of the cost per byte under clipping, but the two nodes' chips differ (hbm13's own sockets differ by 6–11% per
   cycle), so the mesh role is suggested, not isolated.
