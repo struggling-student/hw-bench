@@ -5,9 +5,15 @@ Replaces the cluster account name with a placeholder and drops the password-expi
 lines that a login-shell profile printed into ``system/site.txt``. Only text files are
 touched, and the script is idempotent. ``--check`` changes nothing and fails if an
 identifying string is still present.
+
+When the private environment file is sourced, the remote result and staging roots
+(``HW_BENCH_RESULTS_ROOT``, ``HW_BENCH_REMOTE_ROOT``) are also replaced, by ``<results-root>``
+and ``<stage-root>``. Their values are read at run time and never stored here. Campaigns
+fetched before December 2026 were scrubbed without this step and keep the paths.
 """
 
 import argparse
+import os
 import re
 import sys
 from pathlib import Path
@@ -23,7 +29,23 @@ DROP_LINE = re.compile(
 )
 
 
-def scrub(data: bytes) -> bytes:
+ROOT_VARIABLES = (("HW_BENCH_RESULTS_ROOT", b"<results-root>"), ("HW_BENCH_REMOTE_ROOT", b"<stage-root>"))
+
+
+def site_roots(environ=os.environ) -> list[tuple[bytes, bytes]]:
+    """(value, placeholder) of each root set in the environment, longest first, in both account forms."""
+
+    out = []
+    for name, placeholder in ROOT_VARIABLES:
+        value = environ.get(name, "").rstrip("/").encode()
+        if len(value) > 1:
+            out += [(value, placeholder), (ACCOUNT.sub(PLACEHOLDER, value), placeholder)]
+    return sorted(set(out), key=lambda item: -len(item[0]))
+
+
+def scrub(data: bytes, roots: list[tuple[bytes, bytes]] | None = None) -> bytes:
+    for value, placeholder in roots or []:
+        data = data.replace(value, placeholder)
     return ACCOUNT.sub(PLACEHOLDER, DROP_LINE.sub(b"", data))
 
 
@@ -37,12 +59,13 @@ def main() -> int:
     p.add_argument("--check", action="store_true")
     args = p.parse_args()
     changed = 0
+    roots = site_roots()
     for base in args.paths:
         for path in sorted(p for p in base.rglob("*") if p.is_file()):
             data = path.read_bytes()
             if not is_text(data):
                 continue
-            clean = scrub(data)
+            clean = scrub(data, roots)
             if clean == data:
                 continue
             changed += 1

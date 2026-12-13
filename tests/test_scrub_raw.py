@@ -40,3 +40,15 @@ def test_committed_raw_data_is_clean():
     if not any(raw.rglob("*.json")):
         pytest.skip("no raw data in this checkout")
     assert not offenders, offenders[:5]
+
+
+def test_site_roots_from_the_environment_are_replaced_in_both_account_forms():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("scrub_raw_roots", ROOT / "scripts/scrub_raw.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    roots = module.site_roots({"HW_BENCH_RESULTS_ROOT": "/site/store/crainic/results/",
+                               "HW_BENCH_REMOTE_ROOT": "/site/home/crainic/stage"})
+    text = b"a /site/store/crainic/results/x b /site/store/user/results/y c /site/home/crainic/stage/z"
+    assert module.scrub(text, roots) == b"a <results-root>/x b <results-root>/y c <stage-root>/z"
+    assert module.site_roots({}) == [] and module.scrub(b"crainic", []) == b"user"
