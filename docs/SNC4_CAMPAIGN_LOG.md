@@ -1,0 +1,160 @@
+# SNC4 campaign log (node 13, Flat + SNC4)
+
+Running record of the SNC4 side of the two-mode campaign (`docs/TWO_MODES.md`): every decision with its reason, job
+and campaign ids, deviations from `TWO_MODES.md`, bugs found and fixed, reruns and why. Times are CET unless marked
+UTC. Branch `feat/snc4-campaign` from `develop` 6c46d3c.
+
+## Phase 0: orientation and plan (2026-12-13)
+
+### State found
+
+- SSH master up. `cresco8-hbm13` (the SNC4 node) idle, 112 CPUs, `ThreadsPerCore=1`, rebooted 2026-12-13 15:38 after
+  the site patch that drained the HBM nodes on 12 Dec. Kernel string unchanged (5.14.0-427.13.1.el9_4).
+- The gate job of the TinyLlama.c study on hbm13 (6085853) ran 15:40–16:03 today and has left the queue, so blocks are
+  submitted with `HW_BENCH_SNC4_GATE_CLEARED=1` and no dependency.
+- `HW_BENCH_QUADRANT_NODE` is set (hbm14) only because the submit script requires a different node; no Quadrant block
+  is ever submitted in this campaign.
+- No earlier hw-bench SNC4 data exist. `configs/two_modes.json` lists no campaign in either mode.
+- Earlier node-13 facts (TinyLlama.c study, 9 Dec, outside this repository; to be re-read by the smoke block after
+  today's reboot): Flat/SNC4, DDR nodes 0–7 with 14 CPUs each, HBM nodes 8–15 of exactly 16 GiB, SMT off, SLIT own
+  DDR 10 / other tile 12 / other socket 21, own HBM 13 / other-tile HBM 14 / other-socket HBM 23; microcode
+  0x2c0003e0, BIOS USE134F-7.10; **`acpi-cpufreq` + `schedutil`** (the Quadrant node has had no cpufreq driver since
+  its December reconfiguration, and had `acpi-cpufreq` + `schedutil` in October); THP `always`; NUMA balancing off.
+- hbm13 itself was a Quadrant node until its 4 Dec reboot, but only TinyLlama.c engine runs exist from that period, no
+  hw-bench data. Every Quadrant number in this campaign therefore comes from the Quadrant node hbm14 (October to
+  9 December).
+
+### Plan
+
+| # | Block | Launches | Estimate (dry run) | Purpose |
+| --- | --- | --- | --- | --- |
+| 0 | `smoke` | 6 | 5.2 min | mode check, node state, one launch per mechanism; gate: all accepted, launch times within 25% of the estimate |
+| 1 | `q3a` | 90 | 35.0 min | Q3 read: power operating point |
+| 2 | `q3b` | 99 | 38.2 min | Q3 Triad, packed layouts, DDR controls |
+| 3 | `q1` | 102 | 39.7 min | Q1 ceilings |
+| 4 | `q2q5` | 15 | 8.3 min | Q2 domains in a socket, Q5 two sockets |
+| 5 | `q4` | 21 | 10.4 min | Q4 locality, interleave, THP |
+| 6 | `q6` | 57 | 25.8 min | Q6 latency idle and loaded |
+| 7 | `q7q8` | 45 | 19.4 min | Q7 data pattern, Q8 box mapping |
+| 8 | `q9` | 12 | 7.3 min | Q9 hybrid splits (run, not optional for this report) |
+| 9+ | gap blocks | ≤ 45 min each | — | decided after block 8 (phase 4) |
+
+Expected node time: about 3.2 h of estimated launches and set-up for blocks 0–8, plus up to 10 min idle wait per job
+and the queue; gap blocks perhaps 2–3 h more. Blocks run strictly one at a time, each after the previous one is
+fetched, scrubbed, QA'd and committed.
+
+### Suspected problems before any data
+
+1. **First real run of the group runner.** `hwbench.groups.run_group` and the shared-window / chase / `--init` /
+   `--thp` paths of `hardware.cpp` have only run against fixtures and synthetic records. The smoke block is the test.
+2. **Cross-tile means index + 1 only.** `roles.memory_nodes(..., "tile_*")` picks the next domain. The 9 Dec engine
+   data on hbm13 gave cross-tile HBM from domain 0 at 0.77 / 0.64 / 0.60 of local for tiles 1 / 2 / 3 (derived),
+   while SLIT says 14 for all three. Q4 and Q6 measure only the nearest one, so the cross-tile penalty may be
+   understated. Gap-block candidate.
+3. **pJ per byte scope.** `groups.summarize_group` computes `pj_per_useful_byte` from both packages' power, while
+   prediction P3c is stated for socket package energy. The analysis must use the scope the prediction names.
+4. **Node-state confound.** hbm13 ran `acpi-cpufreq`/`schedutil` on 9 Dec; hbm14 has had no cpufreq driver since
+   its December reconfiguration (idle package 167–171 W against 134–136 W in October). Which state each Quadrant
+   reference was measured in decides whether a mode difference can be separated from a node difference.
+5. **Block names are hard-coded** in `submit_two_modes.sh`, `two_modes_campaign.sh`, `fetch_two_modes.sh` and
+   `two_modes.BLOCK_ORDER`. Every gap block must be added in all four, with tests.
+6. **Q9 splits cores, it does not saturate both tiers.** h cores on local HBM and 14 − h on local DDR, each core with
+   the same working-set share. It cannot say whether HBM + DDR read together beats HBM alone when both are driven
+   hard. Gap-block candidate.
+7. **Decision rule override.** `TWO_MODES.md` §4 says the next block waits until Lucian has read a stop reason. For
+   this campaign Lucian delegated that decision: a stop is analysed, decided and logged here, and the campaign
+   continues (deviation D1).
+
+### Deviations from `TWO_MODES.md`
+
+| Id | Deviation | Reason |
+| --- | --- | --- |
+| D1 | Blocks run on SNC4 only; no same-week Quadrant block. Stop reasons are judged by the campaign lead, not by Lucian, before the next block. | Only node 13 is available to this campaign; the brief of 2026-12-13 delegates the block-by-block decisions. |
+
+## Phase 1–2: preflight and smoke
+
+- 2026-12-13 17:50 local preflight on `feat/snc4-campaign` (= develop 6c46d3c): `pytest -q` 497 passed; the dry
+  run regenerates byte-identical to `docs/two_modes_dry_run.txt`; `submit_two_modes.sh --print snc4 smoke` pins
+  hbm13, exclusive, `--time 00:31:00`, no dependency.
+- 2026-12-13 17:54 submitted `smoke`: job **6097260**, campaign `snc4-twomodes_smoke-20261213T165447Z`. The
+  block's start snapshot is the node-state readback (no separate probe allocation: the snapshot records topology,
+  `numactl -H`, cpufreq, idle states and PL1/PL2 with the lock bit via the turbostat header, uncore limits, BMC,
+  THP, toolchain and sudoers).
+
+### Smoke 1 result (job 6097260, 17:55–17:57, `COMPLETED`)
+
+Fetched with `fetch_two_modes.sh` (2 files scrubbed, check clean). QA: `scripts/two_modes_qa.py` (new; one report
+per block, below in short).
+
+**Node state read from hbm13 (measured, `system/node_state_start`, identical at the end):**
+
+| Item | hbm13 2026-12-13 (SNC4) | Quadrant node, October | Quadrant node, 9 Dec |
+| --- | --- | --- | --- |
+| Topology | Flat SNC4, 16 nodes: DDR 0–7 × 14 CPUs, HBM 8–15 × 16 GiB, SLIT 10/12/21 DDR, 13/14/23 HBM | Flat Quadrant, 4 nodes | same as October |
+| SMT | `smt/active` 0 (control `on`, one thread per core) | off | off |
+| Microcode, BIOS, kernel | 0x2c0003e0, USE134F-7.10 (2024-11-12), 5.14.0-427.13.1.el9_4, `intel_pstate=disable mitigations=off` | identical | identical |
+| PL1 / PL2 | 350 W 1 s / 420 W 11.7 ms, enabled, clamp, **locked** (`0x80878d2000158af0`) | 350 / 420 W | identical, locked |
+| cpufreq | `acpi-cpufreq` + `schedutil`, boost on | `acpi-cpufreq` + `schedutil` | **none** |
+| EPB | 6 (balanced) | not recorded | 0 (performance) |
+| Idle states | POLL + C1 (ACPI HLT), C1E auto-promotion off, `cpu_dma_latency` 1 µs | `acpi_idle`, list not recorded | POLL + C1, 1 µs |
+| Idle package power (turbostat 1 s, both packages) | **278 W (≈139 W each)**, RAM 44 W | 136 + 134 W | 171 + 167 W (smoke block), 223 + 224 W (1 s turbostat) |
+| Uncore at rest / limits | **0.80 GHz** / 0.8–2.5 GHz; no `intel_uncore_frequency` sysfs (uncore clock from CHA ticks and turbostat only) | 0.80 GHz / 0.8–2.5 | 1.5–2.2 GHz / 0.8–2.5 |
+| TjMax | 82 °C, stop at 77 °C | — | 82 °C |
+| THP, NUMA balancing, zone reclaim | `always` (defrag `madvise`), 0, **`zone_reclaim_mode` 1** | `always` | `always` |
+| BMC at rest | Sys 400 W, CPU 270 W, Mem 44 W; inlet water 36 °C | ≈ 400 W | 460 W |
+| Tools | perf, turbostat, ipmitool allowed by sudoers | same | same |
+
+**Reading.** hbm13 is in the expected mode. Its power state matches the Quadrant node of **October/November**
+(cpufreq driver present, ≈135–139 W idle per package, uncore 0.8 GHz at rest), not the Quadrant node of December (no
+driver, ≈170 W idle, uncore 1.5–2.2 GHz at rest). Under the same locked 350 W PL1, a lower idle floor leaves more
+power for the uncore. So the October/November Quadrant campaigns are the like-for-like references, and any December
+Quadrant reference carries a node-state confound (to be shown next to every result it affects). EPB differs from
+December (6 vs 0) and was not recorded in October.
+
+**Launches:** 6 of 6 accepted, every page on its allowed nodes, windows overlap 1.000, no flags.
+
+| Launch | Useful | Controller / useful | Pkg W s0 / s1 | PCU clip s0 | Uncore s0 |
+| --- | --- | --- | --- | --- | --- |
+| anchor: 4 domains × 14 cores, local HBM | **704.9 GB/s** [701.5–707.4] | 0.993 | 363 / 166 | 100% | 1.69 GHz |
+| 1 domain × 14 cores (CPUs 0–13), local HBM | 222.6 | 0.996 | 314 / 211 | 0% | 2.40 |
+| idle chase, local HBM | 126.8 ns | — | 239 / 219 | 0% | 2.49 |
+| 14 cores, cross-tile HBM (node 9) | 143.4 (0.64 × local) | 0.999 | 310 / 219 | 0% | 2.49 |
+| 14 cores, page interleave over HBM 8–11 | 192.1 (0.86 × local) | 0.965 | 334 / 219 | 0% | 2.50 |
+| 14 cores, local HBM, per-box counters | 224.8; 99.93% of HBM CAS on boxes 0–7 | 0.997 | 326 / 219 | 0% | 2.50 |
+
+All values measured, single launches (smoke never enters a result table).
+
+**Surprise, investigated before going on.** The 56-core anchor is 705 GB/s, outside P2a (545–615) and 23–37% above
+the Quadrant 56-core read (571 constants in November, 515–526 random in October/December). It is not a counting
+artefact: controller CAS bytes agree with useful bytes within 0.7%, each domain's 2 GiB sits entirely on its own HBM
+node (THP 2 MiB pages), and the package is clipped 100% at the power limit. What differs from Quadrant is the
+operating point: uncore 1.69 GHz (Quadrant 1.50–1.54 at 56 cores) and **415 controller GB/s per uncore GHz**
+(Quadrant 344–376). Literature context: Reguly et al. report about 1,446 GB/s for two-socket Triad in HBM-only SNC4,
+about 720 per socket. To check in the measurement blocks: reproducibility (anchor in every block), the same at random
+vs constant data, and whether the gain holds per domain or only for the socket.
+
+Other observations (no action): socket 0 reads 363 W while clipped (above PL1 by 13 W; RAPL energy over 2 s
+windows); the idle socket 1 draws 166 W while socket 0 is clipped but 211–219 W, uncore 2.4 GHz, while socket 0
+runs one domain unclipped, so the idle socket's uncore clock follows the busy one. That makes both-package pJ/B
+depend on the other socket's state; the analysis reports socket-0 and both-package energy separately.
+
+FQDN host names (`cresco8-hbm13.<site domain>`) remain in `topology.json` and `two_modes_state.txt`, as in 4,343
+committed raw files of earlier campaigns; the domain is public. Kept as the existing scrub policy has it.
+
+### Smoke gate: launches pass, timing fails (safe side); model recalibrated, smoke rerun
+
+Gate rule: every launch accepted (**pass**), measured launch times within 25% of the estimate (**fail**). Each
+stream launch took 15.6 s against an estimate of 21 s (−26%); the chase and the launch after it took 18.1 and 18.4 s
+against 24 and 21 s. Cause: the wall-time model in `two_modes.py` assumed 7.4 s of fixed overhead per launch (4.0 s
+process and perf start/stop, 2.5 s for turbostat waiting for its 5 s chunk, 0.9 s gap). On hbm13 it is about 1.7 s.
+Fix (commit below): the constants recalibrated on this campaign (overhead 0.8 + 0.9 s, chase +5 s, box session 0,
+block set-up 60 s instead of 180 s), with a regression test that pins the measured launch times. Only the estimate
+and the Slurm limit change; nothing that a launch executes. Blocks 0–8 now estimate 2.3 h of launches instead of 3.2 h,
+and every `--time` is still 3 × estimate + 15 min. Following the gate rule, smoke runs again on the new code before
+`q3a`.
+
+## Jobs
+
+| Job | Block | Campaign | Submitted | Result |
+| --- | --- | --- | --- | --- |
+| 6097260 | smoke | `snc4-twomodes_smoke-20261213T165447Z` | 2026-12-13 17:54 | COMPLETED 17:55–17:57; 6/6 accepted; timing gate failed (−26%), model recalibrated |
