@@ -283,6 +283,22 @@ lowest, s0d2/s0d3 highest), a 4% spread. Per-box shares go to the analysis.
 
 - 20:29 submitted `q9`: job **6101255**, campaign `snc4-twomodes_q9-20261213T192922Z`.
 
+### q9 (job 6101255, 20:29–20:33, `COMPLETED`)
+
+QA: 12 of 12 accepted, no flags; timing ratio 1.00; anchors 699.2 / 696.6 / 695.8 GB/s; package cool. Added to
+`configs/two_modes.json`. This ends the staged measurement blocks: all 8 accepted, 351 of 351 launches.
+
+Surprise examined: one domain split h HBM + (14 − h) DDR cores gives 97.8 / 174.0 / 210.7 GB/s for h = 4 / 7 / 10,
+below the HBM-only 222. Per member (measured, 3 launches agree): h = 4, the 4 HBM cores read 30.7 GB/s (7.7 per core;
+alone 74.3, 18.6 per core) while the 10 DDR cores saturate at 67.1; h = 7, HBM 106.5 (alone 125.3, 0.85 ×); h = 10, HBM
+171.4 (alone 192.6, 0.89 ×) and the 4 DDR cores 38.9 (the Q1c step). Pages on the right nodes, package 290–322 W with
+0% clipping and uncore 2.45–2.50 GHz, so neither placement nor power. Reading: DDR readers that saturate their
+domain's 2 channels slow the HBM readers of the same domain; a candidate mechanism is long-latency DDR requests
+holding shared per-domain queue entries (CHA), which this campaign has no counter for. Mechanism labelled estimated.
+
+- 20:37 submitted `gsmoke` from `hw-bench-gstage` (`65a670a`): job **6101257**, campaign
+  `snc4-twomodes_gsmoke-20261213T193708Z`. Gate for the gap blocks: every launch accepted, timing within ±25%.
+
 ### Analysis review 1 (19:20): notebook 08 merged (`c7a0416`…`b5c1765`)
 
 Rejected in the first draft and fixed:
@@ -318,4 +334,5 @@ table. Accepted rating choices: P3d is rated on SNC4 alone (its statement names 
 | 6101240 | q4 | `snc4-twomodes_q4-20261213T184032Z` | 19:40 | COMPLETED 19:41–19:47; 21/21 accepted |
 | 6101246 | q6 | `snc4-twomodes_q6-20261213T185207Z` | 19:52 | COMPLETED 19:52–20:13; 57/57 accepted |
 | 6101253 | q7q8 | `snc4-twomodes_q7q8-20261213T191544Z` | 20:15 | COMPLETED 20:15–20:28; 45/45 accepted |
-| 6101255 | q9 | `snc4-twomodes_q9-20261213T192922Z` | 20:29 | running |
+| 6101255 | q9 | `snc4-twomodes_q9-20261213T192922Z` | 20:29 | COMPLETED 20:29–20:33; 12/12 accepted |
+| 6101257 | gsmoke | `snc4-twomodes_gsmoke-20261213T193708Z` | 20:37 | running |
