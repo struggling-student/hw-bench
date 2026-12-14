@@ -240,8 +240,8 @@ P8 & Each SNC4 domain's HBM traffic lands on its own group of 8 of the socket's 
 }
 \source{predictions.csv (notebook 08); measured: GB/s, ns, W; derived: ratios, pJ/B; ranges: estimated.}
 \end{frame}
-\begin{frame}{Gap-block predictions G (TWO\_MODES.md section 3.1), G1--G4: 1 held, 1 partly held, 2 failed}
-\framesubtitle{Backup · predictions in full (1/4)}
+\begin{frame}{Gap-block predictions G (TWO\_MODES.md section 3.1), G1--G5: 2 held, 1 partly held, 2 failed}
+\framesubtitle{Backup · predictions in full (1/5)}
 \predtable{%
 G1 & Socket-1 domains read like socket-0 domains & each within 5\% of s0d0 (223 GB/s) & s1d0 223 (1.004), s1d1 220 (0.991), s1d2 227 (1.021), s1d3 227 (1.020) GB/s against s0d0 & \vHeld\,\textbf{held}\newline{\color{black!60}every domain within 5\%} \\
 \midrule
@@ -250,14 +250,14 @@ G2 & The cross-tile read rate depends on the pair of tiles: max / min over the 1
 G3 & Cross-tile idle latency (tiles + 2, + 3) & +5–25 ns over local HBM for every tile, the tiles within 10 ns of each other & tile + 2 HBM +16.6 ns; tile + 3 HBM +28.3 ns; tile + 2 DDR +17.5 ns; tile + 3 DDR +28.2 ns; tile spread DDR 17.9 ns, HBM 16.1 ns & \vFailed\,\textbf{failed}\newline{\color{black!60}a tile outside +5–25 ns} \\
 \midrule
 G4 & 4 domains $\times$ 14 cores all reading a cross tile at once & 0.55–0.80 $\times$ the all-local anchor ($\approx$ 390–565 GB/s) & tile + 1: 268 GB/s = 0.384 $\times$ 697; tile + 2: 326 GB/s = 0.467 $\times$ 697 & \vFailed\,\textbf{failed}\newline{\color{black!60}outside 0.55–0.80} \\
+\midrule
+G5 & membind over the domain's own DDR + HBM nodes puts the pages on DDR & $\geq$ 95\% of pages on the DDR node; rate within 5\% of the local DDR read & 100.0\% of pages on DDR; 67 GB/s = 1.000 $\times$ local DDR 67 & \vHeld\,\textbf{held}\newline{\color{black!60}pages on DDR, DDR rate} \\
 }
 \source{predictions.csv (notebook 08); measured: GB/s, ns, W; derived: ratios, pJ/B; ranges: estimated.}
 \end{frame}
-\begin{frame}{Gap-block predictions G (TWO\_MODES.md section 3.1), G5--G9: 3 held, 2 failed}
-\framesubtitle{Backup · predictions in full (2/4)}
+\begin{frame}{Gap-block predictions G (TWO\_MODES.md section 3.1), G6--G10: 2 held, 3 failed}
+\framesubtitle{Backup · predictions in full (2/5)}
 \predtable{%
-G5 & membind over the domain's own DDR + HBM nodes puts the pages on DDR & $\geq$ 95\% of pages on the DDR node; rate within 5\% of the local DDR read & 100.0\% of pages on DDR; 67 GB/s = 1.000 $\times$ local DDR 67 & \vHeld\,\textbf{held}\newline{\color{black!60}pages on DDR, DDR rate} \\
-\midrule
 G6 & Page interleave over the domain's HBM + DDR & 0.45–0.65 $\times$ local HBM & 135 GB/s vs local HBM 222; ratio 0.605 & \vHeld\,\textbf{held}\newline{\color{black!60}inside the range} \\
 \midrule
 G7 & Capacity spill, one domain: 12 GiB fits; 20 and 28 GiB spill to DDR & 12 GiB within 5\% of local; 20 GiB 0.80–0.95 $\times$; 28 GiB 0.65–0.85 $\times$ & 12 GiB 223 GB/s = 1.003 $\times$ local; pages N8 12.00 GiB; 20 GiB 233 GB/s = 1.048 $\times$ local; pages N8 15.97 GiB, N9 4.03 GiB; 28 GiB 232 GB/s = 1.041 $\times$ local; pages N8 15.97 GiB, N9 12.03 GiB & \vFailed\,\textbf{failed}\newline{\color{black!60}20 and 28 GiB spill to the next tile's HBM, not to DDR (20 GiB 0\% on DDR, 28 GiB 0\% on DDR)} \\
@@ -265,14 +265,14 @@ G7 & Capacity spill, one domain: 12 GiB fits; 20 and 28 GiB spill to DDR & 12 Gi
 G8 & membind over local + next-tile HBM, 20 GiB & 0.85–0.97 $\times$ local & 233 GB/s vs local 222; ratio 1.049 & \vFailed\,\textbf{failed}\newline{\color{black!60}outside 0.85–0.97} \\
 \midrule
 G9 & One 56-thread process, first touch over the socket's 4 HBM nodes & within 5\% of the 4-process anchor; pages within 5\% of a quarter per node & 692 GB/s = 0.997 $\times$ anchor 694; pages N8 25.0\%, N9 25.0\%, N10 25.0\%, N11 25.0\% & \vHeld\,\textbf{held}\newline{\color{black!60}rate and spread as stated} \\
+\midrule
+G10 & One 56-thread process bound to one HBM node & 250–400 GB/s & 123 [121–126] GB/s & \vFailed\,\textbf{failed}\newline{\color{black!60}outside 250–400} \\
 }
 \source{predictions.csv (notebook 08); measured: GB/s, ns, W; derived: ratios, pJ/B; ranges: estimated.}
 \end{frame}
-\begin{frame}{Gap-block predictions G (TWO\_MODES.md section 3.1), G10--G14: 3 held, 2 failed}
-\framesubtitle{Backup · predictions in full (3/4)}
+\begin{frame}{Gap-block predictions G (TWO\_MODES.md section 3.1), G11--G15: 4 held, 1 failed}
+\framesubtitle{Backup · predictions in full (3/5)}
 \predtable{%
-G10 & One 56-thread process bound to one HBM node & 250–400 GB/s & 123 [121–126] GB/s & \vFailed\,\textbf{failed}\newline{\color{black!60}outside 250–400} \\
-\midrule
 G11 & One 56-thread process with the OS default (no memory policy): the pages land on DDR & 0.30–0.40 $\times$ the anchor & 267 GB/s vs anchor 694; 100\% of pages on DDR; ratio 0.384 & \vHeld\,\textbf{held}\newline{\color{black!60}inside the range} \\
 \midrule
 G12 & One 112-thread process, first touch over all 8 HBM nodes & 1.90–2.05 $\times$ the 56-thread one (G9) & 1368 GB/s vs 56-thread 692; ratio 1.976 & \vHeld\,\textbf{held}\newline{\color{black!60}inside the range} \\
@@ -280,17 +280,30 @@ G12 & One 112-thread process, first touch over all 8 HBM nodes & 1.90–2.05 $\t
 G13 & 56-thread first touch at 48 GiB (12 GiB per HBM node) & within 5\% of the 8 GiB case & 48 GiB 692 GB/s vs 8 GiB 692; ratio 1.000 & \vHeld\,\textbf{held}\newline{\color{black!60}inside the range} \\
 \midrule
 G14 & Hybrid, one domain, h = 12 and 13 & 0.90–1.00 $\times$ the HBM-only domain & h = 12: 237 GB/s = 1.066 $\times$, h = 13: 231 GB/s = 1.041 $\times$ HBM-only 222 & \vFailed\,\textbf{failed}\newline{\color{black!60}outside 0.90–1.00} \\
+\midrule
+G15 & Hybrid on the whole socket: no split beats the HBM-only anchor by $\geq$ 5\% & best of h = 7, 10, 12, 13: 0.90–1.05 $\times$ anchor; h = 7 below 0.85 $\times$ & h = 7: 0.749, h = 10: 0.764, h = 12: 0.960, h = 13: 0.997 $\times$ anchor 696 GB/s & \vHeld\,\textbf{held}\newline{\color{black!60}no split beats the anchor by 5\%} \\
 }
 \source{predictions.csv (notebook 08); measured: GB/s, ns, W; derived: ratios, pJ/B; ranges: estimated.}
 \end{frame}
-\begin{frame}{Gap-block predictions G (TWO\_MODES.md section 3.1), G15--G17: 2 held, 1 failed}
-\framesubtitle{Backup · predictions in full (4/4)}
+\begin{frame}{Gap-block predictions G (TWO\_MODES.md section 3.2), G16--G17: 1 held, 1 failed}
+\framesubtitle{Backup · predictions in full (4/5)}
 \predtable{%
-G15 & Hybrid on the whole socket: no split beats the HBM-only anchor by $\geq$ 5\% & best of h = 7, 10, 12, 13: 0.90–1.05 $\times$ anchor; h = 7 below 0.85 $\times$ & h = 7: 0.749, h = 10: 0.764, h = 12: 0.960, h = 13: 0.997 $\times$ anchor 696 GB/s & \vHeld\,\textbf{held}\newline{\color{black!60}no split beats the anchor by 5\%} \\
+G16 & The per-core rate drops between k = 2 and k = 4, and from k = 4 each core adds about 10 GB/s until the domain's 2 channels saturate & k = 3: 37–45 GB/s; k = 5: 45–56; k = 6: 54–66 & k = 2: 37.4, k = 3: 39.8, k = 4: 39.8, k = 5: 52.4, k = 6: 64.6, k = 7: 68.2 GB/s (saturation 68.2); per core k = 2 18.7, k = 4 9.9; added per core to k = 5 +12.6, to k = 6 +12.2 GB/s; the q6 neighbour set (4 readers on CPUs 1–4 plus a chaser on CPU 0) reads 56.1, so the step is not a function of the reader count alone; gddr: the same 4 readers on CPUs 1–4 alone read 56.6 and CPUs 0–3 39.6, so the CPU set, not the chaser, sets the rate (G18, G19); its mechanism is not measured & \vFailed\,\textbf{failed}\newline{\color{black!60}per-core step +12.6/+12.2 against about 10 (8–12, set before ghybrid)} \\
 \midrule
-G16 & The per-core rate drops between k = 2 and k = 4, and from k = 4 each core adds about 10 GB/s until the domain's 2 channels saturate & k = 3: 37–45 GB/s; k = 5: 45–56; k = 6: 54–66 & k = 2: 37.4, k = 3: 39.8, k = 4: 39.8, k = 5: 52.4, k = 6: 64.6, k = 7: 68.2 GB/s (saturation 68.2); per core k = 2 18.7, k = 4 9.9; added per core to k = 5 +12.6, to k = 6 +12.2 GB/s; the q6 neighbour set (4 readers on CPUs 1–4 plus a chaser on CPU 0) reads 56.1, so the step is not a function of the reader count alone; mechanism and harness role unexplained & \vFailed\,\textbf{failed}\newline{\color{black!60}per-core step +12.6/+12.2 against about 10 (8–12, set before ghybrid)} \\
+G17 & The step does not depend on the page size & k = 4 with THP off within 5\% of q1's 39.8 GB/s & k = 4 THP off 40 [39–40] GB/s against q1's 40 [40–40] GB/s; ratio 0.997; the q6 neighbour set (4 readers on CPUs 1–4 plus a chaser on CPU 0) reads 56.1, so the step is not a function of the reader count alone; gddr: the same 4 readers on CPUs 1–4 alone read 56.6 and CPUs 0–3 39.6, so the CPU set, not the chaser, sets the rate (G18, G19); its mechanism is not measured & \vHeld\,\textbf{held}\newline{\color{black!60}within 5\%: the step does not depend on the page size} \\
+}
+\source{predictions.csv (notebook 08); measured: GB/s, ns, W; derived: ratios, pJ/B; ranges: estimated.}
+\end{frame}
+\begin{frame}{Gap-block predictions G (TWO\_MODES.md section 3.3), G18--G21: 2 held, 2 failed}
+\framesubtitle{Backup · predictions in full (5/5)}
+\predtable{%
+G18 & Placement does not lift the readers: 4 readers alone on CPUs 1–4 or 10–13 read what they read on CPUs 0–3 & 1–4 alone and 10–13 alone each 0.95–1.05 $\times$ the 0–3 control & 1–4 alone 56.6 GB/s = 1.427 $\times$, 10–13 alone 39.7 GB/s = 1.002 $\times$ the 0–3 control 39.6 & \vFailed\,\textbf{failed}\newline{\color{black!60}a placement differs from CPUs 0–3 by 5\% or more: the CPU set matters} \\
 \midrule
-G17 & The step does not depend on the page size & k = 4 with THP off within 5\% of q1's 39.8 GB/s & k = 4 THP off 40 [39–40] GB/s against q1's 40 [40–40] GB/s; ratio 0.997; the q6 neighbour set (4 readers on CPUs 1–4 plus a chaser on CPU 0) reads 56.1, so the step is not a function of the reader count alone; mechanism and harness role unexplained & \vHeld\,\textbf{held}\newline{\color{black!60}within 5\%: the step does not depend on the page size} \\
+G19 & A chase on the readers' own DDR lifts them by at least 20\%, wherever it sits & q6 control (1–4, chase on CPU 0) 1.30–1.50 $\times$; 0–3 with a chase on CPU 4 1.20–1.50 $\times$ & 1–4 with a DDR chase on CPU 0 56.3 GB/s = 1.420 $\times$; 0–3 with a DDR chase on CPU 4 39.8 = 1.003 $\times$ the 0–3 control 39.6 & \vFailed\,\textbf{failed}\newline{\color{black!60}the q6 control lifts, but the chase moved to CPU 4 does not lift CPUs 0–3 by 20\%} \\
+\midrule
+G20 & A chase on HBM does not lift DDR readers & 1–4 with an HBM chase on CPU 0: 0.95–1.05 $\times$ 1–4 alone & 1–4 with an HBM chase on CPU 0 56.7 GB/s against 1–4 alone 56.6; ratio 1.001 & \vHeld\,\textbf{held}\newline{\color{black!60}an HBM chase does not lift the readers} \\
+\midrule
+G21 & A chase on another domain's DDR does not lift them & 0–3 with a chase on CPU 14 (s0d1's DDR): 0.95–1.05 $\times$ the 0–3 control & 0–3 with a chase on CPU 14 (s0d1's DDR) 39.8 GB/s against the 0–3 control 39.6; ratio 1.004 & \vHeld\,\textbf{held}\newline{\color{black!60}a chase on another domain's DDR does not lift the readers} \\
 }
 \source{predictions.csv (notebook 08); measured: GB/s, ns, W; derived: ratios, pJ/B; ranges: estimated.}
 \end{frame}

@@ -215,10 +215,13 @@ def fig_q1_domain(tier: str, name: str) -> None:
             lab = [f"k = {int(k)}, THP off" if t == "off" else f"k = {int(k)}" for k, t in zip(extra.k, extra.thp)]
             fig.add_trace(go.Scatter(x=extra.k, y=extra.gbs, mode="markers", name="Q1c (block ghybrid)", text=lab,
                                      marker=dict(symbol="x", size=10, color=HYBRID_COLOR), error_y=errors(extra)))
-        chase = val(load("snc4_q6"), "neighbour_gbs", name="q6_latency_local_ddr_n04")
-        if ok(chase):  # 4 DDR readers on CPUs 1-4 beside a pointer chaser on CPU 0 (block q6)
-            fig.add_trace(go.Scatter(x=[4], y=[chase], mode="markers", name="4 on CPUs 1–4, chaser on 0 (q6)",
-                                     marker=dict(symbol="star", size=12, color=DDR_COLOR, line=dict(width=1, color="white"))))
+        q1d = load("q1d")
+        # Block gddr: the same 4 readers alone on CPUs 1-4 (CPUs 10-13 read as 0-3 and are given in the slide text).
+        hit = q1d[q1d.key.eq("c01")] if len(q1d) else q1d
+        if len(hit):
+            fig.add_trace(go.Scatter(x=[4], y=hit.gbs, mode="markers", name="4 on CPUs 1–4 (gddr)",
+                                     marker=dict(symbol="star", size=12, color=DDR_COLOR,
+                                                 line=dict(width=1, color="white")), error_y=errors(hit)))
     style(fig, w, h, margin=dict(l=62, r=10, t=70, b=60))
     fig.update_layout(legend=legend_top(entrywidth=0.5, entrywidthmode="fraction"))
     ticks = [1, 2, 4, 6, 8, 10, 12, 14] if tier == "hbm" else [1, 2, 3, 4, 5, 6, 7, 10, 14]
@@ -812,6 +815,11 @@ def numbers() -> None:
     for k, word in ((3, "Three"), (5, "Five"), (6, "Six")):
         N.add(f"ddrK{word}", g(q1c, "gbs", k=k, thp="default"), "{:.1f}")
     N.add("ddrKFourOff", g(q1c, "gbs", k=4, thp="off"), "{:.1f}")
+    q1d = load("q1d")
+    for key, word in (("c00", "ZeroThree"), ("c01", "OneFour"), ("c10", "TenThirteen"), ("c00_chase04ddr", "ChaseFour"),
+                      ("c01_chase00ddr", "ChaseZero"), ("c01_chase00hbm", "ChaseHbm"), ("c00_chase14ddr", "ChaseOther")):
+        N.add(f"gddr{word}", g(q1d, "gbs", key=key), "{:.1f}")
+    N.add("gddrRatio", g(q1d, "ratio_control", key="c01"), "{:.2f}")
     N.add("ddrStepPerCore", (g(q1c, "gbs", k=6, thp="default") - g(q1c, "gbs", k=4, thp="default")) / 2, "{:.1f}")
     N.add("ddrLatOne", g(q1c, "effective_latency_ns", k=1, thp="default"))
     N.add("ddrLatTwo", g(q1c, "effective_latency_ns", k=2, thp="default"))
@@ -1165,6 +1173,8 @@ SHORT = {
     "G13": "48 GiB first touch = 8 GiB", "G14": "hybrid one domain 0.90--1.00 $\\times$",
     "G15": "hybrid socket: no split wins", "G16": "Q1c: DDR per-core step at $k$ = 3--6",
     "G17": "Q1c: step independent of page size",
+    "G18": "Q1d: CPU set has no effect", "G19": "Q1d: DDR chase lifts 20\\%",
+    "G20": "Q1d: an HBM chase does not lift", "G21": "Q1d: another domain's chase does not lift",
 }
 
 
@@ -1229,13 +1239,18 @@ def pack_rows(p: pd.DataFrame, size: int, budget: float = 27.0) -> list:
     return [p.iloc[a:b] for a, b in split(limit)]
 
 
+#: The TWO_MODES.md section each gap prediction was frozen in.
+G_SECTION = {**{f"G{i}": "3.1" for i in range(1, 16)}, "G16": "3.2", "G17": "3.2",
+             **{f"G{i}": "3.3" for i in range(18, 22)}}
+
+
 def frames_predictions() -> str:
     """Backup frames: every prediction with its frozen range, the measured text and the verdict."""
 
     pred = load("predictions")
     out = []
     for prefix, size, what in (("P", 5, "Frozen predictions P (TWO\\_MODES.md section 3)"),
-                               ("G", 5, "Gap-block predictions G (TWO\\_MODES.md section 3.1)")):
+                               ("G", 5, "Gap-block predictions G (TWO\\_MODES.md section {section})")):
         p = pred[pred.id.str.startswith(prefix)].reset_index(drop=True) if len(pred) else pred
         chunks = pack_rows(p, size)
         for i, chunk in enumerate(chunks, 1):
@@ -1251,7 +1266,9 @@ def frames_predictions() -> str:
             body = ("\\predtable{%\n" + "\n\\midrule\n".join(rows) + "\n}")
             if prefix == "P" and i == 1:
                 body = "\\label{sl:predP}\n" + body
-            out.append(_frame(f"{what}, {chunk.id.iloc[0]}--{chunk.id.iloc[-1]}: {summary}",
+            sections = sorted({G_SECTION.get(i, "3.1") for i in chunk.id}) if prefix == "G" else []
+            title = what.format(section=" and ".join(sections)) if sections else what
+            out.append(_frame(f"{title}, {chunk.id.iloc[0]}--{chunk.id.iloc[-1]}: {summary}",
                               f"Backup · predictions in full ({i}/{len(chunks)})", body,
                               "predictions.csv (notebook 08); measured: GB/s, ns, W; derived: ratios, pJ/B; ranges: estimated."))
     return "".join(out)

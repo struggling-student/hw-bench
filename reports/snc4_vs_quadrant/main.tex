@@ -67,6 +67,7 @@
 \newcommand{\cGtile}{snc4 gtile 20261213T194154Z}
 \newcommand{\cGplace}{snc4 gplace 20261213T200437Z}
 \newcommand{\cGhybrid}{snc4 ghybrid 20261213T201714Z}
+\newcommand{\cGddr}{snc4 gddr 20261214T174117Z}
 \newcommand{\rSearch}{bandwidth-search 20261101T112108Z}
 \newcommand{\rThesis}{thesis 20261011T183750Z}
 \newcommand{\rThesisLat}{thesis 20261011T182357Z}
@@ -141,7 +142,7 @@
 \qatable{%
 Q1 & domain ceiling & HBM \M{\VdomRead} GB/s; DDR \M{\VddrKFourteen}, a quarter of the socket's \\
 Q1b & socket-1 domains & \M{\VqOneBSOneMin}--\M{\VqOneBSOneMax} GB/s, like socket 0 \\
-Q1c & DDR, 1--7 cores & flat from 2 to 4 cores on CPUs 0--3; unexplained, maybe not hardware \\
+Q1c & DDR, 4 cores & CPU set decides (Q1d): 1--4 read \R{\VgddrRatio} 0--3 \\
 Q2 & shared socket & each domain slows, \R{\VperDomFourRatio} at four \\
 Q3 & operating point & no reduced core count beats 14 a domain \\
 Q4 & locality & tile \R{\VqFourTileRatio}, interleave \R{\VqFourIntOnRatio}, socket \R{\VqFourRemoteRatio} \\
@@ -160,7 +161,7 @@ Q10 & placement & 1 process + first touch = 4 ranks \\
 Q11 & over 16 GiB & spill to row neighbour's HBM, \R{\VcapSpillRMin}--\R{\VcapSpillRMax} \\
 }
 \end{columns}
-\source{SNC4 on hbm13, 14 jobs on 13 Dec.\ 2026 (\texttt{docs/SNC4\_FINDINGS.md}); Quadrant on hbm14: \rSearch{} and older campaigns. Tags \tagm{} measured, \tagd{} derived, \tage{} estimated: slide~\ref{sl:read}.}
+\source{SNC4 on hbm13 (15 jobs, 13--14 Dec.\ 2026; \texttt{docs/SNC4\_FINDINGS.md}). Quadrant on hbm14: \rSearch{} and older campaigns. Tags \tagm{} measured, \tagd{} derived, \tage{} estimated: slide~\ref{sl:read}.}
 \end{frame}
 
 % =====================================================================================================
@@ -250,8 +251,8 @@ No factor is assigned to the mode: hbm13's own two sockets differ by up to \D{\V
 \source{SNC4 \cQone, \cQthreeA{} ($k$ = 6, 8, 12). Quadrant \rSearch{} (14 cores); \rRemote, \rBwTwo, \rThesisLat{} (1--8 cores).}
 \end{frame}
 
-\begin{frame}{A domain's DDR is two channels, \M{\VddrKSeven} GB/s from 7 cores; its plateau at 2--4 cores is unexplained}
-\framesubtitle{Q1 and Q1c · per-domain ceiling, DDR}
+\begin{frame}{A domain's DDR is two channels, \M{\VddrKSeven} GB/s from 7 cores; at 4 cores the rate depends on which CPUs read}
+\framesubtitle{Q1, Q1c and Q1d · per-domain ceiling, DDR}
 \label{sl:ddr}
 \begin{columns}[T]
 \column{0.6\textwidth}
@@ -261,10 +262,10 @@ No factor is assigned to the mode: hbm13's own two sockets differ by up to \D{\V
 \item 7--14 cores: \M{\VddrKSeven}--\M{\VddrKFourteen} GB/s, \R{\VddrDomOverSockQ} Quadrant's socket DDR \M{\VddrSockQ}; four domains \M{\VddrSock} (\R{\VddrSockRatio}).
 \item Q1c: \M{\VddrKTwo}--\M{\VddrKFour} GB/s from 2 to 4 cores, then about +\D{\VddrStepPerCore} a core to \M{\VddrKSeven} at 7; THP off at 4: \M{\VddrKFourOff} (G17 \verdictof{G17}).
 \item Little's law, assuming constant lines in flight per core (calibrated at $k \leq 2$ on the \M{\VddrLatIdle} ns idle): \E{\VddrLatHighMin}--\E{\VddrLatHighMax} ns from $k$ = 4; the q6 neighbours don't fit that assumption.
-\item 4 readers on CPUs 1--4 beside a chaser on CPU 0 (q6) read \M{\VchaseNbrLocal}, against \M{\VddrKFour} on CPUs 0--3: not the reader count alone; possibly not hardware (G16 \verdictof{G16}).
+\item gddr, 4 readers alone: CPUs 1--4 \M{\VgddrOneFour}, 0--3 \M{\VgddrZeroThree}, 10--13 \M{\VgddrTenThirteen} (G18 \verdictof{G18}). A chaser changes nothing: CPU 4 \M{\VgddrChaseFour}, HBM \M{\VgddrChaseHbm}, next domain \M{\VgddrChaseOther} (G19 \verdictof{G19}). Cause unmeasured.
 \end{itemize}
 \end{columns}
-\source{SNC4 \cQone, \cQthreeB, \cGhybrid{} ($k$ = 3, 5, 6; THP off), \cQsix{} (4 readers beside the chaser). Quadrant \rSearch{} (8, 14, 56 cores), \rRemote, \rBwTwo, \rThesisLat. G16, G17: TWO\_MODES.md 3.2.}
+\source{SNC4 \cQone, \cQthreeB, \cGhybrid{} ($k$ = 3, 5, 6; THP off), \cQsix, \cGddr. Quadrant \rSearch{} (8, 14, 56 cores), \rRemote, \rBwTwo, \rThesisLat. G16--G21: TWO\_MODES.md 3.2--3.3.}
 \end{frame}
 
 \begin{frame}{Each added domain slows the others, to \R{\VperDomFourRatio} at four; the socket total still rises with every domain}
@@ -431,7 +432,7 @@ numactl -{}-cpunodebind=0-3 -{}-membind=8-11\\
 {\tiny\color{black!55} Cells: the frozen statement; outcome, reason and, for partly held, the size of the miss in the backup P/G tables (slide~\ref{sl:predP}).\par}
 \vfill
 {\scriptsize
-\textbf{G1--G17:} \vHeld{} \VpredGHeld{} held, \vPartly{} \VpredGPartly{} partly held, \vFailed{} \VpredGFailed{} failed, \vInconcl{} \VpredGInconcl{} inconclusive. Failed (frozen statement): \input{figures/tab_G_failed.tex}\par}
+\textbf{G1--G21:} \vHeld{} \VpredGHeld{} held, \vPartly{} \VpredGPartly{} partly held, \vFailed{} \VpredGFailed{} failed, \vInconcl{} \VpredGInconcl{} inconclusive. Failed (frozen statement): \input{figures/tab_G_failed.tex}\par}
 \source{predictions.csv (verdicts at four levels); statements and ranges: \texttt{docs/TWO\_MODES.md} sections 3 and 5. Partly held: direction holds, frozen range missed. Full tables: backup.}
 \end{frame}
 
@@ -465,7 +466,7 @@ One socket & Quadrant & SNC4 domain ranks & SNC4 socket ranks & domain / Quadran
 \item \textbf{Node confound}, unbounded: SNC4 on hbm13, Quadrant on hbm14 in Oct.--Nov.; no same-week Quadrant block (D1).
 \item \textbf{PL1 readback}: SNC4 \M{\VlimOneSocket}; Quadrant \M{\VlimQSlurm} (Slurm) and \M{\VlimQSsh} (SSH e7c): the offset depends on the campaign.
 \item \textbf{Per-GHz factor unstable}: hbm13's sockets differ by \R{\VspSAloneR}--\R{\VspSBothR}; no factor is a mode share.
-\item \textbf{Open}: the DDR plateau (possibly not hardware); the hybrid interference; cross-socket \M{\VqFourRemote} GB/s at \M{\VlatHbmRemoteLoaded} ns loaded, about \D{29} lines in flight a core against \D{41} locally; \D{\VctrlIntLossMin}--\D{\VctrlIntLossMax}\% of one-domain interleave bytes reach no controller.
+\item \textbf{Open}: why CPUs 1--4 read DDR \R{\VgddrRatio} CPUs 0--3; the hybrid interference; cross-socket \M{\VqFourRemote} GB/s at \M{\VlatHbmRemoteLoaded} ns loaded, about \D{29} lines in flight a core against \D{41} locally; \D{\VctrlIntLossMin}--\D{\VctrlIntLossMax}\% of one-domain interleave bytes reach no controller.
 \end{itemize}
 \column{0.48\textwidth}\scriptsize
 \textbf{Runs needed}: \VnoRefDistinct{} distinct cases have no reference (\VnoRefCrossTile{} cross-tile, with no Quadrant analogue; \VnoRefGapNotListed{} gap-block cases not in the reference CSV) and \VoneLaunchRef{} only a one-launch one. Most valuable first (full list: backup):
@@ -474,7 +475,7 @@ One socket & Quadrant & SNC4 domain ranks & SNC4 socket ranks & domain / Quadran
 \item Q3 core-count ladder on Quadrant, same CPU sets (39 cases).
 \item Counters on both sides for the cross-socket read and the two-socket Triad.
 \end{enumerate}
-\textbf{Before the DDR plateau is reported} (SNC4, under 5 min): 4 DDR readers on CPUs 1--4 alone, and 4 on CPUs 0--3 with an idle chaser.
+\textbf{DDR CPU-set follow-up} (SNC4, after gddr): a single-core and core-pair DDR sweep over one domain, and the same 4-reader sets on Quadrant.
 \end{columns}
 \source{\texttt{limitations.csv}, \texttt{socket\_spread.csv}, \texttt{ctrl\_useful.csv}, \texttt{comparison.csv} (``no reference''); \texttt{docs/SNC4\_FINDINGS.md} (Quadrant runs needed, sections 5, 9); \texttt{docs/SNC4\_CAMPAIGN\_LOG.md} (D1).}
 \end{frame}
@@ -490,7 +491,7 @@ One socket & Quadrant & SNC4 domain ranks & SNC4 socket ranks & domain / Quadran
 \item One process per 14-core domain, 2 GiB random data each; 5 steady shared 2 s windows; 3 launches, median [min--max].
 \item Pages checked on their allowed nodes in every record; roles (own, next tile, other socket) resolved from the topology at job start.
 \item Drift anchor (4 $\times$ 14, own HBM, socket 0) opens every block; RAPL, PCU clipping, uncore GHz and CAS bytes per launch.
-\item Gap blocks (gtile, gplace, ghybrid) ran with predictions G1--G17 frozen before them (D3).
+\item Gap blocks (gtile, gplace, ghybrid) ran with predictions G1--G17 frozen before them (D3); the gddr diagnostic (14 Dec.) with G18--G21 (D6).
 \end{itemize}
 \source{\texttt{docs/TWO\_MODES.md} sections 1--4; \texttt{docs/SNC4\_CAMPAIGN\_LOG.md}; \texttt{src/hwbench/two\_modes\_analysis.py}.}
 \end{frame}
