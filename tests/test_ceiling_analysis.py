@@ -149,6 +149,8 @@ def test_estimate_spans_the_model_forms_and_skips_narrow_least_squares():
     assert e["hi"] == pytest.approx(348 * 2.5) and e["lo"] == pytest.approx(100 + 270 * 2.5)
     assert e["ratio_hi"] == pytest.approx(1.0) and e["ratio_lo"] == pytest.approx(775 / 870)
     assert model.fit(launch).get("at_target_ols") is None  # 0.08 GHz span: slope not determined
+    at2 = model.estimate(launch + burst, "read", target=2.0)  # every form evaluated at the requested clock
+    assert at2["hi"] == pytest.approx(348 * 2.0) and at2["lo"] == pytest.approx(100 + 270 * 2.0)
 
 
 def test_gap_orderings_compose_to_the_same_end_point():

@@ -152,14 +152,14 @@ def estimate(points: list[dict], fam: str, target: float = TARGET_GHZ) -> dict:
     model spread to a configuration measured at one point only (another node, another clustering mode).
     """
     forms: dict[str, float] = {}
-    launch = fit([q for q in points if q["source"] == "launch" and q["family"] == fam])
+    launch = fit([q for q in points if q["source"] == "launch" and q["family"] == fam], target)
     burst = [q for q in points if q["source"] == "burst" and q["family"] == fam]
     if launch.get("kappa"):
         forms["kappa, 350 W launches"] = launch["at_target_kappa"]
     if burst:
-        forms["kappa, burst intervals"] = fit(burst)["at_target_kappa"]
+        forms["kappa, burst intervals"] = fit(burst, target)["at_target_kappa"]
         for init in sorted({q["init"] for q in burst}):
-            r = fit([q for q in burst if q["init"] == init])
+            r = fit([q for q in burst if q["init"] == init], target)
             if r.get("at_target_ols"):
                 forms[f"least squares, burst, {init}"] = r["at_target_ols"]
     if not forms:
