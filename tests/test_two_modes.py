@@ -193,15 +193,29 @@ def test_same_as_cases_repeat_a_launched_case_of_an_earlier_block_exactly(topo):
         assert order.index(cases[target]["block"]) <= order.index(cases[name]["block"]), name
 
 
+#: The deliberate same-day controls (``control_of``): the gddr diagnostic repeats the two cases it questions.
+CONTROLS = {"gddr_read_ddr_c00_k04_d1_random": "q1_read_ddr_k04_d1_random",
+            "gddr_read_ddr_c01_k04_chase00ddr": "q6_latency_local_ddr_n04"}
+
+
 def test_no_launched_case_repeats_another_except_the_drift_anchor(topo):
-    """Launched cases of the analysed blocks are pairwise different launches; only the anchor repeats one.
+    """Launched cases of the analysed blocks are pairwise different launches; only the anchor and the declared
+    controls (``control_of``, each identical to the case it names) repeat one.
 
     The smoke blocks are machinery checks (the analysis excludes them), so their cases may repeat others.
     """
 
+    cases = {c["name"]: c for c in two_modes.cases(topo)}
+    declared = {n: c["control_of"] for n, c in cases.items() if c.get("control_of")}
+    assert declared == CONTROLS
+    for name, target in declared.items():
+        if two_modes.launchable(cases[name]):
+            assert _identity(cases[name]) == _identity(cases[target]), name
+            assert two_modes.BLOCK_ORDER.index(cases[target]["block"]) < two_modes.BLOCK_ORDER.index(cases[name]["block"])
     seen = {}
-    for c in two_modes.cases(topo):
-        if not two_modes.launchable(c) or c["block"] in two_modes.SMOKE_BLOCKS or c["question"] == two_modes.ANCHOR:
+    for c in cases.values():
+        if (not two_modes.launchable(c) or c["block"] in two_modes.SMOKE_BLOCKS or c["question"] == two_modes.ANCHOR
+                or c.get("control_of")):
             continue
         key = _identity(c)
         assert key not in seen, (c["name"], seen.get(key))
@@ -274,14 +288,18 @@ GAP_CASES = {
     "ghybrid": ["ghybrid_read_h12_k14_d1_random", "ghybrid_read_h13_k14_d1_random"]
                + [f"ghybrid_read_h{h:02d}_k14_d4_random" for h in (7, 10, 12, 13)]
                + [f"ghybrid_read_ddr_k{k:02d}_d1_random" for k in (3, 5, 6)] + ["ghybrid_read_ddr_k04_d1_thpoff_random"],
+    "gddr": ["gddr_read_ddr_c00_k04_d1_random", "gddr_read_ddr_c01_k04_d1_random", "gddr_read_ddr_c10_k04_d1_random",
+             "gddr_read_ddr_c01_k04_chase00ddr", "gddr_read_ddr_c00_k04_chase04ddr", "gddr_read_ddr_c01_k04_chase00hbm",
+             "gddr_read_ddr_c00_k04_chase14ddr"],
 }
 #: Launches per gap block on SNC4: (cases launched incl. the anchor) x launches per case.
-GAP_LAUNCHES = {"gsmoke": 6 * 1, "gtile": (1 + 11 + 4 + 2 + 4) * 3, "gplace": (1 + 11) * 3, "ghybrid": (1 + 6 + 4) * 3}
+GAP_LAUNCHES = {"gsmoke": 6 * 1, "gtile": (1 + 11 + 4 + 2 + 4) * 3, "gplace": (1 + 11) * 3, "ghybrid": (1 + 6 + 4) * 3,
+                 "gddr": (1 + 7) * 3}
 
 
 def test_gap_blocks_follow_the_campaign_and_are_snc4_only(both):
     assert two_modes.BLOCK_ORDER[:9] == ("smoke", "q3a", "q3b", "q1", "q2q5", "q4", "q6", "q7q8", "q9")
-    assert two_modes.BLOCK_ORDER[9:] == two_modes.GAP_BLOCKS == ("gsmoke", "gtile", "gplace", "ghybrid")
+    assert two_modes.BLOCK_ORDER[9:] == two_modes.GAP_BLOCKS == ("gsmoke", "gtile", "gplace", "ghybrid", "gddr")
     assert two_modes.OPTIONAL_BLOCKS == ("q9",) and two_modes.SMOKE_BLOCKS == ("smoke", "gsmoke")
     assert two_modes.launches("gsmoke") == 1 and all(two_modes.launches(b) == 3 for b in GAP_CASES if b != "gsmoke")
     assert two_modes.SKIP_SNC4_GAP == ("n/a in quadrant: SNC4 gap block (Quadrant counterpart listed in "
@@ -292,7 +310,7 @@ def test_gap_blocks_follow_the_campaign_and_are_snc4_only(both):
         assert two_modes.block_launch_order(both["quadrant"], block) == [], block
         assert two_modes.block_estimate_seconds(both["snc4"], block) < 45 * 60, block
         for c in two_modes.block_cases(both["snc4"], block):
-            assert c["note"] and c["question"] in ("anchor", "Q1b", "Q1c", "Q4b", "Q6b", "Q9b", "Q10", "Q11"), c["name"]
+            assert c["note"] and c["question"] in ("anchor", "Q1b", "Q1c", "Q1d", "Q4b", "Q6b", "Q9b", "Q10", "Q11"), c["name"]
 
 
 def _members(case):
@@ -345,6 +363,16 @@ def test_gap_block_cases_resolve_on_snc4(both):
         (f"s0d{i}", [node], k) for i in range(4) for node, k in ((8 + i, 7), (i, 7))]
     assert c["ghybrid_read_h13_k14_d4_random"]["cores_per_domain"] == 14
     assert c["ghybrid_read_h13_k14_d4_random"]["domains_active"] == 4
+    reads = {0: [0, 1, 2, 3], 1: [1, 2, 3, 4], 10: [10, 11, 12, 13]}
+    for offset, cpus in reads.items():
+        assert _members(c[f"gddr_read_ddr_c{offset:02d}_k04_d1_random"]) == [("s0d0", "read", cpus, [0], "membind", two)]
+    chase = {"gddr_read_ddr_c01_k04_chase00ddr": ("s0d0", [0], [0]), "gddr_read_ddr_c00_k04_chase04ddr": ("s0d0", [4], [0]),
+             "gddr_read_ddr_c01_k04_chase00hbm": ("s0d0", [0], [8]), "gddr_read_ddr_c00_k04_chase14ddr": ("s0d1", [14], [1])}
+    for name, (domain, cpus, nodes) in chase.items():
+        members = _members(c[name])
+        assert ("s0d0", "read", reads[int(name[15:17])], [0], "membind", two) in members, name
+        assert (domain, "latency", cpus, nodes, "membind", GIB) in members, name
+        assert len(members) == 2 and c[name]["total_cores"] == 5, name
 
 
 def test_gap_block_commands(both):

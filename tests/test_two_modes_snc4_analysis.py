@@ -585,7 +585,7 @@ def test_snc4_tables_and_predictions_on_every_generated_block(tmp_path):
     assert audit.accepted.all()
     tables = tm.build_snc4_tables(runs, tm.load_reference(ROOT))
     assert len(tables["q4b"]) == 16 and len(tables["q10"]) >= 10 and len(tables["q11"]) == 5
-    assert len(tables["drift"]) == 13 and tables["comparison"].verdict.ne(tm.VERDICT_NO_REFERENCE).any()
+    assert len(tables["drift"]) == 14 and tables["comparison"].verdict.ne(tm.VERDICT_NO_REFERENCE).any()
     predictions = tm.evaluate_campaign_predictions(tables)
     gap = predictions[predictions.id.str.startswith("G")]
     assert gap.verdict.isin(["held", "partly held", "failed"]).all(), gap[gap.verdict == "inconclusive"].reason.tolist()

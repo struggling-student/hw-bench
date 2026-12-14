@@ -41,9 +41,10 @@ LAUNCHES = 3
 #: Largest sum of working sets placed on one HBM node: a 16 GiB SNC4 HBM node with margin.
 HBM_NODE_BUDGET = 12 * GIB
 
-#: The SNC4 gap blocks: cross-tile geometry, software placement and capacity, hybrid HBM+DDR at socket scale.
+#: The SNC4 gap blocks: cross-tile geometry, software placement and capacity, hybrid HBM+DDR at socket scale,
+#: and the gddr diagnostic of the one-domain DDR read (added 2026-12-14, docs/TWO_MODES.md section 3.3).
 #: They run on the SNC4 node only and after the campaign's blocks, so every ``same_as`` they name exists.
-GAP_BLOCKS = ("gsmoke", "gtile", "gplace", "ghybrid")
+GAP_BLOCKS = ("gsmoke", "gtile", "gplace", "ghybrid", "gddr")
 BLOCK_ORDER = ("smoke", "q3a", "q3b", "q1", "q2q5", "q4", "q6", "q7q8", "q9") + GAP_BLOCKS
 OPTIONAL_BLOCKS = ("q9",)
 #: Machinery checks: one launch per case, and the first failed or rejected launch stops the block.
@@ -82,10 +83,14 @@ def _domains(d: int, k: int, mem_role: str, kind: str = "read", socket: int = 0,
 def _spec(name: str, question: str, block: str, groups: list[dict[str, Any]], *, pattern: str = "random",
           layout: str | None = None, counterpart: str | None = None, snc4_only: str | None = None,
           same_as: str | None = None, event_set: str = "base", note: str | None = None,
-          note_quadrant: str | None = None, note_snc4: str | None = None) -> dict[str, Any]:
+          note_quadrant: str | None = None, note_snc4: str | None = None,
+          control_of: str | None = None) -> dict[str, Any]:
+    """One case in roles.  ``control_of`` names an earlier case this one repeats on purpose, launched again in
+    its own block as a same-day control (never ``same_as``: the point is a new measurement)."""
+
     return dict(name=name, question=question, block=block, groups=groups, pattern=pattern, layout=layout,
                 counterpart=counterpart or name, snc4_only=snc4_only, same_as=same_as, event_set=event_set,
-                note=note, note_quadrant=note_quadrant, note_snc4=note_snc4)
+                note=note, note_quadrant=note_quadrant, note_snc4=note_snc4, control_of=control_of)
 
 
 Q3_CORES = (4, 6, 8, 10, 12, 14)
@@ -413,6 +418,45 @@ def _ghybrid() -> list[dict[str, Any]]:
     return out
 
 
+def _ddr_readers(offset: int, cpu_role: str = "domain", k: int = 4) -> dict[str, Any]:
+    """k cores of s0d0 reading its local DDR, from the domain's CPU ``offset`` on (q6 calls them "neighbour")."""
+
+    return _group(0, k, "local_ddr", offset=offset, cpu_role=cpu_role)
+
+
+def _chaser(index: int, offset: int, mem_role: str) -> dict[str, Any]:
+    """One dependent-load chase on CPU ``offset`` of domain ``index`` of socket 0 (a 1 GiB ring on ``mem_role``)."""
+
+    return _group(index, 1, mem_role, "latency", offset=offset, cpu_role="chase", nbytes=CHASE_BYTES)
+
+
+def _gddr() -> list[dict[str, Any]]:
+    """Q1d, labelled diagnostic added after the campaign (docs/TWO_MODES.md section 3.3).
+
+    Four cores reading s0d0's local DDR give 39.8 GB/s on CPUs 0-3 (q1, q3b, ghybrid) but 56.1 on CPUs 1-4 next to
+    a DDR chase on CPU 0 (q6).  The cases separate the CPUs the readers use from the chase next to them, the
+    memory the chase reads, and the domain it runs in.  The two earlier cases are repeated as same-day controls.
+    """
+
+    return [
+        _gap("gddr_read_ddr_c00_k04_d1_random", "Q1d", "gddr", [_ddr_readers(0)],
+             "control: q1's 4 DDR readers on CPUs 0-3, alone", control_of="q1_read_ddr_k04_d1_random"),
+        _gap("gddr_read_ddr_c01_k04_d1_random", "Q1d", "gddr", [_ddr_readers(1)],
+             "placement: 4 DDR readers on CPUs 1-4, alone (q6's readers without the chase)"),
+        _gap("gddr_read_ddr_c10_k04_d1_random", "Q1d", "gddr", [_ddr_readers(10)],
+             "placement: 4 DDR readers on CPUs 10-13, alone (q9's DDR members without the HBM readers)"),
+        _gap("gddr_read_ddr_c01_k04_chase00ddr", "Q1d", "gddr", [_chaser(0, 0, "local_ddr"), _ddr_readers(1, "neighbour")],
+             "control: q6's 4 DDR readers on CPUs 1-4 next to a local-DDR chase on CPU 0",
+             control_of="q6_latency_local_ddr_n04"),
+        _gap("gddr_read_ddr_c00_k04_chase04ddr", "Q1d", "gddr", [_ddr_readers(0), _chaser(0, 4, "local_ddr")],
+             "chase: 4 DDR readers on CPUs 0-3 next to a local-DDR chase on CPU 4"),
+        _gap("gddr_read_ddr_c01_k04_chase00hbm", "Q1d", "gddr", [_chaser(0, 0, "local_hbm"), _ddr_readers(1)],
+             "chase target: 4 DDR readers on CPUs 1-4 next to a chase on CPU 0 reading the domain's HBM"),
+        _gap("gddr_read_ddr_c00_k04_chase14ddr", "Q1d", "gddr", [_ddr_readers(0), _chaser(1, 0, "local_ddr")],
+             "chase scope: 4 DDR readers on CPUs 0-3 (s0d0) next to a chase on CPU 14 reading s0d1's own DDR"),
+    ]
+
+
 ANCHOR = "anchor"
 
 
@@ -441,7 +485,7 @@ def specs() -> list[dict[str, Any]]:
     by_block = {
         "smoke": _smoke(), "q3a": _q3("read", "q3a"), "q3b": _q3("triad", "q3b") + _q3_ddr(), "q1": _q1(),
         "q2q5": _q2() + _q5(), "q4": _q4(), "q6": _q6(), "q7q8": _q7() + _q8(), "q9": _q9(),
-        "gsmoke": _gsmoke(), "gtile": _gtile(), "gplace": _gplace(), "ghybrid": _ghybrid(),
+        "gsmoke": _gsmoke(), "gtile": _gtile(), "gplace": _gplace(), "ghybrid": _ghybrid(), "gddr": _gddr(),
     }
     return [spec for block in BLOCK_ORDER for spec in [_anchor(block), *by_block[block]]]
 
@@ -543,6 +587,8 @@ def _resolve(topo: dict[str, Any], spec: dict[str, Any]) -> dict[str, Any]:
         case["skip"] = spec["snc4_only"]
     elif spec["same_as"]:  # a case not launched for a mode's reason does not stand for another
         case["same_as"] = spec["same_as"]
+    if spec.get("control_of"):
+        case["control_of"] = spec["control_of"]
     return case
 
 

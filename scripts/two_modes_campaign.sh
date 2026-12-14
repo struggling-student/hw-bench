@@ -5,7 +5,7 @@
 # Usage: two_modes_campaign.sh [--dry-run] STAGE OUT MODE BLOCK      (or TWO_MODES_DRY_RUN=1)
 #   MODE  quadrant | snc4 (the node must be in it: hwbench.roles.check_mode, exit 2 otherwise)
 #   BLOCK smoke | q3a | q3b | q1 | q2q5 | q4 | q6 | q7q8 | q9   (docs/TWO_MODES.md, in this order), then the
-#         SNC4 gap blocks gsmoke | gtile | gplace | ghybrid (SNC4 only: refused on the Quadrant node)
+#         SNC4 gap blocks gsmoke | gtile | gplace | ghybrid | gddr (SNC4 only: refused on the Quadrant node)
 #   --dry-run prints the launches of the block for the mode's topology fixture with a wall-time estimate
 #   each and touches nothing (works with bash 3.2 and any Python 3.9+, on a laptop).
 # On the node: waits up to 10 min for the node to be idle (load < 0.5), refuses a foreign Slurm job,
@@ -24,13 +24,13 @@ fi
 STAGE="${1:?staged source tree}"
 OUT="${2:?campaign output directory}"
 MODE="${3:?mode: quadrant|snc4}"
-BLOCK="${4:?block: smoke|q3a|q3b|q1|q2q5|q4|q6|q7q8|q9|gsmoke|gtile|gplace|ghybrid}"
+BLOCK="${4:?block: smoke|q3a|q3b|q1|q2q5|q4|q6|q7q8|q9|gsmoke|gtile|gplace|ghybrid|gddr}"
 case "${MODE}" in
   quadrant | snc4) ;;
   *) echo "unknown mode: ${MODE} (quadrant|snc4)" >&2; exit 2 ;;
 esac
 case "${BLOCK}" in
-  smoke | q3a | q3b | q1 | q2q5 | q4 | q6 | q7q8 | q9 | gsmoke | gtile | gplace | ghybrid) ;;
+  smoke | q3a | q3b | q1 | q2q5 | q4 | q6 | q7q8 | q9 | gsmoke | gtile | gplace | ghybrid | gddr) ;;
   *) echo "unknown block: ${BLOCK}" >&2; exit 2 ;;
 esac
 PY="${TWO_MODES_PYTHON:-python3}"
@@ -52,7 +52,7 @@ fi
 
 # ---------------------------------------------------------------- on the node
 case "${MODE}:${BLOCK}" in
-  quadrant:gsmoke | quadrant:gtile | quadrant:gplace | quadrant:ghybrid)
+  quadrant:gsmoke | quadrant:gtile | quadrant:gplace | quadrant:ghybrid | quadrant:gddr)
     echo "block ${BLOCK} is SNC4 only (every case is n/a under Quadrant)" >&2
     exit 2
     ;;

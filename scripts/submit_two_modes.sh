@@ -5,7 +5,7 @@
 # Usage: submit_two_modes.sh [--print] MODE BLOCK
 #   MODE   quadrant (node HW_BENCH_QUADRANT_NODE) | snc4 (node HW_BENCH_SNC4_NODE)
 #   BLOCK  smoke | q3a | q3b | q1 | q2q5 | q4 | q6 | q7q8 | q9   (run them in this order, one approved at a time),
-#          then the SNC4 gap blocks gsmoke | gtile | gplace | ghybrid (SNC4 only)
+#          then the SNC4 gap blocks gsmoke | gtile | gplace | ghybrid | gddr (SNC4 only)
 #   --print  print the exact ssh, rsync and job-submission commands, run none of them
 # SNC4: the node has a queued gate job of another study. Set HW_BENCH_SNC4_AFTER_JOB to its job id
 # (the block then waits for it with afterany), or HW_BENCH_SNC4_GATE_CLEARED=1 once it has left the queue.
@@ -26,11 +26,11 @@ case "${MODE}" in
   *) echo "usage: submit_two_modes.sh [--print] quadrant|snc4 BLOCK (mode: ${MODE:-missing})" >&2; exit 2 ;;
 esac
 case "${BLOCK}" in
-  smoke | q3a | q3b | q1 | q2q5 | q4 | q6 | q7q8 | q9 | gsmoke | gtile | gplace | ghybrid) ;;
-  *) echo "unknown block: ${BLOCK:-missing} (smoke|q3a|q3b|q1|q2q5|q4|q6|q7q8|q9|gsmoke|gtile|gplace|ghybrid)" >&2; exit 2 ;;
+  smoke | q3a | q3b | q1 | q2q5 | q4 | q6 | q7q8 | q9 | gsmoke | gtile | gplace | ghybrid | gddr) ;;
+  *) echo "unknown block: ${BLOCK:-missing} (smoke|q3a|q3b|q1|q2q5|q4|q6|q7q8|q9|gsmoke|gtile|gplace|ghybrid|gddr)" >&2; exit 2 ;;
 esac
 case "${MODE}:${BLOCK}" in
-  quadrant:gsmoke | quadrant:gtile | quadrant:gplace | quadrant:ghybrid)
+  quadrant:gsmoke | quadrant:gtile | quadrant:gplace | quadrant:ghybrid | quadrant:gddr)
     echo "block ${BLOCK} is SNC4 only (every case is n/a under Quadrant)" >&2
     exit 2
     ;;
