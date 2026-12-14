@@ -75,6 +75,7 @@ fetched, scrubbed, QA'd and committed.
 | D4 | The slide template is the Sapienza Beamer theme from the thesis slides folder (copied into the report folder), not a file under `~/University/templates`; the deck builds with `tectonic`. | `~/University/templates` holds only cheat-sheet and notes templates; `latexmk`/`pdflatex` are not installed, the course decks build with `tectonic`. |
 | D5 | Diagnostic Q1c (4 cases) added to `ghybrid` (`65a670a`), with G16 and G17 frozen in a dated §3.2 before it ran. | `q1` showed the one-domain DDR read flat from k = 2 to 4 and then rising; the cases between q1's k values and a 4 KiB-page case test whether it is a real step and whether page size causes it. |
 | D6 | Diagnostic block `gddr` (Q1d, 7 cases and the anchor) added on 2026-12-14 at Lucian's request, with G18–G21 frozen in a dated §3.3 before it ran. Two cases repeat earlier ones on purpose as same-day controls (`control_of`, a new case field; the no-repeat test now allows exactly these two). | The independent review found the Q1c step contradicted by q6 (56.1 GB/s on CPUs 1–4 next to a chaser against 39.8 on CPUs 0–3); placement and the chaser were confounded. The block separates them. |
+| D7 | Sweep block `gsweep` (Q1e, 44 cases and the anchor, 135 launches) added on 2026-12-14 at Lucian's request, with G22–G25 frozen in a dated §3.4 before it ran. Strided CPU sets need a new `stride` field of a group. The Quadrant node (hbm14) is not available, so the sweep has no Quadrant side. | `gddr` showed the 4-reader DDR rate depends on the CPU set (1.43×); the sweep maps which sets are capped and whether other domains repeat the pattern. |
 
 ## Phase 1–2: preflight and smoke
 
@@ -552,6 +553,14 @@ Totals unchanged: 15 held, 6 partly held, 11 failed, 8 inconclusive.
   0–3, 74.6 on 1–4), so the 0–3 cores are not slow readers in general. The cause is not measured; the records hold no
   mesh positions. Not claimed: any mechanism. Follow-up listed in SNC4_FINDINGS: a per-core and core-pair DDR sweep
   over one domain, and the same sets on Quadrant.
+
+## Phase 10: the gsweep CPU-set sweep (2026-12-14)
+
+- 19:10 Lucian asked for the per-core / core-pair DDR sweep; hbm14 (Quadrant) cannot be used for now.
+- Design: pairs dropped. CPUs 0–1 read 37.4 GB/s, twice one CPU, so a cap shows only from 3 readers. Instead: every
+  CPU alone, every 3 and 4 consecutive CPUs of s0d0, three strided 4-CPU sets, and the first and shifted four of s0d1
+  and s1d0. 135 launches, about 36 min.
+- 19:21 G22–G25 frozen in TWO_MODES.md §3.4; rating code (`q1e_table`, G22–G25) written and tested before submission.
 
 ## Jobs
 

@@ -1,7 +1,8 @@
 # Two memory modes: Quadrant and SNC4 under one protocol
 
 Status: **SNC4 data in, evaluated in section 5** (2026-12-13); predictions in sections 3, 3.1 and 3.2 unchanged
-since they were frozen. Section 3.3 (diagnostic `gddr`, 2026-12-14) frozen before its block ran; evaluated in section 5 too. This document gives the questions, the predictions written before the data they
+since they were frozen. Section 3.3 (diagnostic `gddr`, 2026-12-14) frozen before its block ran; evaluated in section 5 too. Section 3.4
+(sweep `gsweep`, 2026-12-14) frozen before its block runs; not yet evaluated. This document gives the questions, the predictions written before the data they
 rate (section 3 before any two-mode launch; 3.1 after the smoke data and 3.2 after the q1 data, see 5.6), and (section 4) the blocks to run in order with their stop conditions. Section 5 evaluates the
 predictions once the data exist. A "no" is a valid answer.
 
@@ -168,6 +169,30 @@ All ratios are to the in-block 0–3 control. Verdicts follow section 5.1:
 | G20 | **A chase on HBM does not lift DDR readers** | 1–4 with an HBM chase on CPU 0: 0.95–1.05 × 1–4 alone | q9: ten HBM readers next to four DDR readers left them at 39.1 | low |
 | G21 | **A chase on another domain's DDR does not lift them** | 0–3 with a chase on CPU 14 (s0d1's DDR): 0.95–1.05 × the 0–3 control | q3b: four domains each with four DDR readers read 39.7 each; no domain lifted another | medium |
 
+### 3.4 Sweep Q1e: which CPU sets reach the DDR cap (2026-12-14 19:21, frozen before `gsweep` runs)
+
+**Q1e.** `gddr` showed that 4 readers on s0d0's local DDR read 39.6 GB/s on CPUs 0–3 and 39.7 on CPUs 10–13, but
+56.6 on CPUs 1–4, and that a chase beside them changes nothing (§5, G18–G21). CPUs 0, 1 and 2 read 39.7 GB/s together
+(ghybrid), as much as 0–3. One reader on CPU 0 reads 19.4 GB/s and two on CPUs 0–1 read 37.4 (q1). Four HBM readers
+read the same on 0–3 and 1–4. Which CPU sets are held near 40 GB/s, and is the pattern the same in other domains?
+This is a labelled sweep block, `gsweep` (SNC4 only; the Quadrant node is unavailable). It runs one process per case
+with 2 GiB on the domain's local DDR, as q1. Its cases:
+- on s0d0: each of CPUs 0–13 alone; every 3 consecutive CPUs (0–2 … 11–13); every 4 consecutive CPUs
+  (0–3 … 10–13);
+- on s0d0, no prediction, recorded for the pattern: CPUs 0, 2, 4, 6; CPUs 1, 3, 5, 7; CPUs 0, 4, 8, 12;
+- on s0d1 and s1d0: the domain's first four CPUs and the four from its second.
+
+Five cases repeat earlier launches as same-day controls (`control_of`): CPU 0 alone (q1), 0–2 (ghybrid), 0–3 (q1),
+1–4 and 10–13 (gddr). Pairs are not run: CPUs 0–1 already read twice one CPU, so a cap shows only from 3 readers.
+Verdicts follow section 5.1. G22, G23 and G25 carry their range as their statement, so they are held or failed.
+
+| Id | Prediction | Range (estimated) | Basis | Confidence |
+| --- | --- | --- | --- | --- |
+| G22 | **One reader reads the same on every CPU of the domain** | each of CPUs 0–13 alone 0.95–1.05 × CPU 0 alone | one reader is limited by its own lines in flight, not by the path; q1's CPU 0 reads 19.4 | medium |
+| G23 | **Four consecutive readers fall into two classes, capped near 40 GB/s or open above 50** | each of the 11 windows ≤ 42 or ≥ 52 GB/s, at least 2 in each class | 0–3 and 10–13 at 39.6–39.7 against 1–4 at 56.6; nothing measured between | low |
+| G24 | **The one-CPU shift repeats in other domains: the four CPUs from the domain's second read more than its first four** | s0d1 and s1d0: 1.30–1.50 × the domain's first four | the first four CPUs of every socket-0 domain read 39.7 (q3b); the domains share one layout | low |
+| G25 | **Three readers are enough to reach the cap: every capped window of four contains a capped window of three** | each 4-CPU window ≤ 42 GB/s contains a 3-CPU window ≤ 42 GB/s | CPUs 0–2 read 39.7, as 0–3 | medium |
+
 ## 4. Blocks, in order, with stop conditions
 
 Each block is one exclusive Slurm job per node (`scripts/submit_two_modes.sh MODE BLOCK`), and Lucian approves blocks one
@@ -227,7 +252,8 @@ path prefixes, scrubs it and checks the result. The campaign id then goes into `
 
 ### 4.2 SNC4 gap blocks
 
-Four more blocks follow block 8 on the SNC4 node only, and the diagnostic `gddr` after them (added 2026-12-14). Under Quadrant every one of their cases is n/a and the scripts
+Four more blocks follow block 8 on the SNC4 node only, and the diagnostic `gddr` and the sweep `gsweep` after them
+(added 2026-12-14). Under Quadrant every one of their cases is n/a and the scripts
 refuse them for that node. Each opens with the drift anchor. `gsmoke` has the smoke block's stop rule: one rejected or
 failed launch stops it. Their launches are the second part of [`two_modes_dry_run.txt`](two_modes_dry_run.txt). Their
 questions are not part of the frozen predictions in section 3.
@@ -239,6 +265,7 @@ questions are not part of the frozen predictions in section 3.
 | 11 | `gplace` | Q10 software placement: membind and page interleave over a domain's DDR and HBM; one 56-thread process first-touched over the 4 HBM nodes, bound to one HBM node, or with no policy; one 112-thread process over all 8 HBM nodes. Q11 capacity: preferred local HBM at 12, 20 and 28 GiB, 20 GiB bound to two HBM nodes, 48 GiB first-touched | 36 | 10.5 | no stop |
 | 12 | `ghybrid` | Q9b concurrent HBM and DDR readers: h = 12, 13 HBM cores of 14 on one domain, h = 7, 10, 12, 13 on all four | 21 | 6.5 | — |
 | 13 | `gddr` | Q1d diagnostic (§3.3, added 2026-12-14): 4 DDR readers on s0d0 by CPU set and by the chase next to them; two same-day controls | 24 | 8.2 | — |
+| 14 | `gsweep` | Q1e sweep (§3.4, added 2026-12-14): one domain's local DDR read by CPU set, 1, 3 and 4 readers, and the shifted four in two other domains; five same-day controls | 135 | 36.1 | — |
 
 New placement policies (`src/hwbench/groups.py`): `firsttouch_bind` is one multi-domain process with `--membind` to
 several nodes, and its pages must be spread over them. `local` passes no memory flag (the OS default), so the pages
