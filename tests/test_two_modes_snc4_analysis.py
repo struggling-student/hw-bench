@@ -424,7 +424,7 @@ def test_gap_predictions_are_verbatim_in_the_frozen_doc():
 
 def test_campaign_predictions_without_data_are_inconclusive_with_a_reason():
     out = tm.evaluate_campaign_predictions(dict(cases=pd.DataFrame()))
-    assert list(out.columns) == tm.CAMPAIGN_PREDICTION_COLUMNS and len(out) == 40
+    assert list(out.columns) == tm.CAMPAIGN_PREDICTION_COLUMNS and len(out) == 44
     assert set(out.verdict) == {"inconclusive"} and out.reason.str.contains(tm.NO_DATA).all()
 
 
@@ -996,3 +996,44 @@ def test_needed_counts_count_distinct_cases():
     ref = pd.DataFrame(dict(snc4_case=["gplace_read_hbm_a_random"]))
     out = tm.needed_counts_table(comparison, cases, ref).set_index("count").cases_needed
     assert out.to_dict() == dict(no_reference=2, cross_tile_no_reference=2, gap_not_in_reference=1, one_launch_reference=1)
+
+
+# --------------------------------------------------------------------------- Q1d (block gddr, section 3.3)
+def _q1d_cases(values, earlier=None):
+    rows = []
+    for key, gbs in values.items():
+        rows.append(row(tm.Q1D_CASES[key], question="Q1d", block="gddr", gbs=gbs + 0.9,  # a chase adds nothing to it
+                        member_gbs={tm.Q1D_READER: gbs}, member_cpus={tm.Q1D_READER: [0, 1, 2, 3]}))
+    for name, gbs in (earlier or {}).items():
+        rows.append(row(name, question="Q1", block="q1", gbs=gbs, member_gbs={tm.Q1D_READER: gbs}))
+    return frame(*rows)
+
+
+def test_q1d_table_and_g18_to_g21():
+    bounds = {p.id: p.bounds for p in tm.GAP_PREDICTIONS}
+    check = {i: tm.CAMPAIGN_CHECKS[i] for i in ("G18", "G19", "G20", "G21")}
+    alone = {"c00": 40.0, "c01": 40.8, "c10": 39.6}
+    predicted = {**alone, "c01_chase00ddr": 56.0, "c00_chase04ddr": 54.0, "c01_chase00hbm": 41.0, "c00_chase14ddr": 40.4}
+    cases = _q1d_cases(predicted, {"q1_read_ddr_k04_d1_random": 39.8})
+    table = tm.q1d_table(cases).set_index("key")
+    assert table.loc["c00", "gbs"] == 40.0  # the readers' member, not the case total
+    assert table.loc["c01_chase00ddr", "ratio_control"] == pytest.approx(1.4)
+    assert table.loc["c01_chase00hbm", "ratio_alone"] == pytest.approx(41.0 / 40.8)
+    assert table.loc["c00", "ratio_earlier"] == pytest.approx(40.0 / 39.8)
+    assert [check[i](cases, {}, bounds[i]).verdict for i in check] == ["held"] * 4
+    assert all(check[i](cases, {}, bounds[i]).in_range for i in check)
+    # placement matters: G18 fails
+    moved = _q1d_cases({**predicted, "c01": 50.0})
+    assert check["G18"](moved, {}, bounds["G18"]).verdict == "failed"
+    # the chase lifts by more than the range: statement holds, range missed
+    big = check["G19"](_q1d_cases({**predicted, "c00_chase04ddr": 64.0}), {}, bounds["G19"])
+    assert big.verdict == "held" and not big.in_range and "chase on CPU 4" in big.miss
+    # the chase on CPU 4 does not lift: G19 fails although the q6 control reproduces
+    flat = check["G19"](_q1d_cases({**predicted, "c00_chase04ddr": 41.0}), {}, bounds["G19"])
+    assert flat.verdict == "failed" and "CPU 4" in flat.reason
+    # an HBM chase that lowers the readers: no lift (held), range missed; one that lifts: failed
+    low = check["G20"](_q1d_cases({**predicted, "c01_chase00hbm": 36.0}), {}, bounds["G20"])
+    assert low.verdict == "held" and not low.in_range and "lowers" in low.reason
+    assert check["G21"](_q1d_cases({**predicted, "c00_chase14ddr": 48.0}), {}, bounds["G21"]).verdict == "failed"
+    with pytest.raises(tm._Missing):
+        check["G18"](_q1d_cases({"c00": 40.0}), {}, bounds["G18"])

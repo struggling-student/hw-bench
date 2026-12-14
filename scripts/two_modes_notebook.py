@@ -123,7 +123,7 @@ if not listed:
 SECTION_TABLES = ['cases', 'comparison', 'drift', 'audit_blocks', 'node_state', 'snc4_q1', 'snc4_q2', 'snc4_q3', 'rank_q3',
                   'snc4_q4', 'q4_thp', 'snc4_q5', 'snc4_q6', 'snc4_q7', 'snc4_q8', 'q8_shares', 'q9', 'q1b', 'q4b',
                   'q4b_all', 'q6b', 'q9b', 'q10', 'q11', 'decomposition', 'node_confound', 'triad_read', 'limitations',
-                  'ctrl_useful', 'q1c', 'q1c_context', 'q4b_classes', 'q9_members', 'socket_spread',
+                  'ctrl_useful', 'q1c', 'q1c_context', 'q1d', 'q4b_classes', 'q9_members', 'socket_spread',
                   'needed_counts']
 if listed:
     for name, frame in dict(launches=runs, acceptance=audit_all, predictions=predictions,
@@ -218,6 +218,13 @@ Every SNC4 measurement of 4 cores reading DDR on one domain (useful GB/s of that
         code("""q1c_context = tables['q1c_context']
 if ready(q1c_context, 'the 4-reader DDR context (blocks q1, q3b, q6, q9, ghybrid)'):
     table(q1c_context)
+"""),
+        md("""### 3d. What lifts four DDR readers (Q1d, labelled diagnostic, block `gddr`)
+
+`gddr` (2026-12-14, G18–G21 frozen in §3.3 before it ran) keeps 4 readers on s0d0's local DDR and changes one thing at a time: the CPUs they run on (0–3, 1–4, 10–13, alone), a dependent-load chase beside them (on CPU 0 or 4, reading the same DDR), the chase's memory (HBM), and its domain (CPU 14, reading s0d1's DDR). It repeats q1's case and q6's case as same-day controls (`earlier`, `earlier_gbs`, `ratio_earlier`). `gbs` is the readers' useful rate (measured); `ratio_control` is against the in-block 0–3 control and `ratio_alone` against the same CPUs without a chase (derived); `chase_ns` is the chase's loaded latency; `ctrl_gbs`, `uncore_ghz` and `pkg_w` are socket 0's (measured)."""),
+        code("""q1d = tables['q1d']
+if ready(q1d, 'Q1d (block gddr)'):
+    table(q1d)
 """),
         md("""## 4. Domains streaming at once (Q2)
 

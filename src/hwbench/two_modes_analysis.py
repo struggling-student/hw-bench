@@ -3018,6 +3018,7 @@ def build_snc4_tables(runs: pd.DataFrame, reference: pd.DataFrame | None = None,
         ctrl_useful=ctrl_useful_table(runs),
         q1c=q1c_table(cases),
         q1c_context=q1c_context_table(cases),
+        q1d=q1d_table(cases),
         needed_counts=needed_counts_table(comparison, cases, reference),
     )
     tables["node_confound"] = node_confound_table(tables["decomposition"], comparison)
@@ -3330,6 +3331,17 @@ GAP_PREDICTIONS: tuple[Prediction, ...] = (
                dict(k3=(37, 45), k5=(45, 56), k6=(54, 66), step=(8.0, 12.0), saturated=0.95)),
     Prediction("G17", "The step does not depend on the page size",
                "k = 4 with THP off within 5% of q1's 39.8 GB/s", dict(rate=0.05)),
+    # docs/TWO_MODES.md section 3.3 (Q1d diagnostic, frozen 2026-12-14 18:40 before gddr runs, commit 9ffc917).
+    Prediction("G18", "Placement does not lift the readers: 4 readers alone on CPUs 1–4 or 10–13 read what they "
+                      "read on CPUs 0–3",
+               "1–4 alone and 10–13 alone each 0.95–1.05 × the 0–3 control", dict(ratio=(0.95, 1.05))),
+    Prediction("G19", "A chase on the readers' own DDR lifts them by at least 20%, wherever it sits",
+               "q6 control (1–4, chase on CPU 0) 1.30–1.50 ×; 0–3 with a chase on CPU 4 1.20–1.50 ×",
+               dict(lift=1.20, q6=(1.30, 1.50), moved=(1.20, 1.50))),
+    Prediction("G20", "A chase on HBM does not lift DDR readers",
+               "1–4 with an HBM chase on CPU 0: 0.95–1.05 × 1–4 alone", dict(ratio=(0.95, 1.05))),
+    Prediction("G21", "A chase on another domain's DDR does not lift them",
+               "0–3 with a chase on CPU 14 (s0d1's DDR): 0.95–1.05 × the 0–3 control", dict(ratio=(0.95, 1.05))),
 )
 
 HELD, PARTLY, FAILED = "held", "partly held", "failed"
@@ -4182,6 +4194,134 @@ def _g17(c, t, b):
                     else "THP off moves the k = 4 rate by 5% or more")
 
 
+#: Q1d (block gddr): four readers on s0d0's local DDR, by CPU set and by the chase beside them.  Key: (reader
+#: CPUs, chase CPU, chase memory); the two controls repeat q1's and q6's cases (``control_of``).
+Q1D_CASES = {
+    "c00": "gddr_read_ddr_c00_k04_d1_random",
+    "c01": "gddr_read_ddr_c01_k04_d1_random",
+    "c10": "gddr_read_ddr_c10_k04_d1_random",
+    "c01_chase00ddr": "gddr_read_ddr_c01_k04_chase00ddr",
+    "c00_chase04ddr": "gddr_read_ddr_c00_k04_chase04ddr",
+    "c01_chase00hbm": "gddr_read_ddr_c01_k04_chase00hbm",
+    "c00_chase14ddr": "gddr_read_ddr_c00_k04_chase14ddr",
+}
+#: The earlier measurement each control repeats (same CPUs, nodes and kernels).
+Q1D_EARLIER = {"c00": "q1_read_ddr_k04_d1_random", "c01_chase00ddr": "q6_latency_local_ddr_n04"}
+Q1D_READER = "s0d0_read_local_ddr"
+Q1D_COLUMNS = ["key", "name", "readers", "chase", "launches", "gbs", "low", "high", "ratio_control", "ratio_alone",
+               "chase_ns", "ctrl_gbs", "uncore_ghz", "pkg_w", "earlier", "earlier_gbs", "ratio_earlier", "status"]
+
+
+def _reader_gbs(row: Mapping[str, Any]) -> float | None:
+    """The useful GB/s of the DDR readers of a Q1d case (the member, not a chase)."""
+
+    rates = row.get("member_gbs")
+    if isinstance(rates, Mapping) and _present(rates.get(Q1D_READER)):
+        return float(rates[Q1D_READER])
+    return _num(row.get("gbs"))
+
+
+def _chase_text(row: Mapping[str, Any]) -> str:
+    cpus = row.get("member_cpus") if isinstance(row.get("member_cpus"), Mapping) else {}
+    chase = [(m, v) for m, v in cpus.items() if "_latency_" in str(m)]
+    if not chase:
+        return "none"
+    member, v = chase[0]
+    domain, role = str(member).split("_latency_", 1)
+    return f"CPU {_cpu_text(v)}, {domain}'s {role.replace('local_', '').upper()}"
+
+
+def q1d_table(cases: pd.DataFrame) -> pd.DataFrame:
+    """Q1d (block gddr): the 4 DDR readers' useful GB/s per case (measured), against the in-block 0–3 control
+    (``ratio_control``) and against the same readers alone (``ratio_alone``; derived), with the chase's loaded
+    latency and the socket-0 controller rate, uncore clock and package power of the case (measured)."""
+
+    if cases is None or cases.empty:
+        return pd.DataFrame(columns=Q1D_COLUMNS)
+    rows = {}
+    for key, name in Q1D_CASES.items():
+        hit = _snc4(cases, name=name)
+        if hit.empty:
+            continue
+        r = hit.iloc[0]
+        cpus = r.get("member_cpus") if isinstance(r.get("member_cpus"), Mapping) else {}
+        rows[key] = dict(key=key, name=name, readers=_cpu_text(cpus.get(Q1D_READER, [])), chase=_chase_text(r),
+                         launches=r.get("launches"), gbs=_reader_gbs(r), low=r.get("low"), high=r.get("high"),
+                         chase_ns=_num(r.get("latency_ns")), ctrl_gbs=_num(r.get("ctrl_gbs_s0", r.get("ctrl_gbs"))),
+                         uncore_ghz=_num(r.get("uncore_ghz_s0", r.get("uncore_ghz"))),
+                         pkg_w=_num(r.get("pkg_w_s0", r.get("pkg_w"))),
+                         status="measured" if r.get("rankable") else f"{r.get('launches')} launches (3 needed)")
+        earlier = Q1D_EARLIER.get(key)
+        if earlier:
+            prior = _snc4(cases, name=earlier)
+            gbs = _reader_gbs(prior.iloc[0]) if not prior.empty else None
+            rows[key].update(earlier=earlier, earlier_gbs=gbs)
+    if not rows:
+        return pd.DataFrame(columns=Q1D_COLUMNS)
+    frame = pd.DataFrame(list(rows.values()), columns=Q1D_COLUMNS)
+    control = rows.get("c00", {}).get("gbs")
+    frame["ratio_control"] = frame.gbs / control if control else math.nan
+    alone = {"c00": rows.get("c00", {}).get("gbs"), "c01": rows.get("c01", {}).get("gbs")}
+    frame["ratio_alone"] = [g / alone[k[:3]] if alone.get(k[:3]) else math.nan for k, g in zip(frame.key, frame.gbs)]
+    frame["ratio_earlier"] = frame.gbs / pd.to_numeric(frame.earlier_gbs, errors="coerce")
+    return frame
+
+
+def _q1d(c, key: str) -> float:
+    return float(_reader_gbs(_gname(c, Q1D_CASES[key])))
+
+
+def _g18(c, t, b):
+    control = _q1d(c, "c00")
+    ratios = {cpus: _q1d(c, key) / control for cpus, key in (("1–4", "c01"), ("10–13", "c10"))}
+    ok = all(_within(r, b["ratio"]) for r in ratios.values())
+    return _Outcome(", ".join(f"{cpus} alone {r * control:.1f} GB/s = {r:.3f} ×" for cpus, r in ratios.items())
+                    + f" the 0–3 control {control:.1f}", HELD if ok else FAILED, ok,
+                    "every placement within 5% of CPUs 0–3" if ok else
+                    "a placement differs from CPUs 0–3 by 5% or more: the CPU set matters")
+
+
+def _g19(c, t, b):
+    control = _q1d(c, "c00")
+    q6, moved = _q1d(c, "c01_chase00ddr") / control, _q1d(c, "c00_chase04ddr") / control
+    holds = q6 >= b["lift"] and moved >= b["lift"]
+    in_range = _within(q6, b["q6"]) and _within(moved, b["moved"])
+    if holds:
+        reason = "a local-DDR chase lifts the readers by ≥ 20% on CPU 0 and on CPU 4"
+    elif q6 >= b["lift"]:
+        reason = "the q6 control lifts, but the chase moved to CPU 4 does not lift CPUs 0–3 by 20%"
+    else:
+        reason = "the q6 control does not reproduce a 20% lift"
+    misses = [m for m in (_miss(q6, b["q6"]) and f"q6 control {_miss(q6, b['q6'])}",
+                          _miss(moved, b["moved"]) and f"chase on CPU 4 {_miss(moved, b['moved'])}") if m]
+    return _Outcome(f"1–4 with a DDR chase on CPU 0 {q6 * control:.1f} GB/s = {q6:.3f} ×; 0–3 with a DDR chase on "
+                    f"CPU 4 {moved * control:.1f} = {moved:.3f} × the 0–3 control {control:.1f}",
+                    HELD if holds else FAILED, in_range, reason, miss="; ".join(misses) or None)
+
+
+def _no_lift(text: str, ratio: float, bounds: Sequence[float], what: str) -> _Outcome:
+    """"Does not lift": held inside the range, partly held below it (no lift, a drop), failed above it."""
+
+    holds = ratio < bounds[1]
+    ok = _within(ratio, bounds)
+    reason = (f"{what} does not lift the readers" if ok else
+              f"{what} does not lift the readers but lowers them by more than 5%" if holds else
+              f"{what} lifts the readers by 5% or more")
+    return _Outcome(f"{text}; ratio {ratio:.3f}", HELD if holds else FAILED, ok, reason, miss=_miss(ratio, bounds))
+
+
+def _g20(c, t, b):
+    alone, hbm = _q1d(c, "c01"), _q1d(c, "c01_chase00hbm")
+    return _no_lift(f"1–4 with an HBM chase on CPU 0 {hbm:.1f} GB/s against 1–4 alone {alone:.1f}", hbm / alone,
+                    b["ratio"], "an HBM chase")
+
+
+def _g21(c, t, b):
+    control, other = _q1d(c, "c00"), _q1d(c, "c00_chase14ddr")
+    return _no_lift(f"0–3 with a chase on CPU 14 (s0d1's DDR) {other:.1f} GB/s against the 0–3 control {control:.1f}",
+                    other / control, b["ratio"], "a chase on another domain's DDR")
+
+
 CAMPAIGN_CHECKS: dict[str, Callable] = {
     "P1a": _g_p1a,
     "P1b": _g_p1b,
@@ -4200,13 +4340,14 @@ CAMPAIGN_CHECKS: dict[str, Callable] = {
     "P8": _legacy(_p8, "≥ 90% in disjoint groups", "below 90% or overlapping groups"),
     "G1": _g1, "G2": _g2, "G3": _g3, "G4": _g4, "G5": _g5, "G6": _g6, "G7": _g7, "G8": _g8, "G9": _g9, "G10": _g10,
     "G11": _g11, "G12": _g12, "G13": _g13, "G14": _g14, "G15": _g15, "G16": _g16, "G17": _g17,
+    "G18": _g18, "G19": _g19, "G20": _g20, "G21": _g21,
 }
 CAMPAIGN_PREDICTION_COLUMNS = ["id", "prediction", "range", "measured", "in_range", "verdict", "reason", "snc4_half",
                                "label"]
 
 
 def evaluate_campaign_predictions(tables: Mapping[str, pd.DataFrame]) -> pd.DataFrame:
-    """P1a-P8 and G1-G17 against the SNC4 data and the Quadrant reference.
+    """P1a-P8 and G1-G21 against the SNC4 data and the Quadrant reference.
 
     ``measured`` gives the values (labelled in ``label``); ``in_range`` "inside" / "outside" the estimated
     range ("—" without data); ``verdict`` one of :data:`VERDICT_LEVELS` with a one-line ``reason``: held
