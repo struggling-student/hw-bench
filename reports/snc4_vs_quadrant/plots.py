@@ -26,6 +26,7 @@ from plotly.subplots import make_subplots
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT / "src"))  # this checkout's hwbench, not an installed copy
 from two_modes_notebook import (  # noqa: E402  (the deck shares the notebook's colours)
     DDR_COLOR, HBM_COLOR, HYBRID_COLOR, PALETTE, QUADRANT_COLOR, RANGE_COLOR)
 
@@ -722,6 +723,40 @@ def fig_hybrid() -> None:
     save(fig, "hybrid", w, h)
 
 
+def fig_sweep() -> None:
+    """Q1e (block gsweep): s0d0's local DDR read by CPU set: one CPU, 3 and 4 consecutive CPUs, by first CPU."""
+
+    q1e = load("q1e")
+    w, h = 8.4, 5.0
+    fig = go.Figure()
+    if len(q1e):
+        d = q1e[q1e.domain.eq("s0d0") & q1e.stride.eq(1)]
+        fig.add_hrect(y0=42, y1=52, fillcolor=RANGE_COLOR, opacity=0.6, line_width=0, layer="below")
+        from hwbench.two_modes_analysis import sweep_groups  # the derived CPU groups (labelled on the slide)
+        for g in (sweep_groups(q1e) or [])[1:]:
+            fig.add_vline(x=g[0] - 0.5, line=dict(color=INK, width=1, dash="dot"))
+        for k, symbol, amount, label in ((1, "circle", 0.6, "1 CPU"), (3, "square", 0.3, "3 consecutive"),
+                                         (4, "diamond", 0.0, "4 consecutive")):
+            part = d[d.k.eq(k)].copy()
+            if part.empty:
+                continue
+            part["first"] = [int(c.split("–")[0]) for c in part.cpus.astype(str)]
+            part = part.sort_values("first")
+            fig.add_trace(go.Scatter(x=part["first"], y=part.gbs, mode="lines+markers", name=label,
+                                     line=dict(color=tint(DDR_COLOR, amount), width=2),
+                                     marker=dict(symbol=symbol, size=9, color=tint(DDR_COLOR, amount)),
+                                     error_y=errors(part)))
+        fig.add_trace(go.Scatter(x=[None], y=[None], mode="markers", name="42–52 (G23)",
+                                 marker=dict(symbol="square", size=11, color=RANGE_COLOR)))
+    else:
+        pending(fig, "gsweep not measured yet")
+    style(fig, w, h, margin=dict(l=62, r=10, t=60, b=60))
+    fig.update_layout(legend=legend_top())
+    fig.update_xaxes(title_text="first CPU of the set (s0d0, CPUs 0–13)", tickvals=list(range(14)), range=[-0.5, 13.5])
+    fig.update_yaxes(title_text="useful GB/s (measured)", range=[0, 80])
+    save(fig, "q1e_sweep", w, h)
+
+
 def fig_drift() -> None:
     """The drift anchor (4 domains × 14 cores, local HBM read) that opens every block."""
 
@@ -820,6 +855,28 @@ def numbers() -> None:
                       ("c01_chase00ddr", "ChaseZero"), ("c01_chase00hbm", "ChaseHbm"), ("c00_chase14ddr", "ChaseOther")):
         N.add(f"gddr{word}", g(q1d, "gbs", key=key), "{:.1f}")
     N.add("gddrRatio", g(q1d, "ratio_control", key="c01"), "{:.2f}")
+    q1e = load("q1e")
+    if len(q1e):
+        dom = q1e[q1e.domain.eq("s0d0")]
+        one, three, four = dom[dom.k.eq(1)], dom[dom.k.eq(3)], dom[dom.k.eq(4)]
+        N.add("swOneMin", one.gbs.min(), "{:.1f}")
+        N.add("swOneMax", one.gbs.max(), "{:.1f}")
+        for label, word in (("4", "Four"), ("3+1", "ThreeOne"), ("2+2", "TwoTwo")):
+            part = four[four.group_counts.eq(label)]
+            N.add(f"sw{word}Min", part.gbs.min(), "{:.1f}")
+            N.add(f"sw{word}Max", part.gbs.max(), "{:.1f}")
+        spread = four[four.group_counts.isin(["2+2", "2+1+1", "1+1+1+1"])]
+        N.add("swSpreadMin", spread.gbs.min(), "{:.1f}")
+        N.add("swSpreadMax", spread.gbs.max(), "{:.1f}")
+        N.add("swCapped", three[three.set_class.eq("capped")].gbs.median(), "{:.1f}")
+        N.add("swOpenThreeMin", three[three.set_class.eq("open")].gbs.min(), "{:.1f}")
+        N.add("swOpenThreeMax", three[three.set_class.eq("open")].gbs.max(), "{:.1f}")
+        N.add("swSpreadRatio", spread.gbs.max() / four[four.group_counts.eq("4")].gbs.min(), "{:.2f}")
+        other = q1e[q1e.domain.isin(["s0d1", "s1d0"])]
+        ratios = [other[other.domain.eq(d) & other.cpus.str.contains("15|57")].gbs.iloc[0]
+                  / other[other.domain.eq(d) & ~other.cpus.str.contains("15|57")].gbs.iloc[0] for d in ("s0d1", "s1d0")]
+        N.add("swOtherMin", min(ratios), "{:.2f}")
+        N.add("swOtherMax", max(ratios), "{:.2f}")
     N.add("ddrStepPerCore", (g(q1c, "gbs", k=6, thp="default") - g(q1c, "gbs", k=4, thp="default")) / 2, "{:.1f}")
     N.add("ddrLatOne", g(q1c, "effective_latency_ns", k=1, thp="default"))
     N.add("ddrLatTwo", g(q1c, "effective_latency_ns", k=2, thp="default"))
@@ -1175,6 +1232,8 @@ SHORT = {
     "G17": "Q1c: step independent of page size",
     "G18": "Q1d: CPU set has no effect", "G19": "Q1d: DDR chase lifts 20\\%",
     "G20": "Q1d: an HBM chase does not lift", "G21": "Q1d: another domain's chase does not lift",
+    "G22": "Q1e: one reader same on every CPU", "G23": "Q1e: fours capped or open",
+    "G24": "Q1e: shift repeats elsewhere", "G25": "Q1e: three reach the cap",
 }
 
 
@@ -1241,7 +1300,7 @@ def pack_rows(p: pd.DataFrame, size: int, budget: float = 27.0) -> list:
 
 #: The TWO_MODES.md section each gap prediction was frozen in.
 G_SECTION = {**{f"G{i}": "3.1" for i in range(1, 16)}, "G16": "3.2", "G17": "3.2",
-             **{f"G{i}": "3.3" for i in range(18, 22)}}
+             **{f"G{i}": "3.3" for i in range(18, 22)}, **{f"G{i}": "3.4" for i in range(22, 26)}}
 
 
 def frames_predictions() -> str:
@@ -1494,6 +1553,7 @@ def main() -> int:
     fig_q7q8()
     fig_hybrid()
     fig_drift()
+    fig_sweep()
     numbers()
     tab_predictions_main()
     tab_verdicts()
