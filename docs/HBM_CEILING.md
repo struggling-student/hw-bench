@@ -1,6 +1,6 @@
 # HBM ceiling on node 14: is anything left between ~560 GB/s and "up to 1 TB/s"?
 
-Status: phases 1–2 complete (2026-12-13; analysis corrected after the independent review, [HBM_CEILING_REVIEW.md](HBM_CEILING_REVIEW.md)); phase 3, the 2.0 GHz uncore floor set by the administrators, in progress (2026-12-14, §1c). Campaign log: [HBM_CEILING_LOG.md](HBM_CEILING_LOG.md).
+Status: phases 1–2 complete (2026-12-13; analysis corrected after the independent review, [HBM_CEILING_REVIEW.md](HBM_CEILING_REVIEW.md)); phase 3, the 2.0 GHz uncore floor set by the administrators, complete (2026-12-14, §1c, §2.13, §4.1): the PCU overrides the floor under PL1 and nothing gains. Campaign log: [HBM_CEILING_LOG.md](HBM_CEILING_LOG.md).
 Verdict (written at the end): [HBM_CEILING_VERDICT.md](HBM_CEILING_VERDICT.md).
 
 **Question.** Intel's Xeon Max overview quotes "up to 1 TB/s" of HBM bandwidth per socket. One socket of
@@ -580,6 +580,73 @@ Prediction evaluations that change: `heat` `tpause` uncore (−0.02 → −0.01 
 random controller (528.7 → 534.4 against 505–530: hit → **miss**). Sections 2.1–2.3 use the repository's own
 October-comparable reduction and are not affected.
 
+### 2.13 `floor`: the 2.0 GHz uncore minimum (job 6110707, `flat-nocap_floor-20261214T102409Z`, 2026-12-14 10:24–10:35)
+
+COMPLETED in 10 min 38 s; 43 of 44 launches accepted. The rejected one is the 1.6 s calibration launch of the
+sustained read, which has no steady window and was rejected the same way on 13 Dec. The block's guard read
+`min_freq_khz` = 2000000 on both packages at the start, and the end snapshot still reads it. PL1 is unchanged
+(`0x80878d2000158af0`, locked), there were no foreign jobs or thermal events, and the hottest package reached 59 °C.
+Reduction: `analysis/ceiling/floor.py` (`floor.csv`, `floor_sustained.csv`, figure `bandwidth_vs_uncore_floor`).
+Each row is compared with the same configuration on 13 Dec; for the anchors, the opening and closing anchors are
+pooled.
+
+**The floor holds only where power allows. Under PL1 the PCU overrides it (measured).** At idle, both packages' uncore
+reads 1.98 GHz (13 Dec: 1.38–1.77 GHz at the same snapshot). Under load, every launch with 42 or more reading cores
+ran at 1.50–1.62 GHz by the perf CHA clock, and turbostat `UncMHz` independently reads 1.40–1.60 GHz. That is
+the same as on 13 Dec or lower. The only configurations at or above 2.0 GHz are the two that were already there at
+350 W: 28 cores (2.03) and NT write-only (2.08). Package power is 347.5–349.7 W with 100% PCU power clipping, as
+before.
+
+| Configuration | Role | Useful GB/s [range] | 13 Dec | Δ useful | Δ ctrl | Uncore GHz (13 Dec) | Busy core MHz (13 Dec) | κ (13 Dec) | Verdict |
+| --- | --- | --- | ---: | ---: | ---: | --- | --- | --- | --- |
+| anchor read, constants | floor | 559.4 [558.5–560.0] | 576.8 | −3.0% | −3.4% | 1.601 (1.642) | 1,996 (1,908) | 347 (351) | within 5% |
+| anchor read, random | floor | 521.2 [521.1–522.1] | 536.5 | −2.9% | −2.7% | 1.503 (1.532) | 1,901 (1,849) | 344 (347) | within 5% |
+| `mix` read, random | floor | 521.3 [520.6–522.6] | 543.1 | −4.0% | −4.0% | 1.503 (1.548) | 1,904 (1,767) | 343 (348) | within 5% |
+| `mix` read, constants | floor | 556.8 [556.6–557.6] | 583.6 | −4.6% | −4.0% | 1.600 (1.645) | 2,000 (1,908) | 346 (350) | within 5% |
+| `mix` Copy 1:1 NT, random | floor | 610.7 [600.1–612.5] | 610.7 | 0.0% | +0.5% | 1.620 (1.627) | 2,104 (2,105) | 372 (368) | within 5% |
+| `mix` Copy 1:1 NT, constants | floor | 591.0 [582.5–591.7] | 652.3 | **−9.4%** | −9.1% | 1.565 (1.726) | 2,587 (2,212) | 367 (371) | **lower** |
+| `mix` Triad 2:1 NT, random | floor | 557.9 [556.3–558.8] | 571.8 | −2.4% | −1.7% | 1.513 (1.535) | 2,008 (1,544) | 367 (368) | within 5% |
+| `mix` write-only NT | control | 497.2 [496.6–497.3] | 499.3 | −0.4% | +0.1% | 2.080 (2.078) | 2,600 (2,600) | 240 (239) | within 5% |
+| `cores` 28 close | control | 378.3 [377.4–378.5] | 377.9 | +0.1% | +0.1% | 2.034 (2.004) | 2,203 (2,400) | 185 (187) | within 5% |
+| `cores` 42 close | floor | 410.8 [409.6–410.9] | 486.5 | **−15.6%** | −15.3% | 1.548 (1.746) | 2,586 (1,980) | 263 (276) | **lower** |
+| `cores` 48 close | floor | 484.2 [484.1–484.8] | 509.7 | −5.0% | −4.2% | 1.606 (1.645) | 2,092 (1,883) | 301 (306) | within 5% |
+| `cores` 56 close | floor | 520.0 [519.1–521.1] | 539.2 | −3.6% | −2.9% | 1.507 (1.534) | 1,903 (1,786) | 344 (348) | within 5% |
+| `tiers` both sockets, read (node) | node total | 1,052.0 [1,051.4–1,053.2] | 1,092.0 | −3.7% | −3.4% | 1.508 (1.552) | 1,906 (1,746) | 342 (346) | within 5% |
+| `tiers` both sockets, Copy NT (node) | node total | 1,207.5 [1,204.7–1,211.5] | 1,237.4 | −2.4% | −2.0% | 1.617 (1.629) | 2,105 (2,020) | 366 (373) | within 5% |
+| sustained 120 s, random | floor | 521.1 (one launch) | 537.3 | −3.0% | −3.3% | 1.503 (1.537) | 1,900 (1,781) | 344 (348) | within 5% |
+
+Busy core MHz is turbostat `Bzy_MHz` (perf APERF is not in the base event set); uncore and κ are perf.
+
+What the table shows:
+
+- **No configuration gains.** Every 56-core read sits 2.9–4.6% below 13 Dec. That is inside the 5% rule, but it is
+  consistent across seven configurations and their launch ranges do not overlap with 13 Dec. The two drift
+  controls moved by +0.1% and −0.4%, so the node did not drift. Day drift alone therefore does not explain the
+  read shift (derived). Calling it an effect of the floor is an inference: there is no way back to 800 MHz to test
+  it on the same day.
+- **Two configurations fall clearly.** In 42-core read (−15.6%) and Copy with constants (−9.4%), the busy cores now
+  run at 2.59 GHz, the 2.6 GHz maximum (13 Dec: 1.98 and 2.21 GHz), and the uncore lost 0.16–0.20 GHz. The 13 Dec
+  configurations that had given part of the budget to the uncore now give it to the cores. In every 56-core read
+  the cores are also 50–140 MHz faster and the uncore 0.03–0.05 GHz slower.
+- **The uncore trace changed shape.** On 13 Dec the 100 ms uncore trace of a 56-core launch wandered (read, random:
+  1.40–1.77 GHz; Copy, constants: phases of 1.8–1.9 GHz for seconds). Under the floor it is flat, at 1.50–1.52 GHz
+  (read, apart from one 0.2 s dip to 1.38) and 1.55–1.60 GHz (Copy, constants). The first 100 ms are unchanged (2.26–2.43 GHz, inside PL2). The
+  120 s sustained read is flat: last 20 s against seconds 2–22 −0.07%, and the uncore stayed at 1.47–1.50 GHz
+  throughout.
+- **The κ line holds.** Bytes per uncore cycle are within 2% of 13 Dec for every 56-core configuration (343–372 GB/s
+  per GHz); at 42 cores κ is 4.7% lower. Evaluated at each launch's own measured clock, the 13 Dec model range contains the 56-core reads
+  (read, random, 520.0 controller GB/s at 1.507 GHz: range 500–524). Copy is 0.3–0.4% above it. The
+  floor launches moved *along* the line, toward lower clocks, not off it. But they never reached 2.0 GHz, so the
+  extrapolation to 2.0–2.5 GHz is still untested.
+- **Idle cost.** At the start snapshot (0.2 s, idle) package power is 205 / 198 W against a median of 175 / 171 W
+  over the 13 Dec block starts: +30 / +27 W per package (measured). Every job on node 14 pays this while the floor
+  is set, whether or not it is memory-bound.
+
+How the PCU arbitrates between the floor and RAPL is not documented. One reading fits every row: with the floor
+set, the uncore no longer moves with demand inside the power budget. RAPL cuts it to one fixed level, and the cores
+take whatever power remains, up to their 2.6 GHz maximum. This is an interpretation of the counters, not something
+measured.
+
 ## 3. Analysis
 
 Code: `analysis/ceiling/launches.py` (reduction), `levers.py` (lever table), `model.py` (ceiling model), `gap.py`
@@ -695,6 +762,7 @@ A row is a hit only if every quantity in it hits.
 | --- | ---: | ---: | ---: | --- |
 | 1 (replicas, anchor) | 20 | 14 | 6 | scored with the reduction of sections 2.1–2.3 (October-comparable; median-pass "kernel" rates). With the useful-bytes reduction the opening random anchor (534.9 against 508–532) also misses: 13 / 20. December sits 0–2.5% above October where 1–5% below was expected; the 14-core read is now 23% clipped |
 | 2 (levers) | 32 of 34 | 12 | 20 | scored on useful GB/s although several rows say "kernel". Not scored: the consequence row of `mix` and the burst row "unclipped interval, P ≈ 25%" (a probability; the event did not occur) |
+| 3 (uncore floor) | 17 | 6 | 11 | evaluated in §4.1 |
 
 The phase-2 misses are not all narrow. Large ones:
 - burst, mechanism: the over-PL1 headroom went to the cores after idle (and only sometimes to the uncore in
@@ -706,5 +774,33 @@ The phase-2 misses are not all narrow. Large ones:
 
 The others miss range edges by 1–2%.
 
-No prediction was edited after its block ran: phase 1 frozen in `6f9f471`, phase 2 in `86c9b97`. The only later
+No prediction was edited after its block ran: phase 1 frozen in `6f9f471`, phase 2 in `86c9b97`, phase 3 in
+`3c28377`. The only later
 change is the phase-2 header time, corrected from "~18:10 UTC" to the commit time "17:47 UTC".
+
+### 4.1 Phase 3 (§1c) against `floor` (§2.13)
+
+| Row | Predicted | Measured | Score |
+| --- | --- | --- | --- |
+| uncore under load | ≥ 1.97 GHz in every 56-core launch (P ≈ 0.75); otherwise every row within 5% of 13 Dec | 1.50–1.62 GHz: the less likely branch. Its corollary missed in 2 of 15 rows (−9.4%, −15.6%) | miss |
+| package W, clipping | 345–352 W, ≥ 99% | 347.5–349.7 W, 100% | hit |
+| busy core MHz, 56-core read random | 1,200–1,600 | 1,903 (13 Dec 1,786): rose | miss |
+| 56-core read random, useful | 630–700 | 520.0–521.3 (sustained 521.1) | miss |
+| read constants, useful; uncore | 640–720; 2.00–2.15 GHz | 556.8–559.4; 1.60 GHz | miss |
+| Copy NT random / constants | 705–765 / 710–780 | 610.7 / 591.0 | miss |
+| Triad NT random | 690–750 | 557.9 | miss |
+| write-only NT (control) | within 5% of 499.3 | 497.2 (−0.4%) | hit |
+| 28 cores (control) | within 5% of 377.9; 2.0–2.2 GHz | 378.3; 2.03 GHz | hit |
+| 42 / 48 cores | 520–565 / 575–640 | 410.8 / 484.2 | miss |
+| best core count | 56; no count below within 5% | 56 (520.0); 48 at −6.9% | hit |
+| both sockets read / Copy, node | 1,260–1,400 / 1,420–1,540 | 1,052.0 / 1,207.5 | miss |
+| κ, 56-core read random | 310–355 | 344 | hit |
+| model test at 2.0 GHz | read 632–695, Copy 699–741 controller GB/s | not reached: the launches ran at 1.5–1.6 GHz; at their own clock the read is inside the model range and Copy 0.3–0.4% above | miss (as worded) |
+| sustained 120 s | ±2% late vs early; uncore ≥ 1.97 GHz; ≤ 68 °C; no stop | −0.07%; uncore 1.47–1.50 GHz; 59 °C; no stop | miss (uncore) |
+| 1 TB/s | no socket at 1,000 GB/s | best socket 610.7 useful | hit |
+| idle package W | +0–25 W per package | +30 / +27 W | miss, narrowly |
+
+Apart from the first row itself, nine of the ten misses follow from it: every bandwidth and clock row was written for the branch
+in which the floor holds (P ≈ 0.75), and the other branch happened. Of the rows that do not depend on that
+branch, the controls, κ, package power, best core count and 1 TB/s hit; idle power missed narrowly. What no branch
+predicted is that the floor would *lower* bandwidth: two configurations by 9–16%, and the 56-core reads by 2.9–4.6%.

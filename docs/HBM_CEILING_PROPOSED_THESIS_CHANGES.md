@@ -43,13 +43,18 @@ the mechanism, unsupported beyond 2.02 GHz:
 
 ## 3. `docs/FINAL_RESEARCH_SUMMARY.md`, open question "PL1 or uncore frequency changed independently of core count"
 
-**Proposed status.** *Partly answered without root (December 13).*
+**Proposed status.** *Partly answered (December 13 without root; December 14 with the administrators' uncore floor).*
 - What was measured:
   - transient windows above PL1, at 10 ms resolution;
   - traffic shapes at a fixed 350 W, which move the uncore by up to 0.2 GHz;
   - core counts, idle-core states and data patterns.
-- What remains: a direct change of PL1 or of the uncore floor. Both need the administrators (see
-  `docs/NODE14_ADMIN_NOTE.md`, ranked requests 1–2) or firmware.
+- What was measured on December 14: the uncore floor. The administrators set a 2.0 GHz uncore minimum. Under a
+  memory-bound load the PCU overrode it (1.50–1.62 GHz, 100% power clipping), and no configuration gained (−3% to
+  −16% useful GB/s; `docs/HBM_CEILING.md` §2.13). Proposed sentence: *"Raising the uncore minimum to 2.0 GHz did not
+  raise the clipped uncore clock: under the 350 W limit the PCU overrides the minimum and gives the power to the
+  cores instead."*
+- What remains: a direct change of PL1, which needs firmware, and a core-clock cap, which needs a cpufreq driver
+  (`docs/NODE14_ADMIN_NOTE.md`, request 2).
 
 ## 4. `docs/FINAL_RESEARCH_SUMMARY.md`, "Why sustained HBM bandwidth is lower than the advertised figure"
 

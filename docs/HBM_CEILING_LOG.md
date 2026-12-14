@@ -156,3 +156,22 @@ campaign ids are the directory names under `data/raw/nocap/`.
   so they act as in-block drift controls. The burst test is left out: the question is the steady state.
 - Predictions frozen in `docs/HBM_CEILING.md` §1c before submission. Main ones: clipping stays (PL1 binds), uncore
   holds ≥ 1.97 GHz with P ≈ 0.75, 56-core random read 630–700 useful GB/s, Copy 705–765, no socket at 1 TB/s.
+- 10:24 `floor` submitted (job 6110707, `flat-nocap_floor-20261214T102409Z`) after the predictions commit `3c28377`
+  was pushed. A fix went in just before it, in its own commit (`93d317f`): `model.estimate(target=...)` had
+  evaluated every form at 2.5 GHz whatever the target. No earlier table used another target, so no published number
+  changes, and the regenerated CSVs are byte-identical.
+- 10:35 COMPLETED in 10 min 38 s, 43 of 44 launches accepted (the 1.6 s calibration launch is rejected by design,
+  as on 13 Dec). The guard read 2000000 on both packages at the start, and the end snapshot reads it too. PL1
+  unchanged, no foreign job, hottest package 59 °C. Fetched and scrubbed (`scrub_raw.py --check` clean). What
+  remains in the raw files is the FQDN `hostname` (kept by the user's decision) and a kernel-thread name with the
+  filesystem label, as in the 13 Dec campaigns.
+- 10:50 Result: the floor is overridden under PL1. The uncore runs at 1.50–1.62 GHz at 42 or more reading cores, and
+  turbostat `UncMHz` agrees with the perf CHA clock. At idle it reads 1.98 GHz, at +27–30 W per package. No
+  configuration gains. The 56-core reads lose 2.9–4.6% with non-overlapping launch ranges while both controls stay
+  within 0.4%. 42-core read −15.6% and Copy with constants −9.4%, with the busy cores at their 2.6 GHz maximum. κ is
+  unchanged at 56 cores.
+- 10:55 Decision: no further job. The question asked (does the floor fix the clipping?) is answered: clipping
+  stays at 100% and the floor does not hold under load. Settings of 1.8 and 2.2 GHz would meet the same override.
+  The admin note now asks for the floor to be reverted (§5) and moves the core-clock cap to the top of the
+  software requests. Prediction scorecard for phase 3: 6/17 (§4.1), with most misses following from the
+  P ≈ 0.75 branch that did not happen.

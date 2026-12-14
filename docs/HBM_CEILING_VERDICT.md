@@ -1,7 +1,7 @@
 # Verdict: what holds one socket's HBM bandwidth at ~540 GB/s on node 14, and what 1 TB/s would take
 
 *Campaign of 2026-12-13 on node 14 (Xeon Max 9480 × 2, Flat + Quadrant): 14 blocks, 14 Slurm jobs, all COMPLETED,
-no launch rerun. Data, frozen predictions and per-block evaluation: [HBM_CEILING.md](HBM_CEILING.md). Decisions:
+no launch rerun. Phase 3 on 2026-12-14: one block under the 2.0 GHz uncore minimum set by the administrators. Data, frozen predictions and per-block evaluation: [HBM_CEILING.md](HBM_CEILING.md). Decisions:
 [HBM_CEILING_LOG.md](HBM_CEILING_LOG.md). Independent review and its resolution:
 [HBM_CEILING_REVIEW.md](HBM_CEILING_REVIEW.md). Figures: notebook 09.*
 
@@ -17,6 +17,10 @@ and Copy configurations, useful and controller bytes agree within 3%.*
 - **In every model form, 1 TB/s per socket needs three things together:** SNC4 clustering, Copy-shaped traffic,
   and an uncore clock of 2.1–2.4 GHz, which only a higher power limit can buy. Both the clustering mode and the power
   limit are firmware settings.
+- **The administrators' 2.0 GHz uncore minimum (14 Dec) does not get past PL1** (measured). The idle uncore sits at
+  2.0 GHz, but under load the PCU overrides the floor: the uncore runs at 1.50–1.62 GHz, clipping stays at 100%,
+  and no configuration gains. The 56-core reads lose 2.9–4.6% and two configurations lose 9–16%, while idle
+  packages draw about 30 W more.
 
 ## Best numbers (measured)
 
@@ -106,17 +110,47 @@ for a read. A mesh or HBM-device limit there would lower every value in the thir
 
 ![Gap bridge](../figures/09_hbm_ceiling/gap_waterfall.png)
 
+## Phase 3: the 2.0 GHz uncore minimum (14 Dec, measured)
+
+The administrators applied request 1 at its middle setting (`min_freq_khz` = 2000000 on both packages; PL1
+unchanged). One block reran the 13 Dec reference launches unchanged (job 6110707, 43 of 44 launches accepted;
+[HBM_CEILING.md](HBM_CEILING.md) §2.13).
+
+| | 13 Dec (800 MHz minimum) | 14 Dec (2.0 GHz minimum) |
+| --- | ---: | ---: |
+| 56-core read, random: useful GB/s | 535–543 | 520–521 |
+| uncore GHz / busy core MHz | 1.53–1.55 / 1,767–1,849 | 1.50–1.51 / 1,901–1,904 |
+| Copy NT: random / constants, useful GB/s | 610.7 / 652.3 | 610.7 / 591.0 |
+| 42-core read, random: useful GB/s (uncore GHz) | 486.5 (1.75) | 410.8 (1.55) |
+| both sockets, read / Copy, node useful GB/s | 1,092.0 / 1,237.4 | 1,052.0 / 1,207.5 |
+| package W, PCU power clipping | 348–350, 100% | 348–350, 100% |
+| idle package W (start snapshot) | ≈ 175 / 171 | 205 / 198 |
+
+- **The floor holds only where power allows.** At idle, and in the two configurations that already ran at ≥ 2.0 GHz
+  at 350 W (28 cores; write-only), the uncore reads 1.98–2.08 GHz. Every launch with 42 or more reading cores ran at
+  1.50–1.62 GHz (perf CHA clock; turbostat agrees).
+- **The power went to the cores instead.** Busy cores are 50–140 MHz faster in the 56-core reads, and at their
+  2.6 GHz maximum in the two configurations that lost most. The κ line itself holds (κ within 2% of 13 Dec at 56
+  cores): bandwidth moved *along* it, to a slightly lower clock.
+- **The 2.0–2.5 GHz extrapolation is still untested.** The uncore never reached 2.0 GHz under load, so this block
+  could not test the model above its measured range.
+- **Recommendation:** restore `min_freq_khz` to 800000 on both packages. The floor costs every job on the node
+  about 30 W per idle package and buys no bandwidth. Settings of 1.8 and 2.2 GHz are not worth a test: the PCU
+  overrides 2.0 GHz under the same limit.
+
+![Floor launches over the 13 Dec model](../figures/09_hbm_ceiling/bandwidth_vs_uncore_floor.png)
+
 ## What the administrators could still try
 
 All of these are OS-side and reversible. Details are in [NODE14_ADMIN_NOTE.md](NODE14_ADMIN_NOTE.md).
 
 | Rank | Request | Expected gain |
 | ---: | --- | --- |
-| 1 | Raise the uncore **minimum** clock for a 15-minute test | 0 if the PCU does not honour the floor under RAPL clipping; if it does, +17% to +29% for a read at a 2.0 GHz floor (model range), paid for with core clock |
-| 2 | A cpufreq driver with a core-clock cap | Unmeasured; the in-hand hint is +2% to +7% when the PCU itself lowered the cores from 2.6 to 2.0 GHz |
-| 3 | A read-only Node Manager check | None, but confirms that no platform cap sits below PL1 |
-| 4 | Releasing `cpu_dma_latency` | About 0 |
-| 5 | 1 GiB pages | ≤ 1.5% |
+| — | ~~Raise the uncore minimum~~: **tested 14 Dec at 2.0 GHz, overridden under PL1** | none; −3% to −16%, +30 W idle per package. Restore 800 MHz |
+| 1 | A cpufreq driver with a core-clock cap | Unmeasured; the in-hand hint is +2% to +7% when the PCU itself lowered the cores from 2.6 to 2.0 GHz. The floor block adds the converse: where the cores rose to 2.6 GHz, the uncore lost 0.16–0.20 GHz and bandwidth fell 9–16% |
+| 2 | A read-only Node Manager check | None, but confirms that no platform cap sits below PL1 |
+| 3 | Releasing `cpu_dma_latency` | About 0 |
+| 4 | 1 GiB pages | ≤ 1.5% |
 
 What only firmware can change:
 - **PL1.**

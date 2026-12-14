@@ -1,5 +1,11 @@
 # Node 14: HBM bandwidth is held by the 350 W package limit — what the OS side could still change
 
+**Update 2026-12-14: request 1 was tested at 2.0 GHz, and we ask for it to be reverted.** Write `800000` back to
+`min_freq_khz` of `package_00_die_00` and `package_01_die_00`. The PCU honours the 2.0 GHz minimum only when the
+package is under its power limit: at idle it sits at 1.98 GHz, at about 30 W more per package. Under a memory-bound
+load the uncore still runs at 1.50–1.62 GHz with 100% power clipping. The power goes to the cores instead, and HBM
+bandwidth fell 3–5% (56-core reads) and 9–16% (two configurations). See §5.
+
 *One page for the system administrators. Measurements of 2026-12-13 on node 14 (Xeon Max 9480 × 2, Flat +
 Quadrant, BIOS USE134F-7.10, microcode 0x2c0003e0). All readbacks used only the permitted `turbostat`, `perf stat`
 and `ipmitool sensor`; nothing was written to an MSR or to sysfs. Details: `docs/HBM_CEILING.md`.*
@@ -44,7 +50,7 @@ was not inspected.) The MSR and the counters below are the authoritative readbac
 
 | # | Request | Expected effect on one socket's HBM bandwidth | Basis | Confidence |
 | --- | --- | --- | --- | --- |
-| 1 | **Raise the uncore minimum** for a 15-minute test: write `min_freq_khz` = 1800000, then 2000000, then 2200000 under `/sys/devices/system/cpu/intel_uncore_frequency/package_0{0,1}_die_00/`, then restore 800000. We run one read and one Copy at each setting. | **0** if the PCU does not honour the floor under RAPL clipping. If it does (read, controller GB/s, model range of `docs/HBM_CEILING.md` §3.2, from 538 at 1.55 GHz): 1.8 GHz +7% to +16%; 2.0 GHz +17% to +29%; 2.2 GHz +27% to +42%, where the upper values exceed the 756 GB/s concurrency estimate. Copy-shaped traffic from 600 at 1.63 GHz: 2.0 GHz +16% to +23%. | bandwidth follows the uncore clock at 56 cores (measured 1.38–2.02 GHz); the power for a higher floor would come from the cores, which slow down; slower cores raised κ by 2–5% in the burst block, so κ is not expected to fall | low: whether the floor holds under clipping is unknown |
+| 1 (**tested 14 Dec at 2.0 GHz: no gain, revert**, §5) | **Raise the uncore minimum** for a 15-minute test: write `min_freq_khz` = 1800000, then 2000000, then 2200000 under `/sys/devices/system/cpu/intel_uncore_frequency/package_0{0,1}_die_00/`, then restore 800000. We run one read and one Copy at each setting. | **0** if the PCU does not honour the floor under RAPL clipping. If it does (read, controller GB/s, model range of `docs/HBM_CEILING.md` §3.2, from 538 at 1.55 GHz): 1.8 GHz +7% to +16%; 2.0 GHz +17% to +29%; 2.2 GHz +27% to +42%, where the upper values exceed the 756 GB/s concurrency estimate. Copy-shaped traffic from 600 at 1.63 GHz: 2.0 GHz +16% to +23%. | bandwidth follows the uncore clock at 56 cores (measured 1.38–2.02 GHz); the power for a higher floor would come from the cores, which slow down; slower cores raised κ by 2–5% in the burst block, so κ is not expected to fall | low: whether the floor holds under clipping is unknown |
 | 2 | **Load a cpufreq driver (`acpi-cpufreq`) and allow a core-clock cap** (`scaling_max_freq`, e.g. 1.6–2.0 GHz) for memory-bound jobs. | unmeasured; indication +2% to +7% | the only in-hand evidence: when the PCU itself lowered the cores from 2.6 to 2.0 GHz at the same uncore clock, the read rate rose 7% with constant data and 2% with random data. Steady-state cores already run at 1.6–2.1 GHz; a cap below 1.6 GHz is outside anything measured. | low |
 | 3 | **Read-only check of BMC / Node Manager power policy** (`ipmitool dcmi power reading`, `dcmi power get_limit`, any Node Manager policy). Not readable under our sudo rule. | 0 GB/s; it closes the question whether any platform cap sits below PL1 | the package sits exactly at PL1 = 350 W, which already explains the clip | high |
 | 4 | Release the `cpu_dma_latency` hold (tuned `hpc-compute` → a profile without `force_latency`) | ≈ 0 for full-socket jobs | ACPI exposes only C1, so there is no deeper state to enter. Idle neighbour cores in C1 already cost the readers less than spinning ones (−1% to −2%). | medium |
@@ -62,6 +68,27 @@ Not requested: an EPB change. It is already 0 (performance), and turbostat decod
 | HWP enable; deeper C-states (C6) in ACPI `_CST` | BIOS | none expected for full-socket bandwidth; partial-socket jobs only |
 
 Intel's "up to 1 TB/s" HBM figure is not reachable on this node as configured. No OS-side setting we can test
-moves the 350 W PL1. Requests 1 and 2 are the only software levers that could shift more of that fixed budget to
-the uncore. By our estimate, 1,000 GB/s per socket would need SNC4, Copy-shaped traffic and an uncore at 2.1–2.4 GHz
+moves the 350 W PL1. Requests 1 and 2 were the only software levers that could shift more of that fixed budget to
+the uncore; request 1 did not (§5). By our estimate, 1,000 GB/s per socket would need SNC4, Copy-shaped traffic and an uncore at 2.1–2.4 GHz
 together, which means a firmware change to the power limit.
+
+## 5. Result of request 1 (2026-12-14, measured)
+
+Setting as applied: `min_freq_khz` = 2000000 on both packages, read back by our job at its start and end. PL1 was
+unchanged. One 11-minute job reran the 13 Dec reference launches (job 6110707; `docs/HBM_CEILING.md` §2.13).
+
+| | 13 Dec (minimum 800 MHz) | 14 Dec (minimum 2.0 GHz) |
+| --- | ---: | ---: |
+| Uncore at idle (both packages) | 1.38–1.77 GHz | 1.98 GHz |
+| Package power at idle | ≈ 175 / 171 W | 205 / 198 W |
+| Uncore under a 56-core HBM read | 1.53–1.55 GHz | 1.50–1.51 GHz |
+| PCU power-limit cycles | 100% | 100% |
+| HBM read, one socket (useful GB/s) | 535–543 | 520–521 |
+| 42-core read; Copy with constant data | 486.5; 652.3 | 410.8; 591.0 |
+
+The PCU ranks PL1 above the uncore minimum: under the power limit, the minimum is not a floor. With it set, the
+uncore no longer rises with demand inside the 350 W budget, and the cores take the power instead (up to their
+2.6 GHz maximum). The intermediate settings in request 1 (1.8 and 2.2 GHz) are not worth testing for the same
+reason. Request 2 (a core-clock cap) is now the only software-side candidate. This run is consistent with it:
+wherever the cores ran faster, the uncore ran slower and bandwidth fell.
+
