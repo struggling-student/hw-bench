@@ -104,7 +104,7 @@ the observations consistent with a mode effect listed separately and labelled es
 - **One-domain DDR read with few readers depends on 4 CPU groups:** reportable as a measured observation, with no
   mechanism. On SNC4 (hbm13, three domains checked) a domain's 14 CPUs fall into groups {0–3}, {4–6}, {7–9},
   {10–13} (derived from `gsweep`, then checked on sets not used to find them). Three or four DDR readers in one group
-  read 39.7 GB/s; spread over the groups, four read 64.0–64.2 (1.61×). One reader reads 19.0–19.8 on every CPU, and
+  read 39.7 GB/s; spread over the groups, four read 64.0–64.2 (1.62×). One reader reads 19.0–19.8 on every CPU, and
   HBM readers do not show it. So the 1–7-core DDR curve (19.4 / 37.4 / 39.8 / 39.8 / 52.4 / 64.6 / 68.2 GB/s on CPUs
   0 … k − 1) is the curve of one placement. Proposed wording: "on SNC4, DDR reads with 3–8 cores per domain depend on
   which cores read: 4 cores read 39.7 GB/s packed in one CPU group and 64 GB/s spread over four; the shared resource

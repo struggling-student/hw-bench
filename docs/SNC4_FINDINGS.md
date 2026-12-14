@@ -130,7 +130,7 @@ Two kinds of statement appear below:
       - q6's 1–4 is 3 + 1 (56.1);
       - q9's 10–13 is one full group (39.1).
     - **Consequence.** For DDR reads with 3–8 cores on a domain, placing the readers over the groups is worth up to
-      1.61 × (4 readers: 64.2 against 39.7). With many readers per domain it stops mattering (14 cores 67.3, the
+      1.62 × (4 readers: 64.2 against 39.7). With many readers per domain it stops mattering (14 cores 67.3, the
       2-channel ceiling). HBM readers do not show it.
     - **Why is not measured.** The records do not hold the CPUs' positions on the mesh. That each group shares one
       resource that limits DDR reads to about 40 GB/s (13.2 GB/s a core with 3 readers) is a hypothesis (e); so is
