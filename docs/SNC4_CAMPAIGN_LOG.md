@@ -531,11 +531,32 @@ Totals unchanged: 15 held, 6 partly held, 11 failed, 8 inconclusive.
   chase's memory (HBM instead of DDR), and the chase's domain (CPU 14 on s0d1's own DDR). Two controls: q1's case and
   q6's case, repeated in the same job.
 - 18:40 G18–G21 frozen in TWO_MODES.md §3.3.
+- 18:41 submitted `gddr` from `hw-bench-gstage` at `9ffc917` (node idle, no job of anyone on it): job **6113713**,
+  campaign `snc4-twomodes_gddr-20261214T174117Z`, limit 40 min.
+- 18:45 rating code for the block (`q1d_table`, G18–G21) committed (`4a86afd`) while the job ran, before any of its
+  data were seen.
+
+### gddr (job 6113713, 18:41–18:49, `COMPLETED`)
+
+- 24/24 launches accepted, none rejected, nothing rerun. Fetched at 18:54 with `fetch_two_modes.sh` (2 files
+  scrubbed). A hand check of the raw tree found only the node's FQDN and the partition name, as in the earlier
+  blocks; no account, user or path.
+- Node state: Flat SNC4, uncore `min_freq_khz` 800000 on both packages (the 2.0 GHz floor of hbm14 is not on hbm13).
+  Anchor 700.1 GB/s, 1.005 × the q3a anchor, inside the earlier range (694–702).
+- Controls: q1's 0–3 case 39.6 against 39.8 (0.996 ×), q6's 1–4 + chase case 56.3 against 56.1 (1.003 ×).
+- Result (`q1d.csv`): CPUs 1–4 alone 56.6 GB/s, CPUs 0–3 39.6, CPUs 10–13 39.7. A chase on CPU 4 beside 0–3: 39.8.
+  An HBM chase beside 1–4: 56.7. A DDR chase on CPU 14 (s0d1) beside 0–3: 39.8. The CPU set, not the chaser, decides.
+  G18 failed, G19 failed, G20 held, G21 held. Totals now 44: 17 held, 6 partly held, 13 failed, 8 inconclusive.
+- Lead's check of the reading: uncore clock 2.49–2.50 GHz and package 253–260 W in every case, controller rate equal
+  to useful rate, so neither the clock nor the accounting separates the sets. HBM readers do not show it (74.3 on
+  0–3, 74.6 on 1–4), so the 0–3 cores are not slow readers in general. The cause is not measured; the records hold no
+  mesh positions. Not claimed: any mechanism. Follow-up listed in SNC4_FINDINGS: a per-core and core-pair DDR sweep
+  over one domain, and the same sets on Quadrant.
 
 ## Jobs
 
 All on cresco8-hbm13, exclusive, times from `sacct` (2026-12-13, local time). Staged from `hw-bench-stage` at `6c5eced`
-(q-blocks) and `hw-bench-gstage` at `65a670a` (gap blocks).
+(q-blocks) and `hw-bench-gstage` at `65a670a` (gap blocks) and `9ffc917` (`gddr`, 2026-12-14).
 
 | Job | Block | Campaign | Start–end | Elapsed s | Launches accepted | Note |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -553,4 +574,5 @@ All on cresco8-hbm13, exclusive, times from `sacct` (2026-12-13, local time). St
 | 6101259 | gtile | `snc4-twomodes_gtile-20261213T194154Z` | 20:42–21:03 | 1272 | 66/66 | |
 | 6101264 | gplace | `snc4-twomodes_gplace-20261213T200437Z` | 21:04–21:16 | 681 | 36/36 | |
 | 6101267 | ghybrid | `snc4-twomodes_ghybrid-20261213T201714Z` | 21:17–21:29 | 695 | 33/33 | |
-| | **total** | 14 jobs | | **11,679 (3.24 node-h)** | **594/594** | |
+| 6113713 | gddr | `snc4-twomodes_gddr-20261214T174117Z` | 2026-12-14 18:41–18:49 | 487 | 24/24 | diagnostic (D6), staged at `9ffc917` |
+| | **total** | 15 jobs | | **12,166 (3.38 node-h)** | **618/618** | |

@@ -101,9 +101,12 @@ the observations consistent with a mode effect listed separately and labelled es
 
 ## 9. New observations with no thesis counterpart (proposed as a short SNC4 section or an appendix)
 
-- **One-domain DDR read step:** do not report yet. 19.4 / 37.4 / 39.8 / 39.8 / 52.4 / 64.6 / 68.2 GB/s for 1–7 cores
-  (m), the same with 4 KiB pages, but 4 readers on other CPUs next to a pointer chaser read 56.1 GB/s (q6), so it is
-  not yet known whether this is a hardware effect.
+- **One-domain DDR read depends on the CPU set:** reportable as an observation, without a mechanism. Four readers on
+  one domain's DDR read 39.6 GB/s on CPUs 0–3 and 39.7 on CPUs 10–13, but 56.6 on CPUs 1–4 (m, `gddr`, 3 launches
+  each). A pointer chaser beside them changes nothing. Four HBM readers read the same on 0–3 and 1–4 (74.3 and 74.6).
+  So the 1–7-core curve (19.4 / 37.4 / 39.8 / 39.8 / 52.4 / 64.6 / 68.2 GB/s on CPUs 0 … k − 1) is one CPU set's
+  curve, not "k cores". Proposed wording: "on SNC4 the DDR rate of 4 cores of one domain depends on which cores
+  (1.43× between two sets); the cause was not identified". Not for the thesis until a per-core sweep maps the sets.
 - **Hybrid interference:** DDR readers that saturate their domain's 2 channels slow the HBM readers of the same
   domain to 0.41–0.85× (m). Neither power nor placement explains it; the mechanism is estimated.
 - **Hybrid split:** on one unclipped domain 12 HBM + 2 DDR cores read 1.07× HBM-only (m); under the socket clip no

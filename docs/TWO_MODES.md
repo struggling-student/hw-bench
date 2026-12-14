@@ -1,7 +1,7 @@
 # Two memory modes: Quadrant and SNC4 under one protocol
 
 Status: **SNC4 data in, evaluated in section 5** (2026-12-13); predictions in sections 3, 3.1 and 3.2 unchanged
-since they were frozen. Section 3.3 (diagnostic `gddr`, 2026-12-14) frozen before its block runs; not yet evaluated. This document gives the questions, the predictions written before the data they
+since they were frozen. Section 3.3 (diagnostic `gddr`, 2026-12-14) frozen before its block ran; evaluated in section 5 too. This document gives the questions, the predictions written before the data they
 rate (section 3 before any two-mode launch; 3.1 after the smoke data and 3.2 after the q1 data, see 5.6), and (section 4) the blocks to run in order with their stop conditions. Section 5 evaluates the
 predictions once the data exist. A "no" is a valid answer.
 
@@ -249,9 +249,10 @@ local DDR node (13, plus one for a node with CPUs and one for a lower-numbered n
 
 ## 5. Evaluation
 
-Written after the data, from `data/processed/two_modes/predictions.csv` (notebook 08 at `f7b625b`). Sections 3, 3.1 and
-3.2 are unchanged. SNC4 data: the blocks of 2026-12-13 on cresco8-hbm13 listed in `configs/two_modes.json` (8 measurement
-blocks and 3 gap blocks, 576 result launches, all accepted; the drift anchor stayed within ±1.1% of its median). No
+Written after the data, from `data/processed/two_modes/predictions.csv` (notebook 08 at `20ae97a`). Sections 3, 3.1,
+3.2 and 3.3 are unchanged. SNC4 data: the blocks on cresco8-hbm13 listed in `configs/two_modes.json`, 8 measurement
+blocks and 3 gap blocks of 2026-12-13 and the `gddr` diagnostic of 2026-12-14 (600 result launches, all accepted; the
+drift anchor stayed within ±1.1% of its median, 694–702 GB/s over the 12 blocks). No
 Quadrant block ran (deviation D1 in `SNC4_CAMPAIGN_LOG.md`): every Quadrant half is rated against the reference table
 `analysis/two_modes/quadrant_reference.csv` (cresco8-hbm14, October–December), or not at all.
 
@@ -271,9 +272,9 @@ Quadrant block ran (deviation D1 in `SNC4_CAMPAIGN_LOG.md`): every Quadrant half
 
 ### 5.2 Totals
 
-40 predictions: 15 held, 6 partly held, 11 failed, 8 inconclusive.
+44 predictions: 17 held, 6 partly held, 13 failed, 8 inconclusive.
 Frozen campaign predictions P1a–P8: 6 held, 5 partly held, 4 failed, 8 inconclusive.
-Gap predictions G1–G17: 9 held, 1 partly held, 7 failed, 0 inconclusive.
+Gap predictions G1–G21: 11 held, 1 partly held, 9 failed, 0 inconclusive.
 
 ### 5.3 Campaign predictions (section 3)
 
@@ -303,7 +304,7 @@ Gap predictions G1–G17: 9 held, 1 partly held, 7 failed, 0 inconclusive.
 | P7 | **failed** | random below constants: q7_read_hbm_k08_d4_spread_const +2.6%, q7_read_hbm_k14_d1_const +0.4%, q7_read_hbm_k14_d4_const +4.9% | SNC4 half failed: no difference (within 5%, random lower by less) in q7_read_hbm_k08_d4_spread_const, q7_read_hbm_k14_d1_const, q7_read_hbm_k14_d4_const; the Quadrant half needs a Quadrant block (the reference holds only the prior it was built from) |
 | P8 | held | top-group share s0.0 DDR 100%, s0.1 DDR 100%, s0.2 DDR 100%, s0.3 DDR 100%, s0.0 HBM 100%, s0.1 HBM 100%, s0.2 HBM 100%, s0.3 HBM 100%; groups disjoint | ≥ 90% in disjoint groups |
 
-### 5.4 Gap predictions (sections 3.1 and 3.2)
+### 5.4 Gap predictions (sections 3.1, 3.2 and 3.3)
 
 | Id | Verdict | Measured | Why |
 | --- | --- | --- | --- |
@@ -322,8 +323,12 @@ Gap predictions G1–G17: 9 held, 1 partly held, 7 failed, 0 inconclusive.
 | G13 | held | 48 GiB 692 GB/s vs 8 GiB 692; ratio 1.000 | inside the range |
 | G14 | **failed** | h = 12: 237 GB/s = 1.066 ×, h = 13: 231 GB/s = 1.041 × HBM-only 222 | outside 0.90–1.00 |
 | G15 | held | h = 7: 0.749, h = 10: 0.764, h = 12: 0.960, h = 13: 0.997 × anchor 696 GB/s | no split beats the anchor by 5% |
-| G16 | **failed** | k = 2: 37.4, k = 3: 39.8, k = 4: 39.8, k = 5: 52.4, k = 6: 64.6, k = 7: 68.2 GB/s (saturation 68.2); per core k = 2 18.7, k = 4 9.9; added per core to k = 5 +12.6, to k = 6 +12.2 GB/s; the q6 neighbour set (4 readers on CPUs 1–4 plus a chaser on CPU 0) reads 56.1, so the step is not a function of the reader count alone; mechanism and harness role unexplained | per-core step +12.6/+12.2 against about 10 (8–12, set before ghybrid) |
-| G17 | held | k = 4 THP off 40 [39–40] GB/s against q1's 40 [40–40] GB/s; ratio 0.997; the q6 neighbour set (4 readers on CPUs 1–4 plus a chaser on CPU 0) reads 56.1, so the step is not a function of the reader count alone; mechanism and harness role unexplained | within 5%: the step does not depend on the page size |
+| G16 | **failed** | k = 2: 37.4, k = 3: 39.8, k = 4: 39.8, k = 5: 52.4, k = 6: 64.6, k = 7: 68.2 GB/s (saturation 68.2); per core k = 2 18.7, k = 4 9.9; added per core to k = 5 +12.6, to k = 6 +12.2 GB/s; the q6 neighbour set (4 readers on CPUs 1–4 plus a chaser on CPU 0) reads 56.1, so the step is not a function of the reader count alone; gddr: the same 4 readers on CPUs 1–4 alone read 56.6 and CPUs 0–3 39.6, so the CPU set, not the chaser, sets the rate (G18, G19); its mechanism is not measured | per-core step +12.6/+12.2 against about 10 (8–12, set before ghybrid) |
+| G17 | held | k = 4 THP off 40 [39–40] GB/s against q1's 40 [40–40] GB/s; ratio 0.997; the q6 neighbour set (4 readers on CPUs 1–4 plus a chaser on CPU 0) reads 56.1, so the step is not a function of the reader count alone; gddr: the same 4 readers on CPUs 1–4 alone read 56.6 and CPUs 0–3 39.6, so the CPU set, not the chaser, sets the rate (G18, G19); its mechanism is not measured | within 5%: the step does not depend on the page size |
+| G18 | **failed** | 1–4 alone 56.6 GB/s = 1.427 ×, 10–13 alone 39.7 GB/s = 1.002 × the 0–3 control 39.6 | a placement differs from CPUs 0–3 by 5% or more: the CPU set matters |
+| G19 | **failed** | 1–4 with a DDR chase on CPU 0 56.3 GB/s = 1.420 ×; 0–3 with a DDR chase on CPU 4 39.8 = 1.003 × the 0–3 control 39.6 | the q6 control lifts, but the chase moved to CPU 4 does not lift CPUs 0–3 by 20% |
+| G20 | held | 1–4 with an HBM chase on CPU 0 56.7 GB/s against 1–4 alone 56.6; ratio 1.001 | an HBM chase does not lift the readers |
+| G21 | held | 0–3 with a chase on CPU 14 (s0d1's DDR) 39.8 GB/s against the 0–3 control 39.6; ratio 1.004 | a chase on another domain's DDR does not lift the readers |
 
 ### 5.5 What the failures say
 
@@ -341,15 +346,20 @@ Gap predictions G1–G17: 9 held, 1 partly held, 7 failed, 0 inconclusive.
   domains crossing at once fall to 0.38–0.47 ×, and a socket bound to one HBM node reads 123 GB/s.
 - **G14**: on an unclipped domain a small DDR share adds rate (1.07 ×); under the socket clip (G15, held) it does not.
 - **G16**: the per-core drop between k = 2 and 4 is there, but each added core gives 12.4 GB/s, not about 10. The
-  k = 3/5/6 ranges were frozen after q1 had measured k = 2, 4 and 7, so their holding is weak support. In q6, 4 DDR
-  readers on CPUs 1–4 next to a chaser read 56.1 GB/s, against 39.8 for 4 readers on CPUs 0–3 (`q1c_context.csv`),
-  so the step is not explained by the reader count, and its cause, hardware or setup, is open.
+  k = 3/5/6 ranges were frozen after q1 had measured k = 2, 4 and 7, so their holding is weak support. The "step"
+  is not a function of the reader count: `gddr` (G18, G19) traces it to the CPU set.
+- **G18, G19**: four DDR readers alone on CPUs 1–4 read 56.6 GB/s, 1.43 × CPUs 0–3 (39.6) and CPUs 10–13 (39.7). A
+  dependent-load chase beside them changes nothing (on CPU 4 beside 0–3: 1.003 ×; G20 and G21 held, the HBM and
+  other-domain chases within 0.5%). q6's 56.1 was the CPU set, not the chase. The two controls repeated q1 and q6 within
+  0.4%. Uncore clock and controller rate do not differ between the sets; what makes (1, 2, 3, 4) faster is not
+  measured (the records do not hold the CPUs' mesh positions).
 
 ### 5.6 Deviations and timeline
 
-D1–D5 in `SNC4_CAMPAIGN_LOG.md`: SNC4 only, no same-week Quadrant block; the smoke wall-time model recalibrated and
+D1–D6 in `SNC4_CAMPAIGN_LOG.md`: SNC4 only, no same-week Quadrant block; the smoke wall-time model recalibrated and
 smoke rerun; four gap blocks with predictions frozen in §3.1; the slide template's location and build tool; the Q1c
-diagnostic with G16 and G17 frozen in §3.2. Freeze times, from the commits:
+diagnostic with G16 and G17 frozen in §3.2; the `gddr` diagnostic block with G18–G21 frozen in §3.3. Freeze times,
+from the commits:
 - §3: 2026-12-12, before any two-mode launch.
 - §3.1 (`70ad2e5`, 18:08): after the smoke rerun data (`c0165bd`, 18:06) and while q3a was running; before any gap
   block ran.
@@ -358,3 +368,5 @@ diagnostic with G16 and G17 frozen in §3.2. Freeze times, from the commits:
   (21:29). A rule change at 21:46 (`e533bbe`) that rated G16 partly held was post-hoc and was reverted after the
   independent review; the rating above uses the 20:53 rule. A fix at 21:33 (`2f92e77`) stops the step count at the
   saturation rate; it corrects a counting bug and does not change the verdict.
+- §3.3 (`9ffc917`, 2026-12-14 18:40): after all of 2026-12-13's data, before `gddr` was submitted (18:41, job 6113713).
+  Its rating code (`4a86afd`) was committed at 18:45, while the job ran and before its data were fetched (18:54).

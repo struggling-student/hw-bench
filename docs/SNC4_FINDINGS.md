@@ -1,11 +1,11 @@
-# SNC4 findings (cresco8-hbm13, 2026-12-13)
+# SNC4 findings (cresco8-hbm13, 2026-12-13, and the gddr diagnostic of 2026-12-14)
 
 What the SNC4 campaign found, ordered from most to least certain. Labels: measured (m), derived (d), estimated (e).
-The data are 11 result blocks and 3 smoke blocks:
-- 594 of 594 launches accepted;
-- 14 exclusive jobs, 3.24 node-hours;
-- every block opens with the drift anchor (56-core HBM read on socket 0), which stayed at 694–705 GB/s (block medians) all day,
-  within ±1.1% of its median.
+The data are 12 result blocks and 3 smoke blocks:
+- 618 of 618 launches accepted;
+- 15 exclusive jobs, 3.38 node-hours (3.24 on 2026-12-13, 0.14 for `gddr` on 2026-12-14);
+- every block opens with the drift anchor (56-core HBM read on socket 0), which stayed at 694–705 GB/s (block medians) on
+  both days, within ±1.1% of its median (`gddr`: 700.1).
 
 Campaign ids are in `configs/two_modes.json`. The run is in `SNC4_CAMPAIGN_LOG.md`, the prediction ratings in
 `TWO_MODES.md` §5, and the tables in `data/processed/two_modes/` (notebook 08).
@@ -81,7 +81,7 @@ Two kinds of statement appear below:
   differ, so read it as consistency, not identity.
 - Socket 1's four domains read 220–227 GB/s, like socket 0's 220–228 (block medians; G1 held).
 
-## 5. DDR per domain is 2 channels, with a step at 2–4 cores (within SNC4)
+## 5. DDR per domain is 2 channels; at 4 cores the rate depends on which CPUs read (within SNC4)
 
 - One domain's DDR saturates at 67–68 GB/s (m) from 7 cores, about a quarter of Quadrant's 8-channel socket DDR (262–268 GB/s at saturation). Four domains give
   267 GB/s, the socket's DDR.
@@ -93,14 +93,31 @@ Two kinds of statement appear below:
   - **But the campaign contradicts it.** In q6, 4 DDR readers on CPUs 1–4 of the same domain, next to a pointer
     chaser on CPU 0, read 56.1 GB/s (same 2 GiB per member, same policy and kernel); 4 readers on CPUs 1–4 reading the
     neighbour tile's DDR, with the chaser, read 51.8. 4 readers on CPUs 0–3 (q1), on CPUs 10–13 (q9 h = 10) and per domain in q3b read
-    39.1–39.8. So the step is not a function of the reader count alone. Whether it is the hardware, the CPU set or
-    the harness is not established; a run of 4 readers on CPUs 1–4 alone, and on CPUs 0–3 with an idle chaser, would
-    decide it.
+    39.1–39.8. So the step is not a function of the reader count alone.
+  - **The diagnostic `gddr` (2026-12-14, G18–G21 frozen in TWO_MODES §3.3) settles what it is: the CPU set, not the
+    chaser** (`q1d.csv`, m, 3 launches each, all accepted).
+    - 4 readers alone on CPUs 1–4 read 56.6 GB/s: 1.43 × CPUs 0–3 (39.6) and CPUs 10–13 (39.7).
+    - A chase beside the readers changes nothing. On CPU 4 beside 0–3 the readers stay at 39.8; a chase on HBM, or
+      on the next domain's DDR, moves them by under 0.5%. G18 and G19 failed; G20 and G21 held.
+    - Both controls repeated the earlier values within 0.4% (q1's 0–3 at 39.6 against 39.8; q6's set at 56.3
+      against 56.1), so the day-to-day repeatability is not in question.
+    - Uncore clock (2.49–2.50 GHz), package power (253–260 W, unclipped) and controller bytes (equal to useful
+      bytes) do not separate the sets.
+    - The effect is on DDR only. 4 HBM readers read 74.3 GB/s on CPUs 0–3 (q3) and 74.6 on CPUs 1–4 (q6, beside a
+      chase; that the chase changes nothing is measured for DDR readers and assumed here). So CPUs 0–3 are not slow
+      readers in general; their DDR reads stop near 40 GB/s.
+    - **Consequence.** The per-domain DDR rate at partial core counts holds for the CPU ids it names, not for "k
+      cores". The Q1c curve (k = 1 … 7 on CPUs 0 … k − 1) is one such set. The Quadrant spread layouts use the same
+      ids, so the cross-mode references are like for like.
+    - **Why is not measured.** The records do not hold the CPUs' positions on the mesh, so a path or placement
+      explanation is a hypothesis (e). A single-core and core-pair sweep over one domain's 14 CPUs on DDR would map
+      which sets are capped.
   - Little's law (e), assuming constant lines in flight per core and calibrated on the measured 104 ns idle latency
     at k ≤ 2 (so k ≤ 2 gives about 104 by construction), puts the effective latency at 184–203 ns from k = 4 on. The
     q6 neighbours (4 readers at 56.1 GB/s, chaser latency 214 ns) do not fit that assumption, so this is a reading,
     not a mechanism.
-  - **Mechanism not identified.** Prefetch throttling and controller page policy are candidates (e).
+  - **Mechanism not identified.** Prefetch throttling and controller page policy were candidates (e); a cause that
+    depends on which CPUs read, with the same memory and the same count, makes a controller-side policy less likely.
   - G16 failed: the drop holds, but the per-core increment is 12.4 against "about 10" (8–12, set after q1 and before the ghybrid data).
     A post-hoc reading that rated it "partly held" was reverted after the independent review. The k = 3/5/6 ranges
     were frozen after q1 had measured k = 2, 4 and 7, so their holding is weak support.
@@ -189,15 +206,16 @@ Least certain:
    observations are consistent with a mode effect but none decides it, and the per-cycle argument had to be withdrawn.
 2. **The mechanism of the hybrid interference** (section 6). The effect is measured and repeated; the queue-occupancy
    reading has no counter behind it.
-3. **The DDR step at 2–4 cores** (section 5). It is repeatable within q1, Q1c, q3b and q9, but q6 reads 56 GB/s
-   with 4 readers on other CPUs next to a chaser, so even whether it is a hardware effect is open.
+3. **Why 4 DDR readers on CPUs 1–4 read 1.43 × what they read on CPUs 0–3 or 10–13** (section 5). That it is the
+   CPU set and not the chaser is now measured (`gddr`); the cause is not, because the records do not hold the
+   CPUs' mesh positions.
 
 ## Quadrant runs needed
 
-124 distinct SNC4 cases have no same-protocol Quadrant counterpart, and 46 more have only a one-launch reference
-(`comparison.csv`). 25 of the 124 are cross-tile roles, which have no Quadrant analogue. For 79 the run needed is in
-`analysis/two_modes/quadrant_reference.csv` (column `needed_quadrant_run`); the 45 gap-block cases are not listed
-there. By value, most valuable first:
+132 distinct SNC4 cases have no same-protocol Quadrant counterpart, and 46 more have only a one-launch reference
+(`comparison.csv`). 8 of the 132 are the `gddr` diagnostic (its anchor and 7 cases); 25 are cross-tile roles, which have no Quadrant analogue. For 79 the run needed is in
+`analysis/two_modes/quadrant_reference.csv` (column `needed_quadrant_run`); the 45 gap-block cases and the 8 `gddr` cases are not
+listed there. By value, most valuable first:
 
 1. **hbm13 back in Quadrant, anchor + Q3 at 56 cores + Q5 + Q6 idle.** This is the only run that removes the node
    confound behind every cross-mode GB/s and latency difference (section 9). It needs the node reconfigured (BIOS),
@@ -214,5 +232,7 @@ there. By value, most valuable first:
 6. **Q11 spill** has no direct analogue (Quadrant's HBM node is 64 GiB). A 70 GiB `--preferred` on one socket would
    show where Quadrant spills.
 
-Not a Quadrant run, but needed before the DDR step is reported anywhere: on hbm13 in SNC4, 4 DDR readers on CPUs 1–4
-alone, and on CPUs 0–3 with an idle pointer chaser on CPU 4 (one short block, under 5 min).
+The SNC4 DDR diagnostic listed here before has run (`gddr`, 2026-12-14, job 6113713, 8 min). Its open follow-up,
+not a Quadrant run: a single-core and core-pair DDR sweep over one domain's 14 CPUs, to map which CPU sets are capped
+near 40 GB/s. The same 4-reader sets on Quadrant (same CPU ids) would show whether the CPU-set effect depends on the
+mode.
