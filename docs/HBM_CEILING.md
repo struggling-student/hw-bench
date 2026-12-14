@@ -1,6 +1,6 @@
 # HBM ceiling on node 14: is anything left between ~560 GB/s and "up to 1 TB/s"?
 
-Status: complete (2026-12-13; analysis corrected after the independent review, [HBM_CEILING_REVIEW.md](HBM_CEILING_REVIEW.md)). Campaign log: [HBM_CEILING_LOG.md](HBM_CEILING_LOG.md).
+Status: phases 1–2 complete (2026-12-13; analysis corrected after the independent review, [HBM_CEILING_REVIEW.md](HBM_CEILING_REVIEW.md)); phase 3, the 2.0 GHz uncore floor set by the administrators, in progress (2026-12-14, §1c). Campaign log: [HBM_CEILING_LOG.md](HBM_CEILING_LOG.md).
 Verdict (written at the end): [HBM_CEILING_VERDICT.md](HBM_CEILING_VERDICT.md).
 
 **Question.** Intel's Xeon Max overview quotes "up to 1 TB/s" of HBM bandwidth per socket. One socket of
@@ -105,6 +105,57 @@ Decision rule for "a lever moves the ceiling": the configuration's useful GB/s e
 (56-core read, random; or the same kernel at 56 cores) by more than 5%, with non-overlapping launch ranges, and the
 change is consistent with its controller GB/s. A gain in controller bytes without useful bytes is reported but is not
 a ceiling gain.
+
+## 1c. Predictions, phase 3: the 2.0 GHz uncore floor (frozen 2026-12-14, before the `floor` block ran)
+
+**Change under test.** On 2026-12-14 the administrators set the uncore minimum of both packages of node 14 to
+2.0 GHz (`min_freq_khz` = 2000000 in `intel_uncore_frequency/package_0{0,1}_die_00`, up from 800000). This is
+admin request 1 of [NODE14_ADMIN_NOTE.md](NODE14_ADMIN_NOTE.md) at its middle setting. PL1 (350 W, locked) is not
+changed. The `floor` block reruns the 350 W reference launches unchanged: the same functions, labels and lengths as
+`anchor`, `mix`, `cores` and `tiers`, in one rotation of 3 repeats, then the 120 s sustained random read. The block
+refuses to start unless both packages read 2000000, and it records that readback.
+
+**Baselines.** Every comparison is with the same configuration on 2026-12-13 (§2, corrected reduction of §2.12).
+The day-to-day level is 5%, and day drift cannot be separated from the floor: there is no way back to an 800 MHz
+minimum without root. Two configurations whose uncore already ran at or above 2.0 GHz at 350 W serve as in-block
+controls for drift: 28 cores (2.00 GHz) and NT write-only (2.08 GHz).
+
+**Expected mechanism.** PL1 still binds, so the package stays at 350 W and the PCU keeps clipping for power. If the
+PCU honours the floor under the power limit, the uncore runs at ≥ 2.0 GHz, and the power it needs is taken from the
+cores, whose clock falls. Bandwidth then follows the κ line of §3.2 to 2.0 GHz. If the PCU overrides the floor under
+PL1, nothing changes.
+
+Model values at 2.0 GHz from the 13 Dec points (`model.estimate(..., target=2.0)`, controller GB/s, estimated):
+
+| Fit | Read | Copy NT |
+| --- | --- | --- |
+| launch κ | 695 | 741 |
+| burst κ | 663 | 716 |
+| burst least squares, constants / random | 632 / 640 | 699 / – |
+
+| Configuration (socket 0 unless stated) | Quantity | Prediction | Basis | Confidence |
+| --- | --- | --- | --- | --- |
+| all 56-core launches | uncore GHz (perf, steady) | ≥ 1.97 in every accepted launch; P ≈ 0.75. Otherwise (P ≈ 0.25) the PCU overrides the floor under PL1, and every row below collapses to "within 5% of 13 Dec" | floor written through the documented sysfs interface; how the PCU ranks it against RAPL is undocumented | medium |
+| all launches | package W, PCU power-clip share | 345–352 W; ≥ 99% clipped (**the floor does not remove the clipping**: PL1 is unchanged) | PL1 350 W locked | high |
+| 56-core read, random | busy core MHz | 1,200–1,600 (13 Dec 1,786); the uncore's extra power comes out of the cores | 350 W shared budget | medium |
+| `anchor` / `mix` / `cores` 56-core read, random | useful GB/s | 630–700 (+17–30% on 535–543); controller GB/s in the same direction | read model range at 2.0 GHz | medium |
+| `anchor` / `mix` read, constants | useful GB/s | 640–720 (+10–24% on 573–584); uncore 2.00–2.15 GHz | κ 350 at 1.64–1.65 GHz | medium |
+| `mix` Copy 1:1 NT, random / constants | useful GB/s | 705–765 / 710–780 (+15–25% / +9–20% on 610.7 / 652.3) | Copy model range, useful/ctrl 1.02 | medium |
+| `mix` Triad 2:1 NT, random | useful GB/s | 690–750 (+21–31% on 571.8) | κ 368 at 1.53 GHz | medium |
+| `mix` write-only NT | useful GB/s | within 5% of 499.3 (control: uncore already 2.08 GHz) | 13 Dec | high |
+| `cores` 28 close | useful GB/s; uncore | within 5% of 377.9; 2.0–2.2 GHz (control) | 13 Dec at 2.00 GHz | high |
+| `cores` 42 / 48 close | useful GB/s | 520–565 / 575–640 (on 486.5 / 509.7) | κ to 2.0 GHz, capped by 13.5 GB/s per core | medium |
+| `cores` | best core count | 56 (no count below 56 within 5% of it) | every count now runs the same uncore clock, so more lines in flight wins | medium |
+| `tiers` both sockets, read / Copy NT, random | useful GB/s, node total | 1,260–1,400 / 1,420–1,540 (on 1,092 / 1,237) | 2 × one socket | medium |
+| 56-core read, random | κ (controller GB/s per uncore GHz) | 310–355 (13 Dec 347) | burst least squares gives 314 at 2.0 GHz, launch κ 347 | medium |
+| model test | 56-core read random and Copy random, controller GB/s | inside the 2.0 GHz model range above (read 632–695, Copy 699–741); a point outside it by more than 5% refutes the κ-line extrapolation | §3.2 | medium |
+| sustained 120 s, random | stability | median of the last 20 s within ±2% of seconds 2–22; uncore ≥ 1.97 GHz throughout; package ≤ 68 °C; no thermal stop | 13 Dec sustained (60 °C at 350 W; package power does not change) | high |
+| every configuration | 1 TB/s | no socket reaches 1,000 GB/s, useful or controller; Quadrant would still need 2.7–3.3 GHz | §3.2 | high |
+| node, idle | package W at the start snapshot | +0–25 W per package against 13 Dec (the uncore idles at 2.0 instead of ~1.5 GHz) | uncore power at idle | low |
+
+Decision rule: the same as §1b, with the 13 Dec configuration as the reference. "The floor works" means that the
+56-core read, random, gains more than 5% in useful and controller GB/s, with non-overlapping launch ranges, while
+both controls stay within 5%.
 
 ## 2. Results
 

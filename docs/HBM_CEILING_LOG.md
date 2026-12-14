@@ -144,3 +144,15 @@ campaign ids are the directory names under `data/raw/nocap/`.
   `docs/HBM_CEILING_REVIEW.md`.
 - 21:40 User decision on review finding 14: raw `hostname` fields keep the full domain name, as in the rest of the
   archive. No scrub change.
+
+## 2026-12-14: phase 3, the 2.0 GHz uncore floor
+
+- The administrators set the uncore minimum of both packages of node 14 to 2.0 GHz through sysfs `min_freq_khz`
+  (admin request 1 at its middle setting). PL1 is unchanged. Node 14 idle, no job queued.
+- Decision: one block, `floor`, reruns the 350 W reference launches unchanged (`anchor` reads, `mix` read, Copy,
+  Triad and write-only, `cores` 28/42/48/56 close, both-socket read and Copy, 120 s sustained random read) for
+  direct pairs with 13 Dec. No separate probe job: the block reads both packages' `min_freq_khz` itself and stops
+  before any launch unless both read 2000000. The 28-core read and NT write-only already ran at ≥ 2.0 GHz on 13 Dec,
+  so they act as in-block drift controls. The burst test is left out: the question is the steady state.
+- Predictions frozen in `docs/HBM_CEILING.md` §1c before submission. Main ones: clipping stays (PL1 binds), uncore
+  holds ≥ 1.97 GHz with P ≈ 0.75, 56-core random read 630–700 useful GB/s, Copy 705–765, no socket at 1 TB/s.
