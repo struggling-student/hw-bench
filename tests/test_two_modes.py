@@ -195,7 +195,8 @@ def test_same_as_cases_repeat_a_launched_case_of_an_earlier_block_exactly(topo):
 
 #: The deliberate same-day controls (``control_of``): the gddr diagnostic repeats the two cases it questions.
 CONTROLS = {"gddr_read_ddr_c00_k04_d1_random": "q1_read_ddr_k04_d1_random",
-            "gddr_read_ddr_c01_k04_chase00ddr": "q6_latency_local_ddr_n04"}
+            "gddr_read_ddr_c01_k04_chase00ddr": "q6_latency_local_ddr_n04",
+            **two_modes.SWEEP_CONTROLS}
 
 
 def test_no_launched_case_repeats_another_except_the_drift_anchor(topo):
@@ -291,15 +292,21 @@ GAP_CASES = {
     "gddr": ["gddr_read_ddr_c00_k04_d1_random", "gddr_read_ddr_c01_k04_d1_random", "gddr_read_ddr_c10_k04_d1_random",
              "gddr_read_ddr_c01_k04_chase00ddr", "gddr_read_ddr_c00_k04_chase04ddr", "gddr_read_ddr_c01_k04_chase00hbm",
              "gddr_read_ddr_c00_k04_chase14ddr"],
+    "gsweep": ([f"gsweep_read_ddr_s0d0_c{c:02d}_k01" for c in range(14)]
+               + [f"gsweep_read_ddr_s0d0_c{c:02d}_k03" for c in range(12)]
+               + [f"gsweep_read_ddr_s0d0_c{c:02d}_k04" for c in range(11)]
+               + ["gsweep_read_ddr_s0d0_c00_k04_s2", "gsweep_read_ddr_s0d0_c01_k04_s2", "gsweep_read_ddr_s0d0_c00_k04_s4"]
+               + [f"gsweep_read_ddr_{d}_c{c:02d}_k04" for d in ("s0d1", "s1d0") for c in (0, 1)]),
 }
 #: Launches per gap block on SNC4: (cases launched incl. the anchor) x launches per case.
 GAP_LAUNCHES = {"gsmoke": 6 * 1, "gtile": (1 + 11 + 4 + 2 + 4) * 3, "gplace": (1 + 11) * 3, "ghybrid": (1 + 6 + 4) * 3,
-                 "gddr": (1 + 7) * 3}
+                 "gddr": (1 + 7) * 3, "gsweep": (1 + 14 + 12 + 11 + 3 + 4) * 3}
 
 
 def test_gap_blocks_follow_the_campaign_and_are_snc4_only(both):
     assert two_modes.BLOCK_ORDER[:9] == ("smoke", "q3a", "q3b", "q1", "q2q5", "q4", "q6", "q7q8", "q9")
-    assert two_modes.BLOCK_ORDER[9:] == two_modes.GAP_BLOCKS == ("gsmoke", "gtile", "gplace", "ghybrid", "gddr")
+    assert two_modes.BLOCK_ORDER[9:] == two_modes.GAP_BLOCKS == ("gsmoke", "gtile", "gplace", "ghybrid", "gddr",
+                                                                 "gsweep")
     assert two_modes.OPTIONAL_BLOCKS == ("q9",) and two_modes.SMOKE_BLOCKS == ("smoke", "gsmoke")
     assert two_modes.launches("gsmoke") == 1 and all(two_modes.launches(b) == 3 for b in GAP_CASES if b != "gsmoke")
     assert two_modes.SKIP_SNC4_GAP == ("n/a in quadrant: SNC4 gap block (Quadrant counterpart listed in "
@@ -310,7 +317,7 @@ def test_gap_blocks_follow_the_campaign_and_are_snc4_only(both):
         assert two_modes.block_launch_order(both["quadrant"], block) == [], block
         assert two_modes.block_estimate_seconds(both["snc4"], block) < 45 * 60, block
         for c in two_modes.block_cases(both["snc4"], block):
-            assert c["note"] and c["question"] in ("anchor", "Q1b", "Q1c", "Q1d", "Q4b", "Q6b", "Q9b", "Q10", "Q11"), c["name"]
+            assert c["note"] and c["question"] in ("anchor", "Q1b", "Q1c", "Q1d", "Q1e", "Q4b", "Q6b", "Q9b", "Q10", "Q11"), c["name"]
 
 
 def _members(case):
@@ -373,6 +380,16 @@ def test_gap_block_cases_resolve_on_snc4(both):
         assert ("s0d0", "read", reads[int(name[15:17])], [0], "membind", two) in members, name
         assert (domain, "latency", cpus, nodes, "membind", GIB) in members, name
         assert len(members) == 2 and c[name]["total_cores"] == 5, name
+    sweep = {"gsweep_read_ddr_s0d0_c07_k01": ("s0d0", [7], [0]), "gsweep_read_ddr_s0d0_c11_k03": ("s0d0", [11, 12, 13], [0]),
+             "gsweep_read_ddr_s0d0_c10_k04": ("s0d0", [10, 11, 12, 13], [0]),
+             "gsweep_read_ddr_s0d0_c01_k04_s2": ("s0d0", [1, 3, 5, 7], [0]),
+             "gsweep_read_ddr_s0d0_c00_k04_s4": ("s0d0", [0, 4, 8, 12], [0]),
+             "gsweep_read_ddr_s0d1_c01_k04": ("s0d1", [15, 16, 17, 18], [1]),
+             "gsweep_read_ddr_s1d0_c00_k04": ("s1d0", [56, 57, 58, 59], [4])}
+    for name, (domain, cpus, nodes) in sweep.items():
+        assert _members(c[name]) == [(domain, "read", cpus, nodes, "membind", two)], name
+    with pytest.raises(ValueError):
+        two_modes._group(None, 4, "local_ddr", stride=2)
 
 
 def test_gap_block_commands(both):

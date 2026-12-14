@@ -692,7 +692,7 @@ def test_the_snc4_gap_blocks_load_from_the_campaign_generators_synthetic_records
     assert tm.CHECK_BLOCKS == ("smoke", "gsmoke")
     cases = tm.case_table(runs)
     assert not cases.block.eq("gsmoke").any() and set(cases["mode"]) == {"snc4"}
-    assert {"anchor", "Q1b", "Q1c", "Q1d", "Q4b", "Q6b", "Q9b", "Q10", "Q11"} == set(cases.question)
+    assert {"anchor", "Q1b", "Q1c", "Q1d", "Q1e", "Q4b", "Q6b", "Q9b", "Q10", "Q11"} == set(cases.question)
     by_name = cases.set_index("name")
     assert by_name.loc["gplace_read_hbm_ft112_random", "sockets"] == "0,1"
     assert by_name.loc["gplace_read_hbm_ft112_random", "domain_set"] == "s0+s1"

@@ -42,9 +42,10 @@ LAUNCHES = 3
 HBM_NODE_BUDGET = 12 * GIB
 
 #: The SNC4 gap blocks: cross-tile geometry, software placement and capacity, hybrid HBM+DDR at socket scale,
-#: and the gddr diagnostic of the one-domain DDR read (added 2026-12-14, docs/TWO_MODES.md section 3.3).
+#: and the gddr diagnostic of the one-domain DDR read (added 2026-12-14, docs/TWO_MODES.md section 3.3) with its
+#: CPU-set sweep gsweep (section 3.4).
 #: They run on the SNC4 node only and after the campaign's blocks, so every ``same_as`` they name exists.
-GAP_BLOCKS = ("gsmoke", "gtile", "gplace", "ghybrid", "gddr")
+GAP_BLOCKS = ("gsmoke", "gtile", "gplace", "ghybrid", "gddr", "gsweep")
 BLOCK_ORDER = ("smoke", "q3a", "q3b", "q1", "q2q5", "q4", "q6", "q7q8", "q9") + GAP_BLOCKS
 OPTIONAL_BLOCKS = ("q9",)
 #: Machinery checks: one launch per case, and the first failed or rejected launch stops the block.
@@ -65,15 +66,18 @@ STREAM_KINDS = ("read", "triad", "copy")
 # --------------------------------------------------------------------------- specification
 def _group(index: int | None, k: int, mem_role: str, kind: str = "read", *, socket: int | None = 0, offset: int = 0,
            policy: str = "membind", thp: str = "default", cpu_role: str = "domain",
-           nbytes: int = DOMAIN_BYTES) -> dict[str, Any]:
+           nbytes: int = DOMAIN_BYTES, stride: int = 1) -> dict[str, Any]:
     """One member in roles: ``k`` cores of domain ``index`` of ``socket`` (index None: the whole socket's first
     k; socket None too: one process over every socket, k/sockets cores of each, cpu_role "node").
+    In a domain, the cores are the domain's CPUs ``offset``, ``offset + stride``, ... (k of them).
 
     ``mem_role`` is one role of :mod:`hwbench.roles` or several joined by "+" (:func:`hwbench.roles.role_nodes`).
     """
 
+    if stride < 1 or (stride > 1 and index is None):
+        raise ValueError("a stride is for the cores of one domain, and at least 1")
     return dict(socket=socket, index=index, k=k, offset=offset, mem_role=mem_role, kind=kind, policy=policy,
-                thp=thp, cpu_role=cpu_role, bytes=nbytes)
+                thp=thp, cpu_role=cpu_role, bytes=nbytes, stride=stride)
 
 
 def _domains(d: int, k: int, mem_role: str, kind: str = "read", socket: int = 0, **extra) -> list[dict[str, Any]]:
@@ -457,6 +461,46 @@ def _gddr() -> list[dict[str, Any]]:
     ]
 
 
+#: gsweep: the domains and windows of the CPU-set sweep (docs/TWO_MODES.md section 3.4).
+SWEEP_STRIDED = ((0, 2), (1, 2), (0, 4))  # (first CPU, stride) of the 4-reader strided sets on s0d0
+SWEEP_OTHER = ((0, 1), (1, 0))  # (socket, domain index) whose first four and shifted four are read
+#: Sweep cases that repeat an earlier launch exactly: launched again as same-day controls.
+SWEEP_CONTROLS = {
+    "gsweep_read_ddr_s0d0_c00_k01": "q1_read_ddr_k01_d1_random",
+    "gsweep_read_ddr_s0d0_c00_k03": "ghybrid_read_ddr_k03_d1_random",
+    "gsweep_read_ddr_s0d0_c00_k04": "q1_read_ddr_k04_d1_random",
+    "gsweep_read_ddr_s0d0_c01_k04": "gddr_read_ddr_c01_k04_d1_random",
+    "gsweep_read_ddr_s0d0_c10_k04": "gddr_read_ddr_c10_k04_d1_random",
+}
+
+
+def sweep_name(socket: int, index: int, offset: int, k: int, stride: int = 1) -> str:
+    return f"gsweep_read_ddr_s{socket}d{index}_c{offset:02d}_k{k:02d}" + (f"_s{stride}" if stride > 1 else "")
+
+
+def _sweep_case(socket: int, index: int, offset: int, k: int, stride: int, note: str) -> dict[str, Any]:
+    name = sweep_name(socket, index, offset, k, stride)
+    group = _group(index, k, "local_ddr", socket=socket, offset=offset, stride=stride)
+    return _gap(name, "Q1e", "gsweep", [group], note, control_of=SWEEP_CONTROLS.get(name))
+
+
+def _gsweep() -> list[dict[str, Any]]:
+    """Q1e, labelled sweep after gddr: which CPU sets of a domain read its local DDR near 40 GB/s with 3-4 readers.
+
+    On s0d0: every CPU alone, every 3 and every 4 consecutive CPUs, and three strided 4-CPU sets; on s0d1 and
+    s1d0: the first four CPUs and the four from the second.  One process per case, 2 GiB, as q1.
+    """
+
+    out = [_sweep_case(0, 0, c, 1, 1, f"one reader on CPU {c} (s0d0)") for c in range(14)]
+    out += [_sweep_case(0, 0, c, 3, 1, f"three readers on CPUs {c}-{c + 2} (s0d0)") for c in range(12)]
+    out += [_sweep_case(0, 0, c, 4, 1, f"four readers on CPUs {c}-{c + 3} (s0d0)") for c in range(11)]
+    out += [_sweep_case(0, 0, c, 4, st, f"four readers on CPUs {c}, {c + st}, {c + 2 * st}, {c + 3 * st} (s0d0)")
+            for c, st in SWEEP_STRIDED]
+    out += [_sweep_case(s, i, c, 4, 1, f"four readers from the domain's CPU {c} (s{s}d{i}), its own DDR")
+            for s, i in SWEEP_OTHER for c in (0, 1)]
+    return out
+
+
 ANCHOR = "anchor"
 
 
@@ -485,7 +529,7 @@ def specs() -> list[dict[str, Any]]:
     by_block = {
         "smoke": _smoke(), "q3a": _q3("read", "q3a"), "q3b": _q3("triad", "q3b") + _q3_ddr(), "q1": _q1(),
         "q2q5": _q2() + _q5(), "q4": _q4(), "q6": _q6(), "q7q8": _q7() + _q8(), "q9": _q9(),
-        "gsmoke": _gsmoke(), "gtile": _gtile(), "gplace": _gplace(), "ghybrid": _ghybrid(), "gddr": _gddr(),
+        "gsmoke": _gsmoke(), "gtile": _gtile(), "gplace": _gplace(), "ghybrid": _ghybrid(), "gddr": _gddr(), "gsweep": _gsweep(),
     }
     return [spec for block in BLOCK_ORDER for spec in [_anchor(block), *by_block[block]]]
 
@@ -533,7 +577,9 @@ def _member(topo: dict[str, Any], group: dict[str, Any], pattern: str) -> dict[s
         nodes = roles.role_nodes(topo, domain_id(topo, socket, 0), group["mem_role"])
     else:
         domain = domain_id(topo, socket, group["index"])
-        cpus = roles.cores(topo, domain, group["offset"] + group["k"], "packed")[group["offset"]:]
+        stride = group.get("stride", 1)
+        span = group["offset"] + stride * (group["k"] - 1) + 1
+        cpus = roles.cores(topo, domain, span, "packed")[group["offset"]::stride]
         nodes = roles.role_nodes(topo, domain, group["mem_role"])
     if group["policy"] == "local":
         # No memory flag: the OS places each thread's pages on its own CPU's node, so those are the nodes.

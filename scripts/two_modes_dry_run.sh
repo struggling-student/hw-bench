@@ -9,7 +9,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PY="${TWO_MODES_PYTHON:-python3}"
 BLOCKS="smoke q3a q3b q1 q2q5 q4 q6 q7q8 q9"
-GAP_BLOCKS="gsmoke gtile gplace ghybrid gddr"
+GAP_BLOCKS="gsmoke gtile gplace ghybrid gddr gsweep"
 # part BLOCKS HEADER_SUFFIX SUMMARY_TITLE: the blocks on both nodes, then one summary line per block and node.
 part() {
   local blocks="$1" suffix="$2" title="$3" summary="" mode block listing
