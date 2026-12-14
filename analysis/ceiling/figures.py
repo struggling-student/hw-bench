@@ -32,8 +32,13 @@ def _family_color(family: str) -> str:
 
 
 def bandwidth_vs_uncore(points: list[dict], fits: dict[str, dict], snc4: dict | None = None,
-                        references: dict[str, float] | None = None, target: float = 2.5) -> go.Figure:
-    """Controller GB/s against uncore GHz: clipped 56-core launches, burst intervals, kappa lines to 2.5 GHz."""
+                        references: dict[str, float] | None = None, target: float = 2.5,
+                        floor: list[dict] | None = None) -> go.Figure:
+    """Controller GB/s against uncore GHz: clipped 56-core launches, burst intervals, kappa lines to 2.5 GHz.
+
+    ``floor``: launch points measured under the 2.0 GHz uncore minimum (phase 3), drawn over the 13 Dec model, which
+    they did not enter.
+    """
 
     fig = go.Figure()
     burst = [p for p in points if p["source"] == "burst"]
@@ -73,6 +78,16 @@ def bandwidth_vs_uncore(points: list[dict], fits: dict[str, dict], snc4: dict | 
             x=[fit["ghz_max"], target], y=[fit["kappa"] * fit["ghz_max"], fit["at_target_kappa"]], mode="lines",
             name=f"{name}: proportional to {target} GHz, shaded: model range (estimated)",
             line=dict(color=color, width=2, dash="dash")))
+    for fam in sorted({p["family"] for p in floor or []}):
+        group = [p for p in floor if p["family"] == fam]
+        label = {"read": "read", "mix k1 nt": "Copy shape, NT", "mix k0 nt": "write only, NT",
+                 "mix k2 nt": "Triad shape, NT"}.get(fam, fam.replace("mix ", ""))
+        fig.add_trace(go.Scatter(
+            x=[p["ghz"] for p in group], y=[p["ctrl"] for p in group], mode="markers",
+            name=f"{label}, 2.0 GHz uncore minimum, 14 Dec (measured, not fitted)",
+            marker=dict(size=11, color=SURFACE, symbol="square" if not fam.startswith("mix k0") else "diamond",
+                        line=dict(color=_family_color(fam), width=2.5)),
+            hovertemplate="%{x:.2f} GHz, %{y:.0f} GB/s<extra>" + label + ", floor</extra>"))
     if snc4:
         fig.add_trace(go.Scatter(
             x=[snc4["uncore_ghz"]], y=[snc4["ctrl_gbs"]], mode="markers",
@@ -91,8 +106,13 @@ def bandwidth_vs_uncore(points: list[dict], fits: dict[str, dict], snc4: dict | 
         fig.add_annotation(xref="paper", x=1.01, y=value, text=f"{label}: {value:.0f}", showarrow=False,
                            xanchor="left", yanchor="top" if below else "bottom", font=dict(size=11, color=INK_2))
     fig.add_vline(x=target, line=dict(color=GRID, width=1.5))
-    style(fig, "Socket 0 HBM at 56 cores: controller bandwidth against the clipped uncore clock",
-          "uncore clock (GHz, CHA clockticks)", "controller GB/s (socket 0)", height=860)
+    title = "Socket 0 HBM at 56 cores: controller bandwidth against the clipped uncore clock"
+    if floor:
+        fig.add_vline(x=2.0, line=dict(color=INK_2, width=1.5, dash="dash"))
+        fig.add_annotation(x=2.0, y=1250, text="uncore minimum set by the administrators (2.0 GHz)", showarrow=False,
+                           xanchor="left", xshift=6, font=dict(size=11, color=INK_2))
+        title = "Socket 0 HBM at 56 cores with a 2.0 GHz uncore minimum (14 Dec) over the 13 Dec model"
+    style(fig, title, "uncore clock (GHz, CHA clockticks)", "controller GB/s (socket 0)", height=860)
     fig.update_xaxes(range=[1.3, 2.55])
     fig.update_yaxes(range=[300, 1320])
     fig.update_layout(legend=dict(orientation="h", y=-0.14, font=dict(size=11)), margin=dict(b=260, r=300))

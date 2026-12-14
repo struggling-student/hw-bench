@@ -29,7 +29,7 @@ from IPython.display import Markdown, display
 ROOT = next(p for p in [Path.cwd(), *Path.cwd().parents] if (p / 'src/hwbench').is_dir())
 sys.path[:0] = [str(ROOT / 'src'), str(ROOT / 'analysis/ceiling')]
 from hwbench.analysis import export_figure
-import figures, gap, levers, model
+import figures, floor, gap, levers, model
 
 pio.renderers.default = 'notebook+png'
 RAW = ROOT / 'data/raw/nocap'
@@ -112,6 +112,33 @@ table(order_frame, 3)
 figure(figures.gap_waterfall(steps, gap.REFERENCES), 'gap_waterfall')"""
 
 
+FLOOR = """floor_rows = floor.table(RAW, points)
+floor_frame = pd.DataFrame(floor_rows, columns=floor.COLUMNS)
+export(floor_frame, 'floor')
+view = floor_frame[['config', 'role', 'n', 'useful_gbs', 'ref_useful_gbs', 'd_useful', 'd_ctrl', 'uncore_ghz_s0',
+                    'ref_uncore_ghz_s0', 'bzy_mhz_s0', 'ref_bzy_mhz_s0', 'pkg_w', 'clip_s0', 'kappa', 'ref_kappa',
+                    'model_lo', 'model_hi', 'model_vs_ctrl', 'verdict']].copy()
+for c in ('d_useful', 'd_ctrl', 'clip_s0'):
+    view[c] = 100 * view[c]
+table(view.rename(columns={'useful_gbs': 'useful GB/s', 'ref_useful_gbs': '13 Dec', 'd_useful': 'Δ useful %',
+                           'd_ctrl': 'Δ ctrl %', 'uncore_ghz_s0': 'uncore GHz', 'ref_uncore_ghz_s0': '13 Dec GHz',
+                           'bzy_mhz_s0': 'core MHz', 'ref_bzy_mhz_s0': '13 Dec MHz', 'pkg_w': 'pkg W',
+                           'clip_s0': 'clip %', 'kappa': 'κ', 'ref_kappa': '13 Dec κ'}), 2)
+stability = pd.DataFrame(floor.sustained_stability(RAW))
+export(stability, 'floor_sustained')
+table(stability, 3)
+held = floor_frame[(floor_frame.role == 'floor') & (floor_frame.uncore_ghz_s0 >= 0.985 * floor.FLOOR_GHZ)]
+say(f"**Floor configurations whose steady uncore clock reached {floor.FLOOR_GHZ:.1f} GHz:** "
+    + (', '.join(held.config) or 'none'))
+floor_points = model.launch_points(floor.floor_campaigns(RAW))
+figure(figures.bandwidth_vs_uncore(points, {'read': dict(fits[('launch', 'read')], est_lo=estimates['read']['lo'],
+                                                         est_hi=estimates['read']['hi']),
+                                            'Copy shape, NT': dict(fits[('launch', 'mix k1 nt')],
+                                                                   est_lo=estimates['mix k1 nt']['lo'],
+                                                                   est_hi=estimates['mix k1 nt']['hi'])},
+                                   None, gap.REFERENCES, floor=floor_points), 'bandwidth_vs_uncore_floor')"""
+
+
 def cells() -> list:
     return [
         md("""# 09 — The HBM ceiling of one socket on node 14
@@ -156,6 +183,16 @@ up to 5% of it may be the core clock, which widens the low end of the SNC4 rows.
 section 2. Rows below the bridge give each configuration at 2.5 GHz and the uncore clock it would need for 1,000 GB/s
 (low: proportional; high: lowest model form). The concurrency row is a separate, derived check for reads."""),
         code(GAP),
+        md("""## 4. Phase 3: the 2.0 GHz uncore minimum (14 Dec)
+
+The administrators set both packages' uncore minimum to 2.0 GHz (`min_freq_khz`); PL1 is unchanged. The `floor`
+block reran the 13 Dec reference launches unchanged (predictions: `HBM_CEILING.md` §1c). Each row pairs a
+configuration with the same configuration on 13 Dec (anchors: both pooled). *Controls* are the two configurations
+whose uncore already ran at or above 2.0 GHz on 13 Dec; they measure day drift. *Model* is the 13 Dec model range
+evaluated at the launch's own measured uncore clock (estimated), with the controller GB/s inside it or its distance
+outside. The 120 s sustained read gives the early (seconds 2–22) and late (last 20 s) medians. In the figure the
+floor launches are drawn over the 13 Dec model, which they did not enter."""),
+        code(FLOOR),
     ]
 
 

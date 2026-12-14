@@ -165,3 +165,22 @@ def test_gap_orderings_compose_to_the_same_end_point():
     first = {r["order"]: r for r in rows}
     assert first["shape -> mode -> clock"]["shape"] == pytest.approx(600 / 540)
     assert first["clock -> shape -> mode"]["shape"] == pytest.approx((600 / 1.63) / (540 / 1.55))
+
+
+def test_floor_rows_are_node_totals_only_for_two_socket_launches():
+    import floor
+    c = dict(ctrl_s0=500.0, ctrl_s1=520.0, pkg_w_s0=349.0, pkg_w_s1=350.0)
+    assert floor.node(c, False, "ctrl") == 500.0
+    assert floor.node(c, True, "ctrl") == pytest.approx(1020.0)
+    assert floor.node(dict(ctrl_s0=500.0), True, "ctrl") is None  # a missing socket is not a zero
+
+
+def test_floor_campaigns_stay_out_of_the_13_dec_tables(tmp_path):
+    # the lever table and the model are the 350 W state; the floor block is phase 3 and must not enter them
+    for name in ("flat-nocap_floor-20261214T102409Z", "flat-nocap_mix-20261213T184750Z"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "COMPLETED").touch()
+    import floor
+    assert [d.name for d in floor.floor_campaigns(tmp_path)] == ["flat-nocap_floor-20261214T102409Z"]
+    assert {b: [d.name for d in ds] for b, ds in levers.campaigns(tmp_path).items()} == {
+        "mix": ["flat-nocap_mix-20261213T184750Z"]}
