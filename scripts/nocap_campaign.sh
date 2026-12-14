@@ -31,6 +31,10 @@
 #   pages      working set 256 MiB-16 GiB, THP off/on
 #   burst      6 x (6 s idle, 2.5 s of passes) per launch, perf and turbostat at 10 ms
 #   tiers      k = 4/8/14 DDR + (56 - k) HBM reading cores on socket 0, DDR-alone controls, both sockets at once
+# Phase 3 (docs/HBM_CEILING.md section 1c), after the administrators set the uncore minimum to 2.0 GHz:
+#   floor      the 350 W reference launches again, unchanged (anchor reads, mix read/Copy/Triad/write-only, cores
+#              28/42/48/56 close, both sockets read and Copy), rotated, then one 120 s sustained random read; refused
+#              unless both packages' uncore min_freq_khz read 2000000 at the start, and that readback is recorded
 # Every lever launch runs a time-based stream_gap (--seconds) or a burst; multi-process launches start together.
 # Every launch: foreign-job check (the allocation's own job excepted), perf (uncore.BASE_EVENTS,
 # 100 ms) and turbostat (hwbench.turbostat's command, 100 ms) ended with the launch, both gzipped,
@@ -46,9 +50,9 @@ if [[ "${1:-}" == --dry-run ]]; then
 fi
 STAGE="${1:?staged source tree}"
 OUT="${2:?campaign output directory}"
-BLOCK="${3:?block: smoke|e6|ustreams|e7c|uloaded|sustained|dual|anchor|mix|cores|conc|heat|pages|burst|tiers}"
+BLOCK="${3:?block: smoke|e6|ustreams|e7c|uloaded|sustained|dual|anchor|mix|cores|conc|heat|pages|burst|tiers|floor}"
 case "${BLOCK}" in
-  smoke | e6 | ustreams | e7c | uloaded | sustained | dual | anchor | mix | cores | conc | heat | pages | burst | tiers) ;;
+  smoke | e6 | ustreams | e7c | uloaded | sustained | dual | anchor | mix | cores | conc | heat | pages | burst | tiers | floor) ;;
   *) echo "unknown block: ${BLOCK}" >&2; exit 2 ;;
 esac
 PY="${NOCAP_PYTHON:-python3}"
@@ -336,23 +340,25 @@ block_e7c() {
 # Two 120 s reads. stream_gap has no time mode: --ntimes is NOCAP_SUSTAINED_NTIMES if set, else
 # the rate of a 100-iteration calibration launch (same pattern, same binding) times 120 s.
 block_sustained() {
-  local init ntimes
-  for init in const random; do
-    if [[ -n "${NOCAP_SUSTAINED_NTIMES:-}" ]]; then
-      ntimes="${NOCAP_SUSTAINED_NTIMES}"
+  local init
+  for init in const random; do sustained_one "${init}"; done
+}
+sustained_one() {
+  local init="$1" ntimes
+  if [[ -n "${NOCAP_SUSTAINED_NTIMES:-}" ]]; then
+    ntimes="${NOCAP_SUSTAINED_NTIMES}"
+  else
+    counted "nocap_sustained_cal_hbm_${init}" "${S0_HBM}" "${S0_CORES}" close 6 \
+      --kernel read --init "${init}" --elements "${READ_E}" --ntimes "${CAL_NTIMES}"
+    if ((DRY)); then
+      ntimes="<${SUSTAINED_S}s-at-calibrated-rate>"
     else
-      counted "nocap_sustained_cal_hbm_${init}" "${S0_HBM}" "${S0_CORES}" close 6 \
-        --kernel read --init "${init}" --elements "${READ_E}" --ntimes "${CAL_NTIMES}"
-      if ((DRY)); then
-        ntimes="<${SUSTAINED_S}s-at-calibrated-rate>"
-      else
-        ntimes="$("${PY}" "${CHECK}" calibrate "${OUT}/records/nocap_sustained_cal_hbm_${init}.json" --seconds "${SUSTAINED_S}")"
-        log "sustained ${init}: --ntimes ${ntimes} for ${SUSTAINED_S} s"
-      fi
+      ntimes="$("${PY}" "${CHECK}" calibrate "${OUT}/records/nocap_sustained_cal_hbm_${init}.json" --seconds "${SUSTAINED_S}")"
+      log "sustained ${init}: --ntimes ${ntimes} for ${SUSTAINED_S} s"
     fi
-    counted "nocap_sustained_read_hbm_${init}" "${S0_HBM}" "${S0_CORES}" close $((SUSTAINED_S + 5)) \
-      --kernel read --init "${init}" --elements "${READ_E}" --ntimes "${ntimes}"
-  done
+  fi
+  counted "nocap_sustained_read_hbm_${init}" "${S0_HBM}" "${S0_CORES}" close $((SUSTAINED_S + 5)) \
+    --kernel read --init "${init}" --elements "${READ_E}" --ntimes "${ntimes}"
 }
 
 # The 10 ms sampling the burst test needs, tried for 1 s on the idle node: does perf accept -I 10
@@ -610,6 +616,48 @@ block_tiers() {
   rotate "${names[@]}"
 }
 
+# floor: phase 3, the 2.0 GHz uncore minimum set by the administrators. The 350 W reference configurations again,
+# same functions, labels and lengths as their blocks (anchor, mix, cores, tiers), in one rotation, then the 120 s
+# sustained random read with its calibration launch, last.
+FLOOR_KHZ=2000000
+block_floor() {
+  local init m c
+  for init in const random; do
+    eval "cfg_anchor_${init}() { counted anchor_read_hbm_${init}_r\$1 \"\${S0_HBM}\" \"\${S0_CORES}\" close 13 --kernel read --init ${init} --elements \"\${READ_E}\" --ntimes 600; }"
+  done
+  for m in read_random read_const k1nt_random k1nt_const k2nt_random k0nt; do
+    eval "cfg_mix_${m}() { mix_one ${m} \"\$1\"; }"
+  done
+  for c in 28 42 48 56; do
+    eval "cfg_cores_${c}c() { one cores_${c}_close_r\$1 ${c} close \"\${S0_HBM}\" --kernel read --init random --elements \"\${READ_E}\"; }"
+  done
+  local rd="--kernel read --init random --elements ${READ_E} --seconds ${TIER_S} --start-at @T@"
+  local cp="--kernel mix --reads 1 --store nt --unroll 8 --width 512 --init random --elements ${ARRAY_E} --seconds ${TIER_S} --start-at @T@"
+  eval "cfg_tiers_s01_read() { group tiers_s01_read_r\$1 ${TIER_EST} std \"\$(cpus_of 0 0 56)|\${S0_HBM}|56|close|-|${rd}\" \"\$(cpus_of 1 0 56)|\${S1_HBM}|56|close|-|${rd}\"; }"
+  eval "cfg_tiers_s01_copy() { group tiers_s01_copy_r\$1 ${TIER_EST} std \"\$(cpus_of 0 0 56)|\${S0_HBM}|56|close|-|${cp}\" \"\$(cpus_of 1 0 56)|\${S1_HBM}|56|close|-|${cp}\"; }"
+  rotate anchor_const anchor_random mix_read_random mix_read_const mix_k1nt_random mix_k1nt_const mix_k2nt_random \
+    mix_k0nt cores_28c cores_42c cores_48c cores_56c tiers_s01_read tiers_s01_copy
+  sustained_one random
+}
+# The floor block's precondition, read as an unprivileged user: both packages' uncore minimum at FLOOR_KHZ.
+floor_guard() {
+  local f n=0 v
+  if ((DRY)); then
+    echo "  guard: uncore min_freq_khz must read ${FLOOR_KHZ} on both packages (else the block stops before any launch)"
+    return 0
+  fi
+  : >"${OUT}/system/uncore_floor.txt"
+  for f in /sys/devices/system/cpu/intel_uncore_frequency/package_*_die_*/min_freq_khz; do
+    [[ -r "${f}" ]] || continue
+    v="$(<"${f}")"
+    echo "${f}: ${v}" >>"${OUT}/system/uncore_floor.txt"
+    if [[ "${v}" != "${FLOOR_KHZ}" ]]; then log "uncore floor not set: ${f} reads ${v}, expected ${FLOOR_KHZ}"; exit 4; fi
+    n=$((n + 1))
+  done
+  if ((n != 2)); then log "expected two uncore domains, found ${n}"; exit 4; fi
+  log "uncore floor: both packages' min_freq_khz read ${FLOOR_KHZ}"
+}
+
 run_block() {
   case "${BLOCK}" in
     smoke) block_smoke ;;
@@ -627,6 +675,7 @@ run_block() {
     pages) block_pages ;;
     burst) block_burst ;;
     tiers) block_tiers ;;
+    floor) block_floor ;;
   esac
 }
 
@@ -641,6 +690,7 @@ if ((DRY)); then
   else
     echo "  node-state snapshot: MISSING ${SNAPSHOT_SCRIPT} (the block would fail)"
   fi
+  if [[ "${BLOCK}" == floor ]]; then floor_guard; fi
   run_block
   case "${BLOCK}" in
     ustreams | uloaded | dual) setup=150 ;;  # nocap.sbatch build, run_campaign build and system info, snapshots
@@ -703,6 +753,7 @@ log "socket 0: CPUs ${S0_CPUS}, DDR node ${S0_DDR}, HBM node ${S0_HBM}; socket 1
 
 node_state start
 STARTED=1
+if [[ "${BLOCK}" == floor ]]; then floor_guard; fi
 
 # Thermal stop: TjMax once per block, package temperatures from coretemp (no sudo).
 TEMP_INPUTS=()
@@ -738,8 +789,11 @@ meta schema_version 1 campaign_id "\"$(basename "${OUT}")\"" block "\"${BLOCK}\"
   source_sha256 "$(cd "${STAGE}" && "${PY}" -c 'import hashlib, json, sys; print(json.dumps({p: hashlib.sha256(open(p, "rb").read()).hexdigest() for p in sys.argv[1:]}))' \
     scripts/nocap_campaign.sh scripts/nocap_check.py benchmarks/streamgap/stream_gap.c scripts/run_campaign.py src/hwbench/execution.py)"
 
+if [[ "${BLOCK}" == floor ]]; then
+  meta uncore_floor "{\"declared_min_khz\": ${FLOOR_KHZ}, \"source\": \"the administrators, 2026-12-14, through sysfs min_freq_khz on both packages\", \"readback\": \"system/uncore_floor.txt\", \"power_limit\": \"PL1 350 W unchanged (system/node_state_start)\"}"
+fi
 case "${BLOCK}" in
-  smoke | e6 | e7c | sustained | anchor | mix | cores | conc | heat | pages | burst | tiers)
+  smoke | e6 | e7c | sustained | anchor | mix | cores | conc | heat | pages | burst | tiers | floor)
     gcc -O3 -march=sapphirerapids -fopenmp -std=gnu11 -Wall -Wextra -o "${BUILD}/stream_gap" \
       "${STAGE}/benchmarks/streamgap/stream_gap.c"
     ;;

@@ -3,12 +3,12 @@
 # as an exclusive allocation of the Flat node, pinned with --nodelist. Source the private
 # environment file first; no site or account value is embedded here.
 # Usage: submit_nocap.sh BLOCK   (smoke | e6 | ustreams | e7c | uloaded | sustained | dual | anchor |
-#                                 mix | cores | conc | heat | pages | burst | tiers)
+#                                 mix | cores | conc | heat | pages | burst | tiers | floor)
 # Optional: HW_BENCH_TIME (Slurm time limit), HW_BENCH_SKIP_ISA=1 (ustreams without the ISA
 # peaks), NOCAP_SUSTAINED_NTIMES (sustained without calibration launches).
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-BLOCK="${1:?block: smoke|e6|ustreams|e7c|uloaded|sustained|dual|anchor|mix|cores|conc|heat|pages|burst|tiers}"
+BLOCK="${1:?block: smoke|e6|ustreams|e7c|uloaded|sustained|dual|anchor|mix|cores|conc|heat|pages|burst|tiers|floor}"
 : "${HW_BENCH_LOGIN_ALIAS:?}" "${HW_BENCH_REMOTE_ROOT:?}" "${HW_BENCH_RESULTS_ROOT:?}"
 : "${HW_BENCH_SLURM_ACCOUNT:?}" "${HW_BENCH_NOCAP_NODE:?explicit Flat node required}"
 if [[ "${HW_BENCH_NOCAP_NODE}" == cresco8-hbm13 ]]; then
@@ -23,7 +23,7 @@ fi
 case "${BLOCK}" in
   smoke) LIMIT=00:45:00 ;;
   e6 | ustreams | e7c | uloaded | sustained | dual | anchor) LIMIT=00:30:00 ;;
-  mix | cores | conc | heat | pages | burst | tiers) LIMIT=00:45:00 ;;
+  mix | cores | conc | heat | pages | burst | tiers | floor) LIMIT=00:45:00 ;;
   *) echo "unknown block: ${BLOCK}" >&2; exit 2 ;;
 esac
 LIMIT="${HW_BENCH_TIME:-${LIMIT}}"

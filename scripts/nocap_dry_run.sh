@@ -6,7 +6,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${ROOT}"
-BLOCKS="anchor ustreams e7c uloaded sustained dual burst mix conc cores heat pages tiers"
+BLOCKS="anchor ustreams e7c uloaded sustained dual burst mix conc cores heat pages tiers floor"
 SUMMARY=""
 for block in ${BLOCKS}; do
   # "." as the stage keeps the local checkout path out of the listing
