@@ -4012,6 +4012,9 @@ Q1C_CONTEXT_COLUMNS = ["name", "block", "member", "cpus", "domain", "memory", "o
 #: The G16/G17 sentence on the reader-count question (measured).
 Q1C_NEIGHBOUR_NOTE = ("the q6 neighbour set (4 readers on CPUs 1–4 plus a chaser on CPU 0) reads {gbs:.1f}, so the "
                       "step is not a function of the reader count alone; mechanism and harness role unexplained")
+#: Appended to it once gddr (section 3.3) has measured the same readers alone and the 0–3 control.
+Q1D_PLACEMENT_NOTE = ("; gddr: the same 4 readers on CPUs 1–4 alone read {alone:.1f} and CPUs 0–3 {control:.1f}, so the "
+                      "CPU set, not the chaser, sets the rate (G18, G19); its mechanism is not measured")
 
 
 def _cpu_text(cpus: Sequence[int]) -> str:
@@ -4142,7 +4145,15 @@ def _neighbour_note(c) -> str:
         return ""
     rates = hit.iloc[0].get("member_gbs")
     gbs = _num(rates.get("s0d0_read_local_ddr")) if isinstance(rates, Mapping) else None
-    return "" if gbs is None else "; " + Q1C_NEIGHBOUR_NOTE.format(gbs=gbs)
+    if gbs is None:
+        return ""
+    note = "; " + Q1C_NEIGHBOUR_NOTE.format(gbs=gbs)
+    try:
+        note = note.replace("; mechanism and harness role unexplained", "") + Q1D_PLACEMENT_NOTE.format(
+            alone=_q1d(c, "c01"), control=_q1d(c, "c00"))
+    except _Missing:
+        pass
+    return note
 
 
 def _g16(c, t, b):
