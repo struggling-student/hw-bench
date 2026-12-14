@@ -561,11 +561,30 @@ Totals unchanged: 15 held, 6 partly held, 11 failed, 8 inconclusive.
   CPU alone, every 3 and 4 consecutive CPUs of s0d0, three strided 4-CPU sets, and the first and shifted four of s0d1
   and s1d0. 135 launches, about 36 min.
 - 19:21 G22–G25 frozen in TWO_MODES.md §3.4; rating code (`q1e_table`, G22–G25) written and tested before submission.
+- 19:23 committed and pushed (`925c34a` block, `511150a` freeze, `faf26de` rating code); submitted `gsweep` from
+  `hw-bench-gstage` at `faf26de` (node idle, no job on it): job **6113718**, campaign
+  `snc4-twomodes_gsweep-20261214T182341Z`, limit 2 h 07 min.
+
+### gsweep (job 6113718, 19:24–20:04, `COMPLETED`)
+
+- 135/135 launches accepted, none rejected, nothing rerun. Fetched with `fetch_two_modes.sh` (2 files scrubbed); a hand
+  check found only the node's FQDN and the partition name. Uncore `min_freq_khz` 800000. Anchor 700.2 GB/s (1.005 ×).
+- Controls: CPU 0 alone 19.0 against q1's 19.4 (0.98 ×); 0–2 39.7 against 39.8; 0–3 39.7 against 39.8; 1–4 56.6 against
+  56.6; 10–13 39.7 against 39.7.
+- Result (`q1e.csv`): one reader 19.0–19.8 GB/s on every CPU (G22 held). Three consecutive readers 39.7 or 53.3–53.7
+  (G25 held). Four consecutive readers 39.7 (0–3, 10–13), 53.4–56.6 or 64.0–64.2, nothing between 42 and 52 (G23
+  held). s0d1 and s1d0 repeat the shift, 1.42–1.43 × (G24 held). Totals now 48: 21 held, 6 partly held, 13 failed,
+  8 inconclusive.
+- Lead's reading, made after the data and labelled derived: exactly one split of s0d0's CPUs into consecutive runs
+  explains the 12 three-reader windows: {0–3}, {4–6}, {7–9}, {10–13} (an exhaustive search over the 8,192 splits,
+  now `sweep_groups`, `eaaa392`). Checked against what was not used to find it: all 11 four-reader windows, the 3
+  strided sets and the other two domains fit "the most readers in one group sets the rate" (4: 39.7; 3: 53.4–56.6;
+  ≤ 2: 64.0–64.2). It also accounts for q1's k = 3–7, q6's 56.1 and q9's 39.1. Not claimed: what the groups share.
 
 ## Jobs
 
 All on cresco8-hbm13, exclusive, times from `sacct` (2026-12-13, local time). Staged from `hw-bench-stage` at `6c5eced`
-(q-blocks) and `hw-bench-gstage` at `65a670a` (gap blocks) and `9ffc917` (`gddr`, 2026-12-14).
+(q-blocks) and `hw-bench-gstage` at `65a670a` (gap blocks) and `9ffc917` (`gddr`) and `faf26de` (`gsweep`) on 2026-12-14.
 
 | Job | Block | Campaign | Start–end | Elapsed s | Launches accepted | Note |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -584,4 +603,5 @@ All on cresco8-hbm13, exclusive, times from `sacct` (2026-12-13, local time). St
 | 6101264 | gplace | `snc4-twomodes_gplace-20261213T200437Z` | 21:04–21:16 | 681 | 36/36 | |
 | 6101267 | ghybrid | `snc4-twomodes_ghybrid-20261213T201714Z` | 21:17–21:29 | 695 | 33/33 | |
 | 6113713 | gddr | `snc4-twomodes_gddr-20261214T174117Z` | 2026-12-14 18:41–18:49 | 487 | 24/24 | diagnostic (D6), staged at `9ffc917` |
-| | **total** | 15 jobs | | **12,166 (3.38 node-h)** | **618/618** | |
+| 6113718 | gsweep | `snc4-twomodes_gsweep-20261214T182341Z` | 2026-12-14 19:24–20:04 | 2376 | 135/135 | sweep (D7), staged at `faf26de` |
+| | **total** | 16 jobs | | **14,542 (4.04 node-h)** | **753/753** | |
