@@ -3019,6 +3019,7 @@ def build_snc4_tables(runs: pd.DataFrame, reference: pd.DataFrame | None = None,
         q1c=q1c_table(cases),
         q1c_context=q1c_context_table(cases),
         q1d=q1d_table(cases),
+        q1e=q1e_table(cases),
         needed_counts=needed_counts_table(comparison, cases, reference),
     )
     tables["node_confound"] = node_confound_table(tables["decomposition"], comparison)
@@ -3342,6 +3343,18 @@ GAP_PREDICTIONS: tuple[Prediction, ...] = (
                "1–4 with an HBM chase on CPU 0: 0.95–1.05 × 1–4 alone", dict(ratio=(0.95, 1.05))),
     Prediction("G21", "A chase on another domain's DDR does not lift them",
                "0–3 with a chase on CPU 14 (s0d1's DDR): 0.95–1.05 × the 0–3 control", dict(ratio=(0.95, 1.05))),
+    # docs/TWO_MODES.md section 3.4 (Q1e sweep, frozen 2026-12-14 before gsweep runs).
+    Prediction("G22", "One reader reads the same on every CPU of the domain",
+               "each of CPUs 0–13 alone 0.95–1.05 × CPU 0 alone", dict(ratio=(0.95, 1.05))),
+    Prediction("G23", "Four consecutive readers fall into two classes, capped near 40 GB/s or open above 50",
+               "each of the 11 windows ≤ 42 or ≥ 52 GB/s, at least 2 in each class",
+               dict(cap=42.0, open=52.0, each=2)),
+    Prediction("G24", "The one-CPU shift repeats in other domains: the four CPUs from the domain's second read more "
+                      "than its first four",
+               "s0d1 and s1d0: 1.30–1.50 × the domain's first four", dict(more=1.05, ratio=(1.30, 1.50))),
+    Prediction("G25", "Three readers are enough to reach the cap: every capped window of four contains a capped "
+                      "window of three",
+               "each 4-CPU window ≤ 42 GB/s contains a 3-CPU window ≤ 42 GB/s", dict(cap=42.0)),
 )
 
 HELD, PARTLY, FAILED = "held", "partly held", "failed"
@@ -4333,6 +4346,122 @@ def _g21(c, t, b):
                     other / control, b["ratio"], "a chase on another domain's DDR")
 
 
+#: Q1e (block gsweep): one domain's local DDR read by CPU set (docs/TWO_MODES.md section 3.4).
+SWEEP_NAME = re.compile(r"^gsweep_read_ddr_(s\d+d\d+)_c(\d\d)_k(\d\d)(?:_s(\d+))?$")
+#: The classes of a 3- or 4-reader set (the thresholds frozen in G23 and G25, GB/s).
+SWEEP_CAP, SWEEP_OPEN = 42.0, 52.0
+Q1E_COLUMNS = ["name", "domain", "cpus", "k", "stride", "launches", "gbs", "low", "high", "per_core", "set_class",
+               "ctrl_gbs", "uncore_ghz", "earlier", "earlier_gbs", "ratio_earlier", "status"]
+
+
+def _set_class(k: int, gbs: float | None) -> str:
+    if k < 3 or gbs is None or not math.isfinite(gbs):
+        return "—"
+    return "capped" if gbs <= SWEEP_CAP else "open" if gbs >= SWEEP_OPEN else "between"
+
+
+def q1e_table(cases: pd.DataFrame) -> pd.DataFrame:
+    """Q1e (block gsweep): the useful GB/s of each CPU set reading its domain's local DDR (measured), per core
+    (derived), its class for 3 and 4 readers (capped ≤ 42, open ≥ 52 GB/s, the frozen thresholds), and the
+    earlier launch a control repeats (``earlier``)."""
+
+    from hwbench.two_modes import SWEEP_CONTROLS
+
+    if cases is None or cases.empty:
+        return pd.DataFrame(columns=Q1E_COLUMNS)
+    sweep = cases[cases["mode"].eq("snc4") & cases["name"].astype(str).str.match(SWEEP_NAME.pattern)]
+    rows = []
+    for _, r in sweep.iterrows():
+        domain, offset, k, stride = SWEEP_NAME.match(r["name"]).groups()
+        cpus = r.get("member_cpus") if isinstance(r.get("member_cpus"), Mapping) else {}
+        rates = r.get("member_gbs") if isinstance(r.get("member_gbs"), Mapping) else {}
+        member = rates.get(f"{domain}_read_local_ddr")
+        gbs = float(member) if _present(member) else _num(r.get("gbs"))
+        earlier = SWEEP_CONTROLS.get(r["name"])
+        prior = _snc4(cases, name=earlier) if earlier else pd.DataFrame()
+        earlier_gbs = _reader_gbs(prior.iloc[0]) if len(prior) else None
+        k = int(k)
+        rows.append(dict(name=r["name"], domain=domain, cpus=_cpu_text(cpus.get(f"{domain}_read_local_ddr", [])), k=k,
+                         stride=int(stride or 1), launches=r.get("launches"), gbs=gbs, low=r.get("low"),
+                         high=r.get("high"), per_core=gbs / k if gbs else None, set_class=_set_class(k, gbs),
+                         ctrl_gbs=_num(r.get("ctrl_gbs_s0" if domain.startswith("s0") else "ctrl_gbs_s1")),
+                         uncore_ghz=_num(r.get("uncore_ghz_s0" if domain.startswith("s0") else "uncore_ghz_s1")),
+                         earlier=earlier, earlier_gbs=earlier_gbs,
+                         ratio_earlier=gbs / earlier_gbs if gbs and earlier_gbs else None,
+                         status="measured" if r.get("rankable") else f"{r.get('launches')} launches (3 needed)"))
+    if not rows:
+        return pd.DataFrame(columns=Q1E_COLUMNS)
+    order = {"s0d0": 0, "s0d1": 1, "s1d0": 2}
+    frame = pd.DataFrame(rows, columns=Q1E_COLUMNS)
+    frame["_o"] = frame.domain.map(order).fillna(9)
+    return frame.sort_values(["_o", "k", "stride", "name"]).drop(columns="_o").reset_index(drop=True)
+
+
+def _sweep(c, domain: str, offset: int, k: int, stride: int = 1) -> float:
+    s, i = re.fullmatch(r"s(\d+)d(\d+)", domain).groups()
+    name = f"gsweep_read_ddr_s{s}d{i}_c{offset:02d}_k{k:02d}" + (f"_s{stride}" if stride > 1 else "")
+    row = _gname(c, name)
+    rates = row.get("member_gbs")
+    member = f"{domain}_read_local_ddr"
+    if isinstance(rates, Mapping) and _present(rates.get(member)):
+        return float(rates[member])
+    return float(row["gbs"])
+
+
+def _g22(c, t, b):
+    rates = {cpu: _sweep(c, "s0d0", cpu, 1) for cpu in range(14)}
+    ratios = {cpu: v / rates[0] for cpu, v in rates.items()}
+    out = [cpu for cpu, r in ratios.items() if not _within(r, b["ratio"])]
+    shown = (f"CPU 0 {rates[0]:.1f} GB/s; others {min(ratios.values()):.3f}–{max(ratios.values()):.3f} ×"
+             + (f"; outside: " + ", ".join(f"CPU {cpu} {rates[cpu]:.1f} ({ratios[cpu]:.3f})" for cpu in out) if out else ""))
+    return _Outcome(shown, HELD if not out else FAILED, not out,
+                    "every CPU within 5% of CPU 0" if not out else "a single reader's rate depends on its CPU")
+
+
+def _windows(c, k: int) -> dict[int, float]:
+    return {first: _sweep(c, "s0d0", first, k) for first in range(15 - k)}
+
+
+def _window_text(rates: Mapping[int, float], k: int) -> str:
+    return ", ".join(f"{a}–{a + k - 1} {v:.1f}" for a, v in rates.items())
+
+
+def _g23(c, t, b):
+    quads = _windows(c, 4)
+    capped = [a for a, v in quads.items() if v <= b["cap"]]
+    opened = [a for a, v in quads.items() if v >= b["open"]]
+    between = [a for a in quads if a not in capped and a not in opened]
+    holds = not between and len(capped) >= b["each"] and len(opened) >= b["each"]
+    reason = ("two classes: " + f"{len(capped)} capped, {len(opened)} open, none between" if holds else
+              f"{len(between)} window(s) between {b['cap']:.0f} and {b['open']:.0f} GB/s" if between else
+              f"one class has fewer than {b['each']} windows ({len(capped)} capped, {len(opened)} open)")
+    return _Outcome(_window_text(quads, 4) + " GB/s", HELD if holds else FAILED, holds, reason)
+
+
+def _g24(c, t, b):
+    ratios = {d: _sweep(c, d, 1, 4) / _sweep(c, d, 0, 4) for d in ("s0d1", "s1d0")}
+    shown = "; ".join(f"{d}: second four {_sweep(c, d, 1, 4):.1f} against first four {_sweep(c, d, 0, 4):.1f} GB/s "
+                      f"({r:.3f} ×)" for d, r in ratios.items())
+    holds = all(r >= b["more"] for r in ratios.values())
+    in_range = all(_within(r, b["ratio"]) for r in ratios.values())
+    misses = [f"{d} {m}" for d, r in ratios.items() if (m := _miss(r, b["ratio"]))]
+    return _Outcome(shown, HELD if holds else FAILED, in_range,
+                    "the shifted four read more in both domains" if holds else
+                    "the shifted four do not read 5% more in every domain", miss="; ".join(misses) or None)
+
+
+def _g25(c, t, b):
+    quads, triples = _windows(c, 4), _windows(c, 3)
+    capped = [a for a, v in quads.items() if v <= b["cap"]]
+    if not capped:
+        raise _Missing("no 4-CPU window reads at or below 42 GB/s")
+    lacking = [a for a in capped if not any(triples[x] <= b["cap"] for x in (a, a + 1))]
+    shown = (f"capped fours: {', '.join(f'{a}–{a + 3}' for a in capped)}; threes: " + _window_text(triples, 3) + " GB/s")
+    return _Outcome(shown, HELD if not lacking else FAILED, not lacking,
+                    "every capped four contains a capped three" if not lacking else
+                    "capped four(s) " + ", ".join(f"{a}–{a + 3}" for a in lacking) + " contain no capped three")
+
+
 CAMPAIGN_CHECKS: dict[str, Callable] = {
     "P1a": _g_p1a,
     "P1b": _g_p1b,
@@ -4352,13 +4481,14 @@ CAMPAIGN_CHECKS: dict[str, Callable] = {
     "G1": _g1, "G2": _g2, "G3": _g3, "G4": _g4, "G5": _g5, "G6": _g6, "G7": _g7, "G8": _g8, "G9": _g9, "G10": _g10,
     "G11": _g11, "G12": _g12, "G13": _g13, "G14": _g14, "G15": _g15, "G16": _g16, "G17": _g17,
     "G18": _g18, "G19": _g19, "G20": _g20, "G21": _g21,
+    "G22": _g22, "G23": _g23, "G24": _g24, "G25": _g25,
 }
 CAMPAIGN_PREDICTION_COLUMNS = ["id", "prediction", "range", "measured", "in_range", "verdict", "reason", "snc4_half",
                                "label"]
 
 
 def evaluate_campaign_predictions(tables: Mapping[str, pd.DataFrame]) -> pd.DataFrame:
-    """P1a-P8 and G1-G21 against the SNC4 data and the Quadrant reference.
+    """P1a-P8 and G1-G25 against the SNC4 data and the Quadrant reference.
 
     ``measured`` gives the values (labelled in ``label``); ``in_range`` "inside" / "outside" the estimated
     range ("—" without data); ``verdict`` one of :data:`VERDICT_LEVELS` with a one-line ``reason``: held

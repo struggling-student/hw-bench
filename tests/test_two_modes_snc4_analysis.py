@@ -424,7 +424,7 @@ def test_gap_predictions_are_verbatim_in_the_frozen_doc():
 
 def test_campaign_predictions_without_data_are_inconclusive_with_a_reason():
     out = tm.evaluate_campaign_predictions(dict(cases=pd.DataFrame()))
-    assert list(out.columns) == tm.CAMPAIGN_PREDICTION_COLUMNS and len(out) == 44
+    assert list(out.columns) == tm.CAMPAIGN_PREDICTION_COLUMNS and len(out) == 48
     assert set(out.verdict) == {"inconclusive"} and out.reason.str.contains(tm.NO_DATA).all()
 
 
@@ -585,7 +585,7 @@ def test_snc4_tables_and_predictions_on_every_generated_block(tmp_path):
     assert audit.accepted.all()
     tables = tm.build_snc4_tables(runs, tm.load_reference(ROOT))
     assert len(tables["q4b"]) == 16 and len(tables["q10"]) >= 10 and len(tables["q11"]) == 5
-    assert len(tables["drift"]) == 14 and tables["comparison"].verdict.ne(tm.VERDICT_NO_REFERENCE).any()
+    assert len(tables["drift"]) == 15 and tables["comparison"].verdict.ne(tm.VERDICT_NO_REFERENCE).any()
     predictions = tm.evaluate_campaign_predictions(tables)
     gap = predictions[predictions.id.str.startswith("G")]
     assert gap.verdict.isin(["held", "partly held", "failed"]).all(), gap[gap.verdict == "inconclusive"].reason.tolist()
@@ -1037,3 +1037,57 @@ def test_q1d_table_and_g18_to_g21():
     assert check["G21"](_q1d_cases({**predicted, "c00_chase14ddr": 48.0}), {}, bounds["G21"]).verdict == "failed"
     with pytest.raises(tm._Missing):
         check["G18"](_q1d_cases({"c00": 40.0}), {}, bounds["G18"])
+
+
+# --------------------------------------------------------------------------- Q1e (block gsweep, section 3.4)
+def _sweep_cases(rates):
+    """rates: {(domain, first CPU, k, stride): GB/s} -> gsweep case rows (the domain's reader member)."""
+
+    rows = []
+    for (domain, first, k, stride), gbs in rates.items():
+        s, i = domain[1], domain[3]
+        name = f"gsweep_read_ddr_s{s}d{i}_c{first:02d}_k{k:02d}" + (f"_s{stride}" if stride > 1 else "")
+        member = f"{domain}_read_local_ddr"
+        rows.append(row(name, question="Q1e", block="gsweep", gbs=gbs, member_gbs={member: gbs},
+                        member_cpus={member: list(range(first, first + stride * k, stride))}))
+    return frame(*rows)
+
+
+def _sweep_rates(single=19.4, quads=None, triples=None, other=(39.7, 55.0)):
+    quads = quads or {a: (56.0 if 1 <= a <= 6 else 39.7) for a in range(11)}
+    triples = triples or {a: (39.7 if a in (0, 8, 9, 10, 11) else 54.0) for a in range(12)}
+    rates = {("s0d0", c, 1, 1): single for c in range(14)}
+    rates.update({("s0d0", a, 3, 1): v for a, v in triples.items()})
+    rates.update({("s0d0", a, 4, 1): v for a, v in quads.items()})
+    for d in ("s0d1", "s1d0"):
+        rates.update({(d, 0, 4, 1): other[0], (d, 1, 4, 1): other[1]})
+    return rates
+
+
+def test_q1e_table_and_g22_to_g25():
+    bounds = {p.id: p.bounds for p in tm.GAP_PREDICTIONS}
+    check = {i: tm.CAMPAIGN_CHECKS[i] for i in ("G22", "G23", "G24", "G25")}
+    cases = _sweep_cases(_sweep_rates())
+    table = tm.q1e_table(cases).set_index("name")
+    assert table.loc["gsweep_read_ddr_s0d0_c01_k04", "set_class"] == "open"
+    assert table.loc["gsweep_read_ddr_s0d0_c00_k04", "set_class"] == "capped"
+    assert table.loc["gsweep_read_ddr_s0d0_c00_k04", "earlier"] == "q1_read_ddr_k04_d1_random"
+    assert table.loc["gsweep_read_ddr_s0d0_c05_k01", "set_class"] == "—"
+    assert list(table.domain.unique()) == ["s0d0", "s0d1", "s1d0"]
+    assert [check[i](cases, {}, bounds[i]).verdict for i in check] == ["held"] * 4
+    # one CPU slower alone: G22 fails
+    slow = _sweep_rates(); slow[("s0d0", 9, 1, 1)] = 15.0
+    out = check["G22"](_sweep_cases(slow), {}, bounds["G22"])
+    assert out.verdict == "failed" and "CPU 9" in out.measured
+    # a window between the classes: G23 fails
+    mid = _sweep_rates(quads={a: (47.0 if a == 7 else 56.0 if 1 <= a <= 6 else 39.7) for a in range(11)})
+    assert "between" in check["G23"](_sweep_cases(mid), {}, bounds["G23"]).reason
+    # the shift lifts by more than the range: held, range missed
+    big = check["G24"](_sweep_cases(_sweep_rates(other=(39.7, 64.0))), {}, bounds["G24"])
+    assert big.verdict == "held" and not big.in_range and "s0d1" in big.miss
+    assert check["G24"](_sweep_cases(_sweep_rates(other=(39.7, 40.0))), {}, bounds["G24"]).verdict == "failed"
+    # a capped four with no capped three inside: G25 fails; no capped four: inconclusive
+    open3 = _sweep_rates(triples={a: 54.0 for a in range(12)})
+    assert check["G25"](_sweep_cases(open3), {}, bounds["G25"]).verdict == "failed"
+    with pytest.raises(tm._Missing):
+        check["G25"](_sweep_cases(_sweep_rates(quads={a: 56.0 for a in range(11)})), {}, bounds["G25"])

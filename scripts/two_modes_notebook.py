@@ -123,7 +123,7 @@ if not listed:
 SECTION_TABLES = ['cases', 'comparison', 'drift', 'audit_blocks', 'node_state', 'snc4_q1', 'snc4_q2', 'snc4_q3', 'rank_q3',
                   'snc4_q4', 'q4_thp', 'snc4_q5', 'snc4_q6', 'snc4_q7', 'snc4_q8', 'q8_shares', 'q9', 'q1b', 'q4b',
                   'q4b_all', 'q6b', 'q9b', 'q10', 'q11', 'decomposition', 'node_confound', 'triad_read', 'limitations',
-                  'ctrl_useful', 'q1c', 'q1c_context', 'q1d', 'q4b_classes', 'q9_members', 'socket_spread',
+                  'ctrl_useful', 'q1c', 'q1c_context', 'q1d', 'q1e', 'q4b_classes', 'q9_members', 'socket_spread',
                   'needed_counts']
 if listed:
     for name, frame in dict(launches=runs, acceptance=audit_all, predictions=predictions,
@@ -227,6 +227,13 @@ if ready(q1c_context, 'the 4-reader DDR context (blocks q1, q3b, q6, q9, ghybrid
         code("""q1d = tables['q1d']
 if ready(q1d, 'Q1d (block gddr)'):
     table(q1d)
+"""),
+        md("""### 3e. Which CPU sets reach the DDR cap (Q1e, labelled sweep, block `gsweep`)
+
+`gsweep` (2026-12-14, G22–G25 frozen in §3.4 before it ran) reads s0d0's local DDR with each CPU alone, every 3 and every 4 consecutive CPUs, and three strided 4-CPU sets, and reads the first four and the shifted four of s0d1 and s1d0. `gbs` is the readers' useful rate (measured), `per_core` derived; `set_class` puts 3- and 4-reader sets at or below 42 GB/s as capped and at or above 52 as open (the frozen thresholds). Five cases repeat earlier launches (`earlier`)."""),
+        code("""q1e = tables['q1e']
+if ready(q1e, 'Q1e (block gsweep)'):
+    table(q1e)
 """),
         md("""## 4. Domains streaming at once (Q2)
 
