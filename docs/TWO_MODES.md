@@ -1,7 +1,7 @@
 # Two memory modes: Quadrant and SNC4 under one protocol
 
 Status: **SNC4 data in, evaluated in section 5** (2026-12-13); predictions in sections 3, 3.1 and 3.2 unchanged
-since they were frozen. This document gives the questions, the predictions written before the data they
+since they were frozen. Section 3.3 (diagnostic `gddr`, 2026-12-14) frozen before its block runs; not yet evaluated. This document gives the questions, the predictions written before the data they
 rate (section 3 before any two-mode launch; 3.1 after the smoke data and 3.2 after the q1 data, see 5.6), and (section 4) the blocks to run in order with their stop conditions. Section 5 evaluates the
 predictions once the data exist. A "no" is a valid answer.
 
@@ -139,6 +139,35 @@ data: k = 3, 5, 6 on one domain's local DDR, and k = 4 with THP off. No new mech
 | G16 | The per-core rate drops between k = 2 and k = 4, and from k = 4 each core adds about 10 GB/s until the domain's 2 channels saturate | k = 3: 37–45 GB/s; k = 5: 45–56; k = 6: 54–66 | Little's law with about 34 lines in flight per core: 18.7 GB/s per core at k ≤ 2 (about 116 ns), 9.7–10 GB/s per core at k = 4 and 7 (about 220 ns); saturation near 68 GB/s | low |
 | G17 | The step does not depend on the page size | k = 4 with THP off within 5% of q1's 39.8 GB/s | channel interleave is finer than a 4 KiB page, so 2 MiB pages change no channel's share | low |
 
+### 3.3 Diagnostic Q1d: what lifts four DDR readers (2026-12-14 18:40, frozen before `gddr` runs)
+
+**Q1d.** Four cores reading one domain's local DDR give 39.6–39.8 GB/s on CPUs 0–3 (q1, q3b, ghybrid with THP off;
+measured, 3 launches each). The same four readers on CPUs 1–4 next to a dependent-load chase on CPU 0 read 56.1 GB/s
+(q6, measured; 56.3 at the controller), more than five readers on CPUs 0–4 (52.4, ghybrid). Readers on CPUs 1–4 and a
+chase on the tile neighbour's DDR read 51.8 GB/s (q6). Four DDR readers on CPUs 10–13 next to ten HBM readers on
+CPUs 0–9 read 39.1 GB/s (q9). The uncore clock is 2.48–2.50 GHz in every one of these launches and the package is not
+clipped. So uncore frequency scaling does not explain the difference, and the controller counters rule out a
+reporting artefact. Section 3.2's question is still open: is the 39.8 a property of four readers, or of where they run
+and what runs next to them? This is a labelled diagnostic block `gddr` (SNC4 only, after the campaign). All its
+cases run on s0d0's local DDR with 4 readers. It repeats the q1 case (CPUs 0–3, alone) and the q6 case (CPUs 1–4,
+chase on CPU 0) as same-day controls (`control_of`). Its new cases are:
+- 4 readers on CPUs 1–4, alone;
+- 4 readers on CPUs 10–13, alone;
+- 4 readers on CPUs 0–3, with a local-DDR chase on CPU 4;
+- 4 readers on CPUs 1–4, with a chase on CPU 0 reading the domain's HBM;
+- 4 readers on CPUs 0–3, with a chase on CPU 14 reading s0d1's own DDR.
+
+All ratios are to the in-block 0–3 control. Verdicts follow section 5.1:
+- G18 has its range as its statement, so it is held or failed.
+- G19–G21 are partly held when the statement holds and a range is missed.
+
+| Id | Prediction | Range (estimated) | Basis | Confidence |
+| --- | --- | --- | --- | --- |
+| G18 | **Placement does not lift the readers**: 4 readers alone on CPUs 1–4 or 10–13 read what they read on CPUs 0–3 | 1–4 alone and 10–13 alone each 0.95–1.05 × the 0–3 control | the first four cores of every socket-0 domain read 39.7 (q3b); CPUs 10–13 read 39.1 next to HBM readers (q9) | medium |
+| G19 | **A chase on the readers' own DDR lifts them by at least 20%, wherever it sits** | q6 control (1–4, chase on CPU 0) 1.30–1.50 ×; 0–3 with a chase on CPU 4 1.20–1.50 × | q6: 56.1 local and 51.8 cross-tile against 39.8; a lift that comes only with a DDR chase | low |
+| G20 | **A chase on HBM does not lift DDR readers** | 1–4 with an HBM chase on CPU 0: 0.95–1.05 × 1–4 alone | q9: ten HBM readers next to four DDR readers left them at 39.1 | low |
+| G21 | **A chase on another domain's DDR does not lift them** | 0–3 with a chase on CPU 14 (s0d1's DDR): 0.95–1.05 × the 0–3 control | q3b: four domains each with four DDR readers read 39.7 each; no domain lifted another | medium |
+
 ## 4. Blocks, in order, with stop conditions
 
 Each block is one exclusive Slurm job per node (`scripts/submit_two_modes.sh MODE BLOCK`), and Lucian approves blocks one
@@ -198,7 +227,7 @@ path prefixes, scrubs it and checks the result. The campaign id then goes into `
 
 ### 4.2 SNC4 gap blocks
 
-Four more blocks follow block 8 on the SNC4 node only. Under Quadrant every one of their cases is n/a and the scripts
+Four more blocks follow block 8 on the SNC4 node only, and the diagnostic `gddr` after them (added 2026-12-14). Under Quadrant every one of their cases is n/a and the scripts
 refuse them for that node. Each opens with the drift anchor. `gsmoke` has the smoke block's stop rule: one rejected or
 failed launch stops it. Their launches are the second part of [`two_modes_dry_run.txt`](two_modes_dry_run.txt). Their
 questions are not part of the frozen predictions in section 3.
@@ -209,6 +238,7 @@ questions are not part of the frozen predictions in section 3.
 | 10 | `gtile` | Q4b cross-tile read from each socket-0 domain to the tiles 1, 2 and 3 further on, and the whole socket crossing tiles; Q6b idle latency to tiles 2 and 3; Q1b the four domains of socket 1 | 66 | 19.1 | no stop |
 | 11 | `gplace` | Q10 software placement: membind and page interleave over a domain's DDR and HBM; one 56-thread process first-touched over the 4 HBM nodes, bound to one HBM node, or with no policy; one 112-thread process over all 8 HBM nodes. Q11 capacity: preferred local HBM at 12, 20 and 28 GiB, 20 GiB bound to two HBM nodes, 48 GiB first-touched | 36 | 10.5 | no stop |
 | 12 | `ghybrid` | Q9b concurrent HBM and DDR readers: h = 12, 13 HBM cores of 14 on one domain, h = 7, 10, 12, 13 on all four | 21 | 6.5 | — |
+| 13 | `gddr` | Q1d diagnostic (§3.3, added 2026-12-14): 4 DDR readers on s0d0 by CPU set and by the chase next to them; two same-day controls | 24 | 8.2 | — |
 
 New placement policies (`src/hwbench/groups.py`): `firsttouch_bind` is one multi-domain process with `--membind` to
 several nodes, and its pages must be spread over them. `local` passes no memory flag (the OS default), so the pages

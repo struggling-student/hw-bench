@@ -74,6 +74,7 @@ fetched, scrubbed, QA'd and committed.
 | D3 | Four gap blocks (`gsmoke`, `gtile`, `gplace`, `ghybrid`) added after block 8, with questions Q1b, Q4b, Q6b, Q9b, Q10, Q11 and predictions G1–G15 frozen in a dated §3.1 before any of them ran. §3 untouched. | Q1, Q4, Q6, Q9 as frozen leave the SNC4-specific questions (other tiles, other socket's domains, who places pages, capacity spill, hybrid split per domain) unanswered. |
 | D4 | The slide template is the Sapienza Beamer theme from the thesis slides folder (copied into the report folder), not a file under `~/University/templates`; the deck builds with `tectonic`. | `~/University/templates` holds only cheat-sheet and notes templates; `latexmk`/`pdflatex` are not installed, the course decks build with `tectonic`. |
 | D5 | Diagnostic Q1c (4 cases) added to `ghybrid` (`65a670a`), with G16 and G17 frozen in a dated §3.2 before it ran. | `q1` showed the one-domain DDR read flat from k = 2 to 4 and then rising; the cases between q1's k values and a 4 KiB-page case test whether it is a real step and whether page size causes it. |
+| D6 | Diagnostic block `gddr` (Q1d, 7 cases and the anchor) added on 2026-12-14 at Lucian's request, with G18–G21 frozen in a dated §3.3 before it ran. Two cases repeat earlier ones on purpose as same-day controls (`control_of`, a new case field; the no-repeat test now allows exactly these two). | The independent review found the Q1c step contradicted by q6 (56.1 GB/s on CPUs 1–4 next to a chaser against 39.8 on CPUs 0–3); placement and the chaser were confounded. The block separates them. |
 
 ## Phase 1–2: preflight and smoke
 
@@ -518,6 +519,18 @@ The reviewer confirmed:
 | 12 | Timeline and labels | Fixed: review time, TWO_MODES status paragraph, consistent SNC4-half text (`80a052a`), TinyLlama values tagged measured (external). |
 
 Totals unchanged: 15 held, 6 partly held, 11 failed, 8 inconclusive.
+
+## Phase 9: the gddr diagnostic (2026-12-14)
+
+- 18:20 Lucian asked for the DDR diagnostic block on hbm13. SSH master down at the time, so the block was written,
+  tested and frozen first.
+- Before the design, the records already in hand were checked for the obvious explanations. Uncore clock: 2.48–2.50 GHz
+  in every 4-reader DDR launch, the q6 cases included, and `pcu_clip` 0. Controller bytes: the q6 lift is at the
+  controller too (56.3 GB/s). Neither uncore frequency scaling nor a reporting artefact explains it.
+- Design (D6): placement alone (1–4 and 10–13, no chase), the chase alone moved (0–3 with a chase on CPU 4), the
+  chase's memory (HBM instead of DDR), and the chase's domain (CPU 14 on s0d1's own DDR). Two controls: q1's case and
+  q6's case, repeated in the same job.
+- 18:40 G18–G21 frozen in TWO_MODES.md §3.3.
 
 ## Jobs
 
