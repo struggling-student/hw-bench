@@ -4351,7 +4351,49 @@ SWEEP_NAME = re.compile(r"^gsweep_read_ddr_(s\d+d\d+)_c(\d\d)_k(\d\d)(?:_s(\d+))
 #: The classes of a 3- or 4-reader set (the thresholds frozen in G23 and G25, GB/s).
 SWEEP_CAP, SWEEP_OPEN = 42.0, 52.0
 Q1E_COLUMNS = ["name", "domain", "cpus", "k", "stride", "launches", "gbs", "low", "high", "per_core", "set_class",
-               "ctrl_gbs", "uncore_ghz", "earlier", "earlier_gbs", "ratio_earlier", "status"]
+               "group_counts", "ctrl_gbs", "uncore_ghz", "earlier", "earlier_gbs", "ratio_earlier", "status"]
+
+
+def sweep_groups(q1e: pd.DataFrame, cpus: int = 14) -> list[list[int]] | None:
+    """The groups of consecutive CPUs (domain-relative ids) that explain s0d0's 3-reader windows (derived, after
+    the data): a window of three is capped exactly when its CPUs lie in one group.  Every split of 0..cpus-1 into
+    runs is tried; the result is the one split that fits, or None when none or several do (or data are missing)."""
+
+    if q1e is None or q1e.empty:
+        return None
+    triples = q1e[q1e.domain.eq("s0d0") & q1e.k.eq(3) & q1e.stride.eq(1)]
+    capped = {}
+    for r in triples.itertuples():
+        capped[int(str(r.cpus).split("–")[0])] = r.set_class == "capped"
+    if sorted(capped) != list(range(cpus - 2)) or any(r.set_class == "between" for r in triples.itertuples()):
+        return None
+    fits = []
+    for cuts in range(2 ** (cpus - 1)):
+        label = [0]
+        for i in range(cpus - 1):
+            label.append(label[-1] + ((cuts >> i) & 1))
+        if all((label[a] == label[a + 2]) == capped[a] for a in capped):
+            fits.append(label)
+    if len(fits) != 1:
+        return None
+    groups: dict[int, list[int]] = {}
+    for cpu, g in enumerate(fits[0]):
+        groups.setdefault(g, []).append(cpu)
+    return list(groups.values())
+
+
+def _group_counts(cpus: Sequence[int], groups: list[list[int]] | None, first_cpu: int) -> str:
+    """How many of ``cpus`` fall in each group, largest first ("3+1"), with domain-relative group ids."""
+
+    if not groups or not cpus:
+        return "—"
+    where = {cpu + first_cpu: i for i, g in enumerate(groups) for cpu in g}
+    counts: dict[int, int] = {}
+    for cpu in cpus:
+        if cpu not in where:
+            return "—"
+        counts[where[cpu]] = counts.get(where[cpu], 0) + 1
+    return "+".join(str(n) for n in sorted(counts.values(), reverse=True))
 
 
 def _set_class(k: int, gbs: float | None) -> str:
@@ -4381,7 +4423,8 @@ def q1e_table(cases: pd.DataFrame) -> pd.DataFrame:
         prior = _snc4(cases, name=earlier) if earlier else pd.DataFrame()
         earlier_gbs = _reader_gbs(prior.iloc[0]) if len(prior) else None
         k = int(k)
-        rows.append(dict(name=r["name"], domain=domain, cpus=_cpu_text(cpus.get(f"{domain}_read_local_ddr", [])), k=k,
+        rows.append(dict(_cpus=list(cpus.get(f"{domain}_read_local_ddr", [])),
+                         name=r["name"], domain=domain, cpus=_cpu_text(cpus.get(f"{domain}_read_local_ddr", [])), k=k,
                          stride=int(stride or 1), launches=r.get("launches"), gbs=gbs, low=r.get("low"),
                          high=r.get("high"), per_core=gbs / k if gbs else None, set_class=_set_class(k, gbs),
                          ctrl_gbs=_num(r.get("ctrl_gbs_s0" if domain.startswith("s0") else "ctrl_gbs_s1")),
@@ -4392,7 +4435,13 @@ def q1e_table(cases: pd.DataFrame) -> pd.DataFrame:
     if not rows:
         return pd.DataFrame(columns=Q1E_COLUMNS)
     order = {"s0d0": 0, "s0d1": 1, "s1d0": 2}
-    frame = pd.DataFrame(rows, columns=Q1E_COLUMNS)
+    frame = pd.DataFrame(rows, columns=["_cpus", *Q1E_COLUMNS])
+    # The groups are derived from s0d0's 3-reader windows and applied to every set, other domains at the same
+    # domain-relative position (the domains share one layout: an assumption the s0d1 and s1d0 cases test).
+    groups = sweep_groups(frame)
+    first = {"s0d0": 0, "s0d1": 14, "s1d0": 56}
+    frame["group_counts"] = [_group_counts(cpu_list, groups, first.get(d, 0))
+                             for cpu_list, d in zip(frame.pop("_cpus"), frame.domain)]
     frame["_o"] = frame.domain.map(order).fillna(9)
     return frame.sort_values(["_o", "k", "stride", "name"]).drop(columns="_o").reset_index(drop=True)
 

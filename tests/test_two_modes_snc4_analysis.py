@@ -1049,7 +1049,8 @@ def _sweep_cases(rates):
         name = f"gsweep_read_ddr_s{s}d{i}_c{first:02d}_k{k:02d}" + (f"_s{stride}" if stride > 1 else "")
         member = f"{domain}_read_local_ddr"
         rows.append(row(name, question="Q1e", block="gsweep", gbs=gbs, member_gbs={member: gbs},
-                        member_cpus={member: list(range(first, first + stride * k, stride))}))
+                        member_cpus={member: [{"s0d0": 0, "s0d1": 14, "s1d0": 56}[domain] + c
+                                              for c in range(first, first + stride * k, stride)]}))
     return frame(*rows)
 
 
@@ -1091,3 +1092,19 @@ def test_q1e_table_and_g22_to_g25():
     assert check["G25"](_sweep_cases(open3), {}, bounds["G25"]).verdict == "failed"
     with pytest.raises(tm._Missing):
         check["G25"](_sweep_cases(_sweep_rates(quads={a: 56.0 for a in range(11)})), {}, bounds["G25"])
+
+
+def test_sweep_groups_are_the_one_split_that_fits_the_triples():
+    capped = {0, 1, 4, 7, 10, 11}  # the gsweep pattern of 2026-12-14
+    rates = _sweep_rates(triples={a: (39.7 if a in capped else 53.5) for a in range(12)},
+                         quads={a: (39.7 if a in (0, 10) else 56.6) for a in range(11)})
+    q1e = tm.q1e_table(_sweep_cases(rates))
+    assert tm.sweep_groups(q1e) == [[0, 1, 2, 3], [4, 5, 6], [7, 8, 9], [10, 11, 12, 13]]
+    table = q1e.set_index("name")
+    assert table.loc["gsweep_read_ddr_s0d0_c01_k04", "group_counts"] == "3+1"
+    assert table.loc["gsweep_read_ddr_s0d0_c00_k04", "group_counts"] == "4"
+    assert table.loc["gsweep_read_ddr_s1d0_c01_k04", "group_counts"] == "3+1"  # same domain-relative layout
+    # every window open: many splits fit (runs of at most 2), so no grouping is claimed
+    assert tm.sweep_groups(tm.q1e_table(_sweep_cases(_sweep_rates(triples={a: 53.5 for a in range(12)})))) is None
+    # a missing window: no grouping
+    assert tm.sweep_groups(q1e[~q1e.name.eq("gsweep_read_ddr_s0d0_c05_k03")]) is None
