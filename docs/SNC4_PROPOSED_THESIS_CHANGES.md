@@ -71,17 +71,21 @@ the observations consistent with a mode effect listed separately and labelled es
   - cross-tile HBM 139 ns and DDR 114 ns, equal to Quadrant's averages;
   - cross-socket HBM 248 ns and DDR 221 ns.
 - **What does not change.** The thesis claim that HBM is slower than DDR at idle and faster under load holds in both
-  modes. Under SNC4 with 13 streaming neighbours: HBM 161 ns, DDR 410 ns (m).
+  modes. Under SNC4 with 13 streaming neighbours: HBM 161 ns, DDR 410 ns (m). With 55, the Quadrant protocol: HBM 180 ns
+  (2 launches; one was rejected) and DDR 408 ns, against 209 and 373 on hbm14 (m, `gfill`).
 
 ## 6. Remote and locality (claims rows "independent sockets" and "remote HBM penalty")
 
 - **Change.** Add as SNC4 controls:
-  - cross-socket HBM read with one domain's 14 cores: 40.4 GB/s (m) against Quadrant's 112 GB/s on the same CPUs;
+  - cross-socket HBM read with one domain's 14 cores: 40.4 GB/s (m) against Quadrant's 112 GB/s on the same CPUs. This
+    is one remote HBM node: 16 cores over the four domains read 123 GB/s (m, `gfill`);
+  - cross-socket read with all 56 cores: HBM 116 GB/s and DDR 123 (m), against Quadrant's 46.5 (50–60 in the November
+    search) and 123. The Quadrant drop beyond 28 threads does not appear on hbm13;
   - cross-tile: 0.53–0.65× local (m), in classes that SLIT (14 for every pair) does not show: row neighbour
     140–143 GB/s, column neighbour 126, diagonal 121 (two classes under the 5% rule; idle DDR latency separates
     three); with all four domains crossing at once 0.38–0.47×;
   - page interleave over the socket's 4 HBM nodes: 0.55–0.62× local at 56 cores (m), with THP off 13% faster than
-    THP on.
+    THP on; over both sockets' 8 nodes with 112 threads 227 GB/s (THP off 254), against 254 in Quadrant.
 - **Label.** The cross-socket gap stays "cannot separate mode from node" (no counters on both sides). One remote HBM
   stack against a hashed remote socket is the candidate mechanism (e).
 - **Two sockets.** Under SNC4 the two-socket read is 1.98–2.0× one socket (m), as in Quadrant (0.984–1.017× the sum).
@@ -112,7 +116,9 @@ the observations consistent with a mode effect listed separately and labelled es
 - **Hybrid interference:** DDR readers that saturate their domain's 2 channels slow the HBM readers of the same
   domain to 0.41–0.85× (m). Neither power nor placement explains it; the mechanism is estimated.
 - **Hybrid split:** on one unclipped domain 12 HBM + 2 DDR cores read 1.07× HBM-only (m); under the socket clip no
-  split beats HBM-only (h = 13 0.997×). This refines the thesis's hybrid result to "helps only when not power-bound".
+  split beats HBM-only by 5% (h = 13 0.997×). The 42 + 14 split on the thesis's own striped CPUs reads 721 GB/s against 695
+  (1.04×; Quadrant 587 against 571, 1.03×), and 1,453 on both sockets (Quadrant 1,187); with the DDR readers on each
+  domain's last CPUs it falls to 538 (m, `gfill`). This refines the thesis's hybrid result to "helps only when not power-bound".
 - **Who places pages (Q10):** one process with `--membind` over the 4 HBM nodes and per-thread first touch equals 4
   bound processes (692 against 691 GB/s, m); one HBM node gives 123, page interleave 381–432, DDR without policy 267.
 - **Capacity spill (Q11):** `--preferred` to a 16 GiB HBM node spills to the next tile's HBM, not DDR (page counts in

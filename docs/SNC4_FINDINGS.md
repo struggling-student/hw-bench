@@ -1,11 +1,13 @@
-# SNC4 findings (cresco8-hbm13, 2026-12-13, and the gddr and gsweep blocks of 2026-12-14)
+# SNC4 findings (cresco8-hbm13, 2026-12-13, the gddr and gsweep blocks of 2026-12-14, and the gfill block of 2026-12-21)
 
 What the SNC4 campaign found, ordered from most to least certain. Labels: measured (m), derived (d), estimated (e).
-The data are 13 result blocks and 3 smoke blocks:
-- 753 of 753 launches accepted;
-- 16 exclusive jobs, 4.04 node-hours (3.24 on 2026-12-13; 0.14 for `gddr` and 0.66 for `gsweep` on 2026-12-14);
+The data are 14 result blocks and 3 smoke blocks:
+- 785 of 786 launches accepted (753 of 753 on 13–14 December, 32 of 33 in `gfill`);
+- 16 exclusive jobs and one SSH block on the drained node, 4.21 node-hours;
 - every block opens with the drift anchor (56-core HBM read on socket 0), which stayed at 694–705 GB/s (block medians) on
-  both days, within ±1.1% of its median (`gddr` 700.1, `gsweep` 700.2).
+  all three days, within ±1.1% of its median (`gddr` 700.1, `gsweep` 700.2, `gfill` 695.2);
+- `gfill` ran under a newer build of the same kernel, and 3 of its 33 launches had disturbed windows of unknown cause
+  (`SNC4_CAMPAIGN_LOG.md`, D9). Its medians are used; its ranges are wider than the other blocks'.
 
 Campaign ids are in `configs/two_modes.json`. The run is in `SNC4_CAMPAIGN_LOG.md`, the prediction ratings in
 `TWO_MODES.md` §5, and the tables in `data/processed/two_modes/` (notebook 08).
@@ -35,6 +37,9 @@ Two kinds of statement appear below:
   that of a 2 × 2 tile grid (rows, columns, diagonals). `numactl -H` cannot tell a scheduler which neighbour is cheap.
 - With all four domains crossing tiles at once, the socket reads 268 GB/s (offset 1) or 326 GB/s (offset 2), that is
   0.38–0.47 × local. Crossing costs more under load than one domain alone suggests (G4 failed: predicted 0.55–0.80).
+- **The 40 GB/s from the other socket is the rate of one remote HBM node, not of the path between the sockets** (`gfill`,
+  m). 16 cores, 4 per domain, reach all four remote HBM nodes and read 123 GB/s; all 56 cores read 116 from the other
+  socket's HBM and 123 from its DDR (0.17–0.18 × the local HBM anchor).
 
 ## 2. The SNC4 placement recipe works, and its alternatives are named and measured (within SNC4)
 
@@ -47,6 +52,7 @@ Two kinds of statement appear below:
 | 1 process, page interleave over the 4 HBM nodes | 381 (THP on) / 432 (THP off) | 0.55 / 0.62 |
 | 1 process on DDR, no policy | 267 | 0.38 |
 | one process over both sockets' 8 HBM nodes, first touch | 1,368 | 1.98 × one socket |
+| … the same, page interleave over the 8 nodes | 227 (THP on) / 254 (THP off) | 0.17 / 0.19 × first touch |
 
 - **Per-domain locality makes the socket.** Each thread first-touches its own array, so a single process with
   `--membind` over the 4 HBM nodes is as good as 4 bound processes. Binding the whole socket to one node, or page
@@ -163,7 +169,19 @@ Two kinds of statement appear below:
     counter for them.
 - **Hybrid helps unclipped and gives nothing under the clip.** On one unclipped domain a small DDR share adds rate:
   h = 12 reads 237 GB/s, 1.07 × HBM-only (G14 failed: predicted ≤ 1.00 ×). On the whole socket, under the package
-  clip, no split beats HBM-only: h = 13 0.997 ×, h = 12 0.96 ×, h = 10 0.76 ×, h = 7 0.75 × (G15 held).
+  clip, no split beats HBM-only by 5%: h = 13 0.997 ×, h = 12 0.96 ×, h = 10 0.76 ×, h = 7 0.75 × (G15 held).
+- **Those losses depend on which CPUs read DDR** (`gfill`, 2026-12-21, m). All the splits above put the DDR readers on
+  each domain's last CPUs. For 42 HBM + 14 DDR readers per socket, both under the clip at 363 W:
+
+  | DDR readers | total, GB/s | HBM + DDR | × anchor (d) | uncore GHz |
+  | --- | --- | --- | --- | --- |
+  | every fourth CPU (3, 7, … 55) | 721 | 540 + 181 | 1.04 | 1.57 |
+  | the last 3 or 4 CPUs of each domain | 538 | 415 + 123 | 0.77 | 2.16 |
+
+  Striped reads 1.34 × contiguous, repeated within 0.3% in 3 launches each, and on both sockets 1,453 GB/s (2.02 × one).
+  Striping spreads the DDR readers over the CPU groups of section 5, and the HBM readers gain too. The gain over HBM-only
+  (4%) is below the 5% threshold, so "no split beats HBM-only" stands; "a split loses a quarter" does not. The h = 7,
+  10, 12, 13 splits have not been run striped.
 
 ## 7. Data pattern: about 5%, and only where the package clips (within SNC4)
 
@@ -222,7 +240,7 @@ Most certain:
 2. **Per-domain first touch reaches the full socket, and a single node or page interleave does not; a capacity spill
    goes to the neighbour's HBM, not DDR** (section 2). The page placement is read from the records, not assumed.
 3. **The socket is power-bound, and no reduced core count or hybrid split beats 14 HBM cores per domain under the clip**
-   (sections 3, 6). Two independent blocks (q3a/q3b and ghybrid) agree.
+   by 5% (sections 3, 6). Three blocks (q3a/q3b, ghybrid, gfill) agree; the striped 42 + 14 split comes closest (1.04 ×).
 
 Least certain:
 1. **That SNC4 itself raises the clipped socket read by 16–23%** (section 9). It is not separable from the node; the
@@ -235,9 +253,9 @@ Least certain:
 
 ## Quadrant runs needed
 
-177 distinct SNC4 cases have no same-protocol Quadrant counterpart, and 46 more have only a one-launch reference
-(`comparison.csv`). 53 of the 177 are the `gddr` and `gsweep` blocks of 2026-12-14 (8 and 45 cases, anchors
-included); 25 are cross-tile roles, which have no Quadrant analogue. For 79 the run needed is in
+188 distinct SNC4 cases have no same-protocol Quadrant counterpart, and 46 more have only a one-launch reference
+(`comparison.csv`). 53 of the 188 are the `gddr` and `gsweep` blocks of 2026-12-14 (8 and 45 cases, anchors
+included) and 11 the `gfill` block, whose Quadrant counterparts are in `q12.csv` instead; 25 are cross-tile roles, which have no Quadrant analogue. For 79 the run needed is in
 `analysis/two_modes/quadrant_reference.csv` (column `needed_quadrant_run`); the 45 gap-block cases and the 53 `gddr` and `gsweep` cases
 are not listed there. By value, most valuable first:
 

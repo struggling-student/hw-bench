@@ -76,6 +76,8 @@ fetched, scrubbed, QA'd and committed.
 | D5 | Diagnostic Q1c (4 cases) added to `ghybrid` (`65a670a`), with G16 and G17 frozen in a dated §3.2 before it ran. | `q1` showed the one-domain DDR read flat from k = 2 to 4 and then rising; the cases between q1's k values and a 4 KiB-page case test whether it is a real step and whether page size causes it. |
 | D6 | Diagnostic block `gddr` (Q1d, 7 cases and the anchor) added on 2026-12-14 at Lucian's request, with G18–G21 frozen in a dated §3.3 before it ran. Two cases repeat earlier ones on purpose as same-day controls (`control_of`, a new case field; the no-repeat test now allows exactly these two). | The independent review found the Q1c step contradicted by q6 (56.1 GB/s on CPUs 1–4 next to a chaser against 39.8 on CPUs 0–3); placement and the chaser were confounded. The block separates them. |
 | D7 | Sweep block `gsweep` (Q1e, 44 cases and the anchor, 135 launches) added on 2026-12-14 at Lucian's request, with G22–G25 frozen in a dated §3.4 before it ran. Strided CPU sets need a new `stride` field of a group. The Quadrant node (hbm14) is not available, so the sweep has no Quadrant side. | `gddr` showed the 4-reader DDR rate depends on the CPU set (1.43×); the sweep maps which sets are capped and whether other domains repeat the pattern. |
+| D8 | `gfill` (Q12, 10 cases and the anchor, 33 launches) added on 2026-12-21 at Lucian's request and run over SSH on the drained node, not in a Slurm allocation; the launch method is recorded and the drain is checked before every launch. | Phase 11 |
+| D9 | Three of the 33 `gfill` launches had disturbed windows of unknown cause (one rejected, not rerun), and the node had a newer kernel build than on 13–14 December. | Phase 11 |
 
 ## Phase 1–2: preflight and smoke
 
@@ -593,10 +595,28 @@ Totals unchanged: 15 held, 6 partly held, 11 failed, 8 inconclusive.
   drain and the job list before every launch. All other checks are those of the earlier blocks.
 - G26–G34 frozen in TWO_MODES.md §3.5, with their rating code (`q12_table`), before the block was started.
 
+### gfill (over SSH, 22:18:46–22:29:14, `COMPLETED`)
+
+- 33/33 launches run, 32 accepted. Rejected and not rerun: `gfill_latency_local_hbm_n55_r1`, window 1 overlap 0.714 (three
+  of the four processes started that window 570 ms late). That case has 2 launches, 179.5 and 180.4 ns, so G26 is not rated.
+- **Deviation D9, disturbed windows:** 3 of the 33 launches have a window more than 10% off their median, against 0 of the 753
+  launches of 13–14 December: launches 2 and 3 (22:19:24–22:20:23, also slow to set up) and launch 21 (22:25). All processes
+  of a launch slow down together. The cause is not known: no other user or Slurm job was on the node, and the system
+  journal is not readable. The accepted medians agree with the clean launches of the same case within 3% (DDR chase
+  411.8 against 407.6 and 406.0 ns), except the remote DDR read of launch 2 (114.5 against 123.9 and 123.3 GB/s).
+- **Node state:** hbm13 was rebooted on 2026-12-21 09:19 into another build of the same kernel version
+  (`5.14.0-427.13.1.cresco`, built 2026-12-17; on 13–14 December: `.el9_4`). Memory policy, THP, frequency settings, PL1 and the
+  800 MHz uncore minimum are as on 2026-12-14. Anchor 695.2 GB/s (705.1, 695.2, 690.3), 0.993 × gsweep's. The DDR chase
+  repeats q6's 13-reader value (0.994 ×), and the contiguous split (0.77 × the anchor) agrees with ghybrid's 40 + 16 (0.76 ×).
+- The fetch check stopped on the node's `tuned` profile name, which equals the login alias; the fetch script now writes
+  `<site-profile>` on the two lines that name it.
+- Results (`q12.csv`): see SNC4_FINDINGS §§1, 2, 4, 6. Totals now 57: 25 held, 9 partly held, 14 failed, 9 inconclusive.
+
 ## Jobs
 
 All on cresco8-hbm13, exclusive, times from `sacct` (2026-12-13, local time). Staged from `hw-bench-stage` at `6c5eced`
-(q-blocks) and `hw-bench-gstage` at `65a670a` (gap blocks) and `9ffc917` (`gddr`) and `faf26de` (`gsweep`) on 2026-12-14.
+(q-blocks) and `hw-bench-gstage` at `65a670a` (gap blocks) and `9ffc917` (`gddr`) and `faf26de` (`gsweep`) on 2026-12-14. `gfill`
+ran over SSH at `ea6c033a` on 2026-12-21, without a job.
 
 | Job | Block | Campaign | Start–end | Elapsed s | Launches accepted | Note |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -616,4 +636,5 @@ All on cresco8-hbm13, exclusive, times from `sacct` (2026-12-13, local time). St
 | 6101267 | ghybrid | `snc4-twomodes_ghybrid-20261213T201714Z` | 21:17–21:29 | 695 | 33/33 | |
 | 6113713 | gddr | `snc4-twomodes_gddr-20261214T174117Z` | 2026-12-14 18:41–18:49 | 487 | 24/24 | diagnostic (D6), staged at `9ffc917` |
 | 6113718 | gsweep | `snc4-twomodes_gsweep-20261214T182341Z` | 2026-12-14 19:24–20:04 | 2376 | 135/135 | sweep (D7), staged at `faf26de` |
-| | **total** | 16 jobs | | **14,542 (4.04 node-h)** | **753/753** | |
+| — (SSH) | gfill | `snc4-twomodes_gfill-20261221T211831Z` | 2026-12-21 22:18–22:29 | 628 | 32/33 | missing reference cells (D8, D9), staged at `ea6c033a` |
+| | **total** | 16 jobs and 1 SSH block | | **15,170 (4.21 node-h)** | **785/786** | |
