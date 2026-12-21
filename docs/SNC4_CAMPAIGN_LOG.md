@@ -20,9 +20,10 @@ UTC. Branch `feat/snc4-campaign` from `develop` 6c46d3c.
   DDR 10 / other tile 12 / other socket 21, own HBM 13 / other-tile HBM 14 / other-socket HBM 23; microcode
   0x2c0003e0, BIOS USE134F-7.10; **`acpi-cpufreq` + `schedutil`** (the Quadrant node has had no cpufreq driver since
   its December reconfiguration, and had `acpi-cpufreq` + `schedutil` in October); THP `always`; NUMA balancing off.
-- hbm13 itself was a Quadrant node until its 4 Dec reboot, but only TinyLlama.c engine runs exist from that period, no
-  hw-bench data. Every Quadrant number in this campaign therefore comes from the Quadrant node hbm14 (October to
-  9 December).
+- hbm13 itself was a Quadrant node until its 4 Dec reboot, in Cache mode: it ran the counted hw-bench Cache campaigns of
+  20 and 31 October. No Flat Quadrant data exist from it. Every Quadrant reference in this campaign is Flat and therefore
+  comes from the Quadrant node hbm14 (October to 9 December). *Corrected on 2026-12-21: this entry said that no hw-bench
+  data exist from hbm13's Quadrant period. What those campaigns show is in SNC4_FINDINGS §9.*
 
 ### Plan
 

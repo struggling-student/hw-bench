@@ -224,14 +224,20 @@ Every statement here compares two machines. Mode and node are not separable in a
     one case on hbm13 this quantity moves about 3.5% with die temperature, and the two uncore clock sources differ by
     up to 4%;
   - (d) TinyLlama.c decode on hbm13 itself is 1.175 × faster with SNC4 domain ranks than with Quadrant (outside this
-    repository; it also changes the software decomposition, so it is not a pure memory-mode test).
+    repository; it also changes the software decomposition, so it is not a pure memory-mode test);
+  - (e) in October hbm13 itself, in Quadrant and Cache mode, read about what hbm14 read in Quadrant and Flat. The 56-core
+    8 GiB read on socket 0 gave 527–561 GB/s useful on hbm13 (campaign medians, 15 campaigns of 20 and 31 October;
+    349–360 W, uncore 1.55–1.69 GHz) and 534–555 on hbm14 (October campaigns). So the two nodes were alike before the change to SNC4. All
+    controller traffic of the counted hbm13 runs, with fills and DDR reads, was 605–642 GB/s, below the 687–698 of SNC4
+    and Flat. It is not a clean test: Cache mode adds tag checks and fills (hit fraction 0.90–0.93), and the runs are six
+    to eight weeks older. Added on 2026-12-21, after the independent review, from `measurements.csv` (m).
 - **Withdrawn during the analysis.** An earlier split that attributed the per-cycle factor to the mode did not hold: the
   two sockets of hbm13, in one mode, differ by 5–11% per uncore cycle. No mode share is claimed.
 - **Latency.** Idle local latency on hbm13 is about 12 ns lower than Quadrant's on hbm14 (HBM 127 against 139.5, DDR 104
   against 116), and cross-tile is close to Quadrant's averages. The Quadrant values are single launches. A shorter mesh
   path is a candidate (e), not a finding (P6a inconclusive).
 - **Cross-socket HBM.** One domain's 14 cores read the other socket at 40 GB/s against Quadrant's 112 (0.36 ×, a
-  one-launch reference); the engine study's 34–40 GB/s agrees with the SNC4 value. Loaded remote latency is 594 ns,
+  one-launch reference; hbm13 itself read 106–112 in Quadrant and Cache mode, in five October smoke checks); the engine study's 34–40 GB/s agrees with the SNC4 value. Loaded remote latency is 594 ns,
   which at 40.5 GB/s over 13 readers means about 29 lines in flight per core (d), against about 41 locally (the q6
   neighbours, 212.4 GB/s over 13 cores at 161 ns); the remote read is mostly latency-bound, with at most a moderate request limit. Candidate (e): one remote stack against a hashed remote socket, or UPI routing per SNC domain.
 

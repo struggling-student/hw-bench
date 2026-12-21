@@ -30,7 +30,9 @@ the observations consistent with a mode effect listed separately and labelled es
   - the sockets of one node differ by ≤ 3.4% in clipped GB/s (this bounds chip variation within a node, not cooling or
     firmware differences between nodes);
   - both hbm13 sockets move 1.04–1.17× more controller bytes per uncore cycle than either hbm14 socket;
-  - TinyLlama.c decode on hbm13 itself is 1.175× faster with SNC4 domain ranks.
+  - TinyLlama.c decode on hbm13 itself is 1.175× faster with SNC4 domain ranks;
+  - hbm13 itself, in Quadrant and Cache mode in October, read 527–561 GB/s on socket 0, like hbm14 in Quadrant and Flat (534–555). Cache
+    mode is a different memory mode, so this suggests that the nodes are alike and does not isolate the mode.
 
   Do not state a mode share. The per-GHz factor also varies by 5–11% between the two sockets of hbm13.
 - **Unclipped.** One domain alone reads about like Quadrant's 14 cores: 222 against 225 GB/s (m). That compares one
