@@ -1142,6 +1142,18 @@ def test_fetch_replaces_cluster_paths_with_placeholders(tmp_path):
     assert sanitize(camp).returncode == 0  # idempotent
 
 
+def test_a_tuned_profile_named_like_the_alias_becomes_a_placeholder(tmp_path):
+    camp, _ = fake_campaign(tmp_path)
+    state = camp / "system" / "node_state_start" / "node_state.txt"
+    state.parent.mkdir()
+    state.write_text("/etc/tuned/active_profile: gatehost\nCurrent active profile: gatehost\nother: throughput\n")
+    assert sanitize(camp).returncode == 0
+    assert state.read_text() == ("/etc/tuned/active_profile: <site-profile>\nCurrent active profile: <site-profile>\n"
+                                 "other: throughput\n")
+    state.write_text("profile of gatehost\n")  # anywhere else the alias still fails the fetch
+    assert sanitize(camp).returncode == 1
+
+
 @pytest.mark.parametrize("line", ["ssh gatehost true\n", "host=gatehost\n", "via gatehost.\n"])
 def test_fetch_fails_while_the_login_alias_remains(tmp_path, line):
     camp, _ = fake_campaign(tmp_path)

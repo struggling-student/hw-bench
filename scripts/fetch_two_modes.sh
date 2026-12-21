@@ -6,6 +6,8 @@
 #   1. in every text file the cluster paths become placeholders, longest first:
 #      HW_BENCH_REMOTE_ROOT -> <stage-root>, HW_BENCH_RESULTS_ROOT -> <results-root>,
 #      the remote home -> <remote-home>;
+#      The node's tuned profile is named after the cluster, which can equal the login alias: on the two lines
+#      that name it, the value becomes <site-profile>;
 #   2. scripts/scrub_raw.py on the campaign, then its --check;
 #   3. the fetch fails if any of those prefixes, or the login alias as a name of its own, still occurs.
 #      The alias is matched as a whole token: a compute node's host name that merely starts with it
@@ -41,6 +43,10 @@ sanitize() {
         }
         for my $x (@p) { s/\Q$x->[0]\E/$x->[1]/g }' "${f}"
     done || true
+  fi
+  if [[ -n "${HW_BENCH_LOGIN_ALIAS:-}" ]]; then
+    find "${dir}" -name node_state.txt -type f -exec env A="${HW_BENCH_LOGIN_ALIAS}" perl -pi -e \
+      's/^(\/etc\/tuned\/active_profile: |Current active profile: )\Q$ENV{A}\E$/$1<site-profile>/' {} +
   fi
   "${PY}" "${ROOT}/scripts/scrub_raw.py" "${dir}" || return 1
   "${PY}" "${ROOT}/scripts/scrub_raw.py" --check "${dir}" || return 1
