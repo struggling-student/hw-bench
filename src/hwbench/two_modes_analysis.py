@@ -4556,12 +4556,14 @@ Q12_COLUMNS = ["name", "cell", "metric", "value", "low", "high", "launches", "st
 
 
 def _tier_gbs(row: Mapping[str, Any], tier: str) -> float | None:
-    """The summed useful GB/s of a case's streaming members on ``tier`` (None without per-member rates)."""
+    """The summed useful GB/s of a case's streaming members on ``tier`` (None without per-member rates); a
+    chase's entry is in ns and is left out."""
 
     rates = row.get("member_gbs")
     if not isinstance(rates, Mapping):
         return None
-    values = [float(v) for m, v in rates.items() if str(m).endswith(f"_{tier}") and _present(v)]
+    values = [float(v) for m, v in rates.items()
+              if str(m).endswith(f"_{tier}") and "_latency_" not in str(m) and _present(v)]
     return sum(values) if values else None
 
 

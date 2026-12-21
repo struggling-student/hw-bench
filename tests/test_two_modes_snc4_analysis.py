@@ -1120,7 +1120,9 @@ def _gfill_rows(**changed):
                 member_gbs=split if k == "h42_striped_d4" else {}) for k, v in gbs.items()]
     for tier, ns in (("hbm", changed.get("ns_hbm", 185.0)), ("ddr", changed.get("ns_ddr", 420.0))):
         rows.append(row(f"gfill_latency_local_{tier}_n55", question="Q12", block="gfill", gbs=500.0, latency_ns=ns,
-                        latency_low=ns - 1, latency_high=ns + 1, result="latency_ns"))
+                        latency_low=ns - 1, latency_high=ns + 1, result="latency_ns",
+                        member_gbs={f"s0d0_latency_local_{tier}": ns, f"s0d0_read_local_{tier}": 200.0,
+                                    f"s0d1_read_local_{tier}": 300.0}))
     rows += [row("anchor_gfill_read_hbm_k14_d4_random", question="anchor", block="gfill", gbs=700.0),
              row("gplace_read_hbm_ft112_random", question="Q10", block="gplace", gbs=1368.0),
              row("q6_latency_local_ddr_n13", question="Q6", block="q6", gbs=67.0, latency_ns=410.0, result="latency_ns")]
@@ -1133,6 +1135,7 @@ def test_q12_table_fills_every_cell():
     assert list(table.index) == list(tm.Q12_CASES) and set(table.status) == {"measured"}
     chase = table.loc["gfill_latency_local_hbm_n55"]
     assert (chase.metric, chase.value, chase.stream_gbs) == ("ns", 185.0, 500.0) and pd.isna(chase.ratio_anchor)
+    assert chase.hbm_gbs == 500.0  # the readers' rates only, never the chase's ns
     split = table.loc["gfill_read_h42_striped_d4_random"]
     assert (split.hbm_gbs, split.ddr_gbs) == (440.0, 160.0) and split.ratio_anchor == pytest.approx(600 / 700)
     assert split.ratio_quadrant == pytest.approx(600 / 587)
