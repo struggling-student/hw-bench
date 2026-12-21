@@ -6,7 +6,9 @@ Start with the [final hardware characterization](FINAL_RESEARCH_SUMMARY.md), whi
 | Guide | Purpose |
 | --- | --- |
 | [01 — Scope and topology](01_SCOPE_AND_TOPOLOGY.md) | What this repository measures, Flat versus Cache Mode, and the discovered socket/NUMA mapping. |
-| [Two memory modes](TWO_MODES.md) | Quadrant against SNC4 under one protocol: questions, frozen predictions, blocks and stop conditions; every launch in [the dry run](two_modes_dry_run.txt). Prepared, not yet submitted. |
+| [Two memory modes](TWO_MODES.md) | Quadrant against SNC4 under one protocol: questions, frozen predictions, blocks and stop conditions; every launch in [the dry run](two_modes_dry_run.txt). The SNC4 side has run; the Quadrant side was not rerun. |
+| [SNC4 findings](SNC4_FINDINGS.md) | What the December SNC4 campaign found, ordered by certainty, with the Quadrant runs still needed. See also the [campaign log](SNC4_CAMPAIGN_LOG.md), the [proposed thesis changes](SNC4_PROPOSED_THESIS_CHANGES.md) and the [slides](../reports/snc4_vs_quadrant/). |
+| [HBM ceiling verdict](HBM_CEILING_VERDICT.md) | Why one Quadrant socket stays near 540 GB/s, and why raising the uncore minimum does not help. See also the [measurements](HBM_CEILING.md), the [log](HBM_CEILING_LOG.md), the [review](HBM_CEILING_REVIEW.md), the [proposed thesis changes](HBM_CEILING_PROPOSED_THESIS_CHANGES.md) and the [administrator note](NODE14_ADMIN_NOTE.md). |
 | [Cleanup plan](CLEANUP_PLAN.md) | Inventory of every area with the proposed removals and merges, and the decision on each. |
 | [02 — Run and retrieve](02_RUN_AND_RETRIEVE.md) | Dependencies, site configuration, compute-node execution, and local retrieval. |
 | [03 — Methods and data](03_METHODS_AND_DATA.md) | Kernel definitions, working sets, affinity, normalization, statistics, and Roofline equations. |
@@ -34,6 +36,8 @@ The archived campaigns are sufficient for the scoped hardware chapter.
 | STREAMGAP E0–E7c | Complete. Raw controls and scripts support the throughput, data pattern, timing, traffic and power comparisons in [STREAMGAP](STREAMGAP.md). |
 | November Flat read search | Complete. `flat-bandwidth-search-20261101T112108Z` contains 342 accepted launches across 114 configurations in one exclusive allocation. [Study notes](BANDWIDTH_CONFIGURATION_STUDY.md) and [notebook 07](../notebooks/07_bandwidth_configuration.ipynb) describe the observed ranges. |
 | December node-14 re-check | Stopped after the `smoke` and `e6` blocks (2026-12-09): PL1 is still 350 W, enabled and locked, and the HBM read stays at the capped operating point. The campaigns under `data/raw/nocap/` are outside the October/November selection and change no thesis-facing result. See [Node 14 after the December reconfiguration](NODE14_NOCAP.md). |
+| December HBM ceiling, node 14 (Quadrant) | Complete, 2026-12-13 and 2026-12-14. Under the locked 350 W PL1 no lever available to us moves a fixed workload by more than 5%, and the 2.0 GHz uncore minimum is overridden under load. The thesis changes are proposed, not applied. See the [verdict](HBM_CEILING_VERDICT.md). |
+| December SNC4 campaign, node 13 | Complete, 2026-12-13 and 2026-12-14: 13 result blocks, 753 of 753 launches accepted. The Quadrant references come from node 14, so mode and node are not separable. The thesis changes are proposed, not applied. See the [findings](SNC4_FINDINGS.md). |
 | Additional cluster measurements | None blocking under the final thesis scope. Optional follow-ups are in the [open questions](FINAL_RESEARCH_SUMMARY.md#open-questions). |
 
 The [October 31 plan](archive/MEASUREMENT_GAPS_PLAN_2026-10-31.md), [earlier reviews](archive/) and [validation history](VALIDATION.md) document the development sequence and earlier failed or superseded attempts.
