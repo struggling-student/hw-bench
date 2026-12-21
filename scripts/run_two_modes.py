@@ -6,7 +6,7 @@ launch is one :func:`hwbench.groups.run_group` with a perf session (``uncore.BAS
 per-box set for the box-mapping cases), a turbostat sampler and, when readable, the per-die uncore
 clock from sysfs.  The block stops on a thermal abort (the shell watchdog's ``ABORT_THERMAL``, or PCU
 thermal-limit cycles in a steady window), a foreign Slurm job on the node, a mode mismatch, any failed
-launch in the smoke block, or the third rejected/failed launch of another block.  A rejected launch
+launch in a smoke block (smoke, gsmoke), or the third rejected/failed launch of another block.  A rejected launch
 is kept as recorded; nothing is rerun.
 
 Off the node:
@@ -245,7 +245,7 @@ def campaign_metadata(topo: dict[str, Any], block: str, campaign_id: str, node: 
         launch_order=[dict(order_index=i, launch=launch, case=name) for i, (launch, name) in enumerate(order)],
         expected_records=[f"{name}_r{launch}" for launch, name in order],
         estimate_seconds=dict(block=two_modes.block_estimate_seconds(topo, block), label="estimated"),
-        stop_rules=dict(max_failed_launches=1 if block == "smoke" else MAX_FAILURES,
+        stop_rules=dict(max_failed_launches=1 if block in two_modes.SMOKE_BLOCKS else MAX_FAILURES,
                         thermal="ABORT_THERMAL from the package-temperature watchdog, or PCU thermal-limit cycles in a steady window",
                         foreign_job="any Slurm job on the node other than this allocation's, checked before every launch",
                         mode="roles.check_mode against HW_BENCH_EXPECT_MODE"),
@@ -334,7 +334,7 @@ def run_block(args: argparse.Namespace) -> int:
 
     signal.signal(signal.SIGTERM, _terminate)
     failures: list[str] = []
-    limit = 1 if block == "smoke" else MAX_FAILURES
+    limit = 1 if block in two_modes.SMOKE_BLOCKS else MAX_FAILURES
     fields_base = dict(campaign_id=campaign_id, block=block,
                        mode=dict(memory_mode=topo["memory_mode"], numa_mode=topo["numa_mode"]),
                        node=host, role_map=roles.role_table(topo), tools_missing=missing, slurm_job_id=job,
@@ -421,6 +421,10 @@ def run_block(args: argparse.Namespace) -> int:
 #:   clip_span_w, in [0, 1].  Latency = SLIT x ns_per_slit, loaded by the streaming neighbours on its node.
 #: - Per-box traffic: a memory node's CAS spread evenly over its share of the socket's boxes, in node order
 #:   (SNC4 node k of a socket -> HBM boxes 8k..8k+7, IMCs 2k, 2k+1; Quadrant: all 32 / all 8).
+#: - Placement: a member's pages are spread evenly over its nodes, except preferred_spill (the preferred node
+#:   holds up to preferred_free of its memory, the rest lands on the next listed node).  Under local and
+#:   firsttouch_bind each core reads the listed node nearest to it (its own tile), so their path factor is that
+#:   of the nearest node.
 MODEL: dict[str, Any] = dict(
     label="modelled (synthetic; not a measurement)",
     per_core_gbs=dict(hbm=dict(read=16.0, triad=14.0, copy=14.0), ddr=dict(read=10.0, triad=9.0, copy=9.0)),
@@ -430,8 +434,10 @@ MODEL: dict[str, Any] = dict(
     interleave_factor=0.85, snc4_local_factor=1.04,
     idle_w=170.0, w_per_core=1.5, w_per_uncore_ghz=40.0, w_per_gbs=0.165, pl1_w=350.0, clip_span_w=30.0, ram_w=20.0,
     uncore_ghz=(1.6, 2.5), uncore_step_ghz=0.01, bzy_mhz=2000.0, ns_per_slit=11.0, load_per_neighbour=0.04,
-    hbm_boxes=32, ddr_imcs=8, jitter=0.01,
+    hbm_boxes=32, ddr_imcs=8, jitter=0.01, preferred_free=0.95,
 )
+#: Policies under which every thread first-touches its pages on the listed node nearest to its core.
+OWN_TILE_POLICIES = ("local", "firsttouch_bind")
 CTRL_PER_USEFUL = dict(read=(1.0, 0.0), triad=(1.0, 1 / 3), copy=(1.0, 0.5))
 
 
@@ -444,6 +450,28 @@ def _node_info(topo: dict[str, Any]) -> tuple[dict[int, dict[str, Any]], dict[in
     nodes = {n["node"]: n for n in topo["numa_nodes"]}
     cpu_node = {cpu: n["node"] for n in topo["numa_nodes"] for cpu in n["cpus"]}
     return nodes, cpu_node
+
+
+def _resident_pages(nodes: dict[int, dict[str, Any]], m: dict[str, Any]) -> dict[int, int]:
+    """Modelled 4 KiB pages per node of one member (see MODEL: even, or preferred_spill's spill)."""
+
+    pages = max(1, m["bytes"] // 4096)
+    if m["policy"] != "preferred_spill":
+        return {n: pages // len(m["nodes"]) for n in m["nodes"]}
+    first = min(pages, int(MODEL["preferred_free"] * nodes[m["nodes"][0]]["memory_bytes"]) // 4096)
+    out = {m["nodes"][0]: first}
+    if pages > first:
+        out[m["nodes"][1]] = pages - first
+    return out
+
+
+def _placement(nodes: dict[int, dict[str, Any]], m: dict[str, Any]) -> dict[int, float]:
+    """Fraction of a member's pages (and so of its traffic) on each node."""
+
+    if m["policy"] != "preferred_spill":
+        return {n: 1 / len(m["nodes"]) for n in m["nodes"]}
+    pages = _resident_pages(nodes, m)
+    return {n: count / sum(pages.values()) for n, count in pages.items()}
 
 
 def model_launch(topo: dict[str, Any], case: dict[str, Any]) -> dict[str, Any]:
@@ -459,6 +487,8 @@ def model_launch(topo: dict[str, Any], case: dict[str, Any]) -> dict[str, Any]:
     tier_nodes.update({(s["socket"], "ddr"): len(s["ddr_nodes"]) for s in topo["sockets"]})
     members = case["members"]
     streams = [i for i, m in enumerate(members) if m["kind"] != "latency"]
+    share = [_placement(nodes, m) for m in members]
+    path = lambda d: MODEL["path_factor_by_slit"].get(str(d), 0.25)  # noqa: E731
 
     demand = [0.0] * len(members)
     for i in streams:
@@ -467,8 +497,15 @@ def model_launch(topo: dict[str, Any], case: dict[str, Any]) -> dict[str, Any]:
         if m["policy"] == "interleave" and len(m["nodes"]) > 1:
             factor = MODEL["interleave_factor"]
         else:
-            distances = [slit(cpu_node[c], n) for c in m["cpus"] for n in m["nodes"]]
-            factor = sum(MODEL["path_factor_by_slit"].get(str(d), 0.25) for d in distances) / len(distances)
+            if m["policy"] in OWN_TILE_POLICIES:
+                distances = [min(slit(cpu_node[c], n) for n in m["nodes"]) for c in m["cpus"]]
+                factor = sum(path(d) for d in distances) / len(distances)
+            elif m["policy"] == "preferred_spill":
+                distances = [slit(cpu_node[c], n) for c in m["cpus"] for n in share[i]]
+                factor = sum(f * path(slit(cpu_node[c], n)) for n, f in share[i].items() for c in m["cpus"]) / len(m["cpus"])
+            else:
+                distances = [slit(cpu_node[c], n) for c in m["cpus"] for n in m["nodes"]]
+                factor = sum(path(d) for d in distances) / len(distances)
             if snc4 and all(d in (10, 13) for d in distances):
                 factor *= MODEL["snc4_local_factor"]
         demand[i] = len(m["cpus"]) * MODEL["per_core_gbs"][tier][m["kind"]] * factor
@@ -476,13 +513,13 @@ def model_launch(topo: dict[str, Any], case: dict[str, Any]) -> dict[str, Any]:
     def rates(ghz: dict[int, float]) -> list[float]:
         load: dict[int, float] = {}
         for i in streams:
-            for n in members[i]["nodes"]:
-                load[n] = load.get(n, 0.0) + demand[i] / len(members[i]["nodes"])
+            for n, f in share[i].items():
+                load[n] = load.get(n, 0.0) + demand[i] * f
         out = list(demand)
         for i in streams:
             m = members[i]
             scale = 1.0
-            for n in m["nodes"]:
+            for n in share[i]:
                 sock, tier = nodes[n]["socket"], nodes[n]["memory_tier"]
                 if tier == "hbm":
                     ceiling = MODEL["hbm_gbs_per_uncore_ghz"][m["kind"]] * ghz[sock]
@@ -496,9 +533,8 @@ def model_launch(topo: dict[str, Any], case: dict[str, Any]) -> dict[str, Any]:
         out = {}
         low = MODEL["uncore_ghz"][0]
         for s in sockets:
-            cores = sum(len(members[i]["cpus"]) for i in streams if socket_of[members[i]["cpus"][0]] == s)
-            served = sum(rate[i] / len(members[i]["nodes"]) for i in streams for n in members[i]["nodes"]
-                         if nodes[n]["socket"] == s)
+            cores = sum(1 for i in streams for c in members[i]["cpus"] if socket_of[c] == s)
+            served = sum(rate[i] * f for i in streams for n, f in share[i].items() if nodes[n]["socket"] == s)
             busy = cores or served
             out[s] = (MODEL["idle_w"] + MODEL["w_per_core"] * cores + MODEL["w_per_gbs"] * served
                       + (MODEL["w_per_uncore_ghz"] * (ghz[s] - low) if busy else 0.0))
@@ -518,7 +554,7 @@ def model_launch(topo: dict[str, Any], case: dict[str, Any]) -> dict[str, Any]:
     for s in sockets:  # at the uncore floor and still above PL1: the socket's traffic is cut to fit
         if power[s] > MODEL["pl1_w"]:
             excess = power[s] - MODEL["pl1_w"]
-            mine = [i for i in streams if socket_of[members[i]["cpus"][0]] == s]
+            mine = [i for i in streams if any(socket_of[c] == s for c in members[i]["cpus"])]
             served = sum(rate[i] for i in mine)
             if served:
                 cut = max(0.1, 1 - excess / (MODEL["w_per_gbs"] * served))
@@ -593,16 +629,16 @@ def synthetic_record(topo: dict[str, Any], case: dict[str, Any], launch: int, in
     for m, rate, ns in zip(case["members"], model["rate"], model["latency"]):
         rd, wr = CTRL_PER_USEFUL.get(m["kind"], (1.0, 0.0))
         gbs = rate if ns is None else 64 / ns
-        for n in m["nodes"]:
+        for n, fraction in _placement(nodes, m).items():
             tier, sock = nodes[n]["memory_tier"], nodes[n]["socket"]
-            traffic[sock][f"{tier}_rd"] += gbs * rd / len(m["nodes"])
-            traffic[sock][f"{tier}_wr"] += gbs * wr / len(m["nodes"])
+            traffic[sock][f"{tier}_rd"] += gbs * rd * fraction
+            traffic[sock][f"{tier}_wr"] += gbs * wr * fraction
             share = _box_share(topo, n, tier)
             tag = "b" if tier == "hbm" else "i"
             for op, part in (("rd", rd), ("wr", wr)):
                 for box in share:
                     name = f"{tier}_{op}_{tag}{box:02d}"
-                    box_gbs[sock][name] = box_gbs[sock].get(name, 0.0) + gbs * part / len(m["nodes"]) / len(share)
+                    box_gbs[sock][name] = box_gbs[sock].get(name, 0.0) + gbs * part * fraction / len(share)
     counts: dict[str, dict[str, list]] = {}
     run_ns: dict[str, dict[str, list]] = {}
     dt = 0.1
@@ -648,10 +684,7 @@ def synthetic_record(topo: dict[str, Any], case: dict[str, Any], launch: int, in
                              pkg_c=45.0 + 0.08 * model["power"][s]))
     turbo = dict(command=turbostat.command(), interval_s=turbostat.INTERVAL_S, chunk=turbostat.CHUNK, offset_ns=0,
                  runs=[], error=None, rows=rows, synthetic=True)
-    resident = []
-    for m in case["members"]:
-        pages = max(1, m["bytes"] // 4096)
-        resident.append({str(n): pages // len(m["nodes"]) for n in m["nodes"]})
+    resident = [{str(n): count for n, count in _resident_pages(nodes, m).items()} for m in case["members"]]
     record: dict[str, Any] = dict(schema_version=1)
     record.update(fields)
     record.update(order_index=index, case=case, launch=launch, resident_pages=resident, results=results,

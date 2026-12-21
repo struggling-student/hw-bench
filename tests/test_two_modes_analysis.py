@@ -230,11 +230,20 @@ def test_empty_manifest_gives_empty_tables(tmp_path):
     assert set(predictions.verdict) == {"inconclusive"}
 
 
-def test_repository_manifest_is_empty_and_loads():
+def test_repository_manifest_lists_fetched_campaigns_of_its_mode_and_loads():
+    """Every listed campaign is fetched, in the mode it is listed under, never a check (smoke) block, and loads."""
+
     manifest = json.loads((ROOT / "configs/two_modes.json").read_text())
-    assert manifest["campaigns"] == {"quadrant": [], "snc4": []}
+    listed = [(mode, cid) for mode in tm.MODES for cid in manifest["campaigns"][mode]]
+    for mode, cid in listed:
+        assert cid.startswith(f"{mode}-twomodes_"), cid
+        assert "smoke" not in cid, cid
+        meta = json.loads((ROOT / tm.RAW / cid / "campaign.json").read_text())
+        assert meta["mode"]["numa_mode"] == mode, cid
     runs, audit = tm.load_campaigns(ROOT)
-    assert runs.empty and audit.empty
+    assert len(set(audit.campaign)) == len(listed) if listed else audit.empty
+    if listed:
+        assert set(runs["mode"]) <= {mode for mode, _ in listed} and not runs.synthetic.any()
 
 
 def test_load_accepts_and_labels_by_mode(two_campaigns):
@@ -434,7 +443,8 @@ def test_rankings_skip_cases_without_three_launches_and_aliases():
 
 # --------------------------------------------------------------------------- predictions
 def test_prediction_ranges_and_statements_are_verbatim_in_the_frozen_doc():
-    doc = (ROOT / "docs/TWO_MODES.md").read_text()
+    # The frozen predictions sit before section 5; its results tables repeat the ids.
+    doc = (ROOT / "docs/TWO_MODES.md").read_text().split("\n## 5. Evaluation", 1)[0]
     plain = doc.replace("**", "")
     ids = re.findall(r"^\| (P\d[a-f]?) \|", doc, flags=re.M)
     assert [p.id for p in tm.PREDICTIONS] == ids
@@ -567,9 +577,10 @@ def test_notebook_renders_synthetic_records_into_a_scratch_directory(tmp_path):
     assert done.returncode == 0, done.stderr[-3000:]
     notebook = json.loads((out / "08_two_modes.ipynb").read_text())
     text = json.dumps(notebook)
-    assert "SYNTHETIC" in text and "Core table" in text
+    assert "SYNTHETIC" in text and "The power operating point (Q3)" in text and "Gap questions" in text
     assert (out / "figures/08_two_modes/q3_operating_points.svg").stat().st_size > 1000
-    assert (out / "data/processed/two_modes/core.csv").exists()
+    assert (out / "data/processed/two_modes/snc4_q3.csv").exists()
+    assert (out / "data/processed/two_modes/comparison.csv").exists()
     assert (out / "data/processed/two_modes/predictions.csv").exists()
 
 
@@ -631,6 +642,8 @@ def test_verdicts_answer_the_statement_and_in_range_the_range():
                           _verdict_row("snc4", "q4_read_hbm_interleave_k56_s0_thpon_random", gbs=400.0, thp="on", **il)])
     _, verdict, in_range = tm._p4e(cases, {}, bounds["P4e"])
     assert (verdict, in_range) == ("yes", False)
+    out = tm.CAMPAIGN_CHECKS["P4e"](cases, {}, bounds["P4e"])  # the miss is sized, as every partly held is
+    assert (out.verdict, out.miss) == ("held", "THP on 1.400 is 0.150 above 1.050–1.250")
 
     def p4f(snc4, quadrant):
         cases = pd.DataFrame([
@@ -658,3 +671,45 @@ def test_drift_table_flags_a_block_beyond_the_threshold():
                  launches=3) for b, g in (("q3a", 570.0), ("q3b", 568.0), ("q1", 572.0), ("q6", 530.0))]
     drift = tm.drift_table(pd.DataFrame(rows))
     assert drift.set_index("block").drift.to_dict() == {"q1": False, "q3a": False, "q3b": False, "q6": True}
+
+
+@pytest.mark.skipif(not (ROOT / "scripts/run_two_modes.py").exists(), reason="campaign driver not present")
+def test_the_snc4_gap_blocks_load_from_the_campaign_generators_synthetic_records(tmp_path):
+    """The gap blocks load and tabulate: new questions are carried, gsmoke is a check block like smoke."""
+
+    from hwbench import two_modes
+
+    synthetic = tmp_path / "synthetic"
+    for fixture, blocks in (("snc4", two_modes.GAP_BLOCKS), ("quadrant", ("gtile",))):
+        for block in blocks:
+            done = subprocess.run([sys.executable, str(ROOT / "scripts/run_two_modes.py"), "--synthetic",
+                                   str(synthetic / fixture), "--fixture", fixture, "--block", block],
+                                  capture_output=True, text=True, timeout=600, cwd=ROOT)
+            assert done.returncode == 0, done.stderr[-3000:]
+    runs, audit = tm.load_campaigns(ROOT, tm.discover_campaigns(synthetic), raw=synthetic)
+    assert len(audit) == sum(len(two_modes.block_launch_order(tm_topology("snc4"), b)) for b in two_modes.GAP_BLOCKS)
+    assert audit.accepted.all(), audit[~audit.accepted].reason.tolist()[:3]
+    assert tm.CHECK_BLOCKS == ("smoke", "gsmoke")
+    cases = tm.case_table(runs)
+    assert not cases.block.eq("gsmoke").any() and set(cases["mode"]) == {"snc4"}
+    assert {"anchor", "Q1b", "Q1c", "Q1d", "Q1e", "Q4b", "Q6b", "Q9b", "Q10", "Q11"} == set(cases.question)
+    by_name = cases.set_index("name")
+    assert by_name.loc["gplace_read_hbm_ft112_random", "sockets"] == "0,1"
+    assert by_name.loc["gplace_read_hbm_ft112_random", "domain_set"] == "s0+s1"
+    assert by_name.loc["gplace_read_both_k14_d1_random", "tier"] == "ddr+hbm"
+    assert by_name.loc["gplace_read_hbm_spill28_k14_d1_random", "tier"] == "ddr+hbm"
+    assert by_name.loc["gplace_read_hbm_two20_k14_d1_random", "tier"] == "hbm"
+    assert by_name.loc["ghybrid_read_h13_k14_d4_random", "hbm_cores"] == 52
+    aliases = runs.attrs["aliases"]["snc4"]  # joined to q4 and q6 when those blocks are loaded too
+    assert aliases["gtile_read_hbm_s0d0_tile1_k14_random"]["same_as"] == "q4_read_hbm_tile_k14_d1_random"
+    assert {n for n in aliases} == {"gtile_read_hbm_s0d0_tile1_k14_random", "gtile_latency_tile1_hbm_n00",
+                                    "gtile_latency_tile1_ddr_n00"}
+    assert by_name.loc["gtile_read_hbm_s1d2_local_k14_random", "rankable"]
+    assert tm.drift_table(cases)["name"].str.startswith("anchor_g").all()
+
+
+def tm_topology(mode):
+    from hwbench.topology import discover
+
+    fixtures = ROOT / "tests" / "fixtures" / "topology" / mode
+    return discover(fixtures / "node", fixtures / "cpu")

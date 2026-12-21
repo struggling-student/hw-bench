@@ -23,6 +23,10 @@ ROLES = (
     "tile_hbm", "tile_ddr",
     "remote_hbm", "remote_ddr",
     "socket_hbm", "socket_ddr",
+    # Added for the SNC4 gap blocks, after the original roles so the role map keeps its first keys.
+    "tile1_hbm", "tile2_hbm", "tile3_hbm",
+    "tile1_ddr", "tile2_ddr", "tile3_ddr",
+    "local_both",
 )
 LAYOUTS = ("packed", "spread")
 NUMA_MODES = ("quadrant", "snc4")
@@ -39,6 +43,7 @@ class ModeMismatch(SystemExit):
 _SOCKET = re.compile(r"s(\d+)")
 _DOMAIN = re.compile(r"s(\d+)d(\d+)")
 _VIRTUAL = re.compile(r"s(\d+)v(\d+)")
+_TILE = re.compile(r"tile([1-3]?)")
 
 
 def _socket_entry(topo: dict[str, Any], socket: int) -> dict[str, Any]:
@@ -110,21 +115,24 @@ def memory_nodes(topo: dict[str, Any], domain_id: str, role: str) -> list[int]:
     """NUMA nodes of ``role`` seen from ``domain_id`` ("s0d2"; "s0v2" for a Quadrant virtual domain).
 
     local_*: the domain's own node; tile_*: the next domain of the same socket (index+1 mod 4, SNC4
-    only); remote_*: the domain with the same index on the other socket; socket_*: every node of that
-    tier on the domain's socket.
+    only); tile<n>_* (n = 1, 2, 3): the domain with index (index+n) mod 4 of the same socket (tile1_* is
+    tile_*); remote_*: the domain with the same index on the other socket; socket_*: every node of that
+    tier on the domain's socket; local_both: the domain's own DDR and HBM nodes.
     """
 
     if role not in ROLES:
         raise ValueError(f"unknown role {role!r}; roles are {', '.join(ROLES)}")
     place, tier = role.split("_")
+    tiers = ("ddr", "hbm") if tier == "both" else (tier,)
     home = _memory_domain(topo, domain_id)
+    tile = _TILE.fullmatch(place)
     if place == "local":
         targets = [home]
-    elif place == "tile":
+    elif tile:
         if topo.get("numa_mode") != "snc4":
             raise ValueError(f"{role} needs SNC4 domains; numa_mode is {topo.get('numa_mode')} (one domain per socket)")
         same = _socket_domains(topo, home["socket"])
-        targets = [same[(home["index"] + 1) % len(same)]]
+        targets = [same[(home["index"] + int(tile.group(1) or 1)) % len(same)]]
     elif place == "remote":
         others = sorted({d["socket"] for d in topo["domains"]} - {home["socket"]})
         if len(others) != 1:
@@ -134,10 +142,25 @@ def memory_nodes(topo: dict[str, Any], domain_id: str, role: str) -> list[int]:
             raise ValueError(f"socket {others[0]} has no domain with index {home['index']}")
     else:
         targets = _socket_domains(topo, home["socket"])
-    nodes = [d[f"{tier}_node"] for d in targets]
-    if any(node is None for node in nodes):
-        raise ValueError(f"{domain_id}: no {tier.upper()} node for {role} (memory_mode {topo.get('memory_mode')})")
-    return sorted(set(nodes))
+    for t in tiers:
+        if any(d[f"{t}_node"] is None for d in targets):
+            raise ValueError(f"{domain_id}: no {t.upper()} node for {role} (memory_mode {topo.get('memory_mode')})")
+    return sorted({d[f"{t}_node"] for d in targets for t in tiers})
+
+
+def role_nodes(topo: dict[str, Any], domain_id: str, mem_role: str) -> list[int]:
+    """Nodes of ``mem_role``: one role (:func:`memory_nodes`) or several joined by "+" ("local_hbm+local_ddr").
+
+    Joined roles keep the listed order without repeats, so the first node is the first role's (the preferred
+    node of a ``preferred_spill`` member).
+    """
+
+    out: list[int] = []
+    for role in mem_role.split("+"):
+        for node in memory_nodes(topo, domain_id, role):
+            if node not in out:
+                out.append(node)
+    return out
 
 
 def _blocks(topo: dict[str, Any], socket: int) -> list[list[int]]:
@@ -200,7 +223,7 @@ def cores(topo: dict[str, Any], scope: str, k: int, layout: str = "packed") -> l
 def role_table(topo: dict[str, Any]) -> dict[str, dict[str, Any]]:
     """Every role of every domain: ``{domain_id: {"cpus": [...], role: [nodes] | None}}``.
 
-    A role that does not exist in this mode (tile_* under Quadrant, HBM roles under Cache) is None.
+    A role that does not exist in this mode (tile roles under Quadrant, HBM roles under Cache) is None.
     """
 
     table: dict[str, dict[str, Any]] = {}

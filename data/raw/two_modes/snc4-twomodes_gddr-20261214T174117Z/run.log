@@ -1,0 +1,62 @@
+[17:41:24] two-mode block gddr (snc4) on cresco8-hbm13, job 6113713
+node state written to <results-root>/snc4-twomodes_gddr-20261214T174117Z/system/node_state_start
+[17:41:36] thermal stop at 77000 mC: TjMax 82 C from turbostat (system/node_state_start/turbostat_header.txt); turbostat TCC 82, coretemp crit 82
+avx512_fma: 16 in a loop of _Z11sweep_blockILi16EEvPKdPdmi._omp_fn.0 at 0x40b268
+amx_bf16: 4 in a loop of _ZZ4mainENKUlmE_clEm._omp_fn.6 at 0x407ce0
+amx_int8: 4 in a loop of _ZZ4mainENKUlmE_clEm._omp_fn.6 at 0x408de0
+avx512_vnni: 12 in a loop of _ZZ4mainENKUlmE_clEm._omp_fn.6 at 0x408a5f
+avx512_bf16: 12 in a loop of _ZZ4mainENKUlmE_clEm._omp_fn.6 at 0x40a10a
+nt_store: 1 in a loop of _ZZ4mainENKUlmE_clEm._omp_fn.2 at 0x40ae78
+[17:41:40] run_two_modes.py --block gddr
+tools missing (recorded in every record; launches still run): uncore_freq_sysfs
+[18:41:40] 1/24 r1 anchor_gddr_read_hbm_k14_d4_random
+  703.4 GB/s
+[18:41:56] 2/24 r1 gddr_read_ddr_c00_k04_d1_random
+  39.4 GB/s
+[18:42:12] 3/24 r1 gddr_read_ddr_c01_k04_d1_random
+  56.5 GB/s
+[18:42:42] 4/24 r1 gddr_read_ddr_c10_k04_d1_random
+  39.7 GB/s
+[18:42:58] 5/24 r1 gddr_read_ddr_c01_k04_chase00ddr
+  56.3 GB/s
+[18:43:19] 6/24 r1 gddr_read_ddr_c00_k04_chase04ddr
+  39.8 GB/s
+[18:43:40] 7/24 r1 gddr_read_ddr_c01_k04_chase00hbm
+  56.7 GB/s
+[18:44:01] 8/24 r1 gddr_read_ddr_c00_k04_chase14ddr
+  39.9 GB/s
+[18:44:22] 9/24 r2 gddr_read_ddr_c00_k04_d1_random
+  39.6 GB/s
+[18:44:38] 10/24 r2 anchor_gddr_read_hbm_k14_d4_random
+  698.5 GB/s
+[18:44:53] 11/24 r2 gddr_read_ddr_c00_k04_chase14ddr
+  39.7 GB/s
+[18:45:14] 12/24 r2 gddr_read_ddr_c01_k04_chase00hbm
+  56.6 GB/s
+[18:45:35] 13/24 r2 gddr_read_ddr_c00_k04_chase04ddr
+  39.8 GB/s
+[18:45:56] 14/24 r2 gddr_read_ddr_c01_k04_chase00ddr
+  56.3 GB/s
+[18:46:17] 15/24 r2 gddr_read_ddr_c10_k04_d1_random
+  39.7 GB/s
+[18:46:33] 16/24 r2 gddr_read_ddr_c01_k04_d1_random
+  56.6 GB/s
+[18:46:49] 17/24 r3 gddr_read_ddr_c00_k04_chase04ddr
+  39.9 GB/s
+[18:47:10] 18/24 r3 gddr_read_ddr_c01_k04_chase00hbm
+  56.7 GB/s
+[18:47:31] 19/24 r3 gddr_read_ddr_c00_k04_chase14ddr
+  39.8 GB/s
+[18:47:51] 20/24 r3 anchor_gddr_read_hbm_k14_d4_random
+  700.1 GB/s
+[18:48:07] 21/24 r3 gddr_read_ddr_c00_k04_d1_random
+  39.7 GB/s
+[18:48:23] 22/24 r3 gddr_read_ddr_c01_k04_d1_random
+  56.6 GB/s
+[18:48:39] 23/24 r3 gddr_read_ddr_c10_k04_d1_random
+  39.7 GB/s
+[18:48:55] 24/24 r3 gddr_read_ddr_c01_k04_chase00ddr
+  56.3 GB/s
+block gddr: 24 launches, 0 failed or rejected
+node state written to <results-root>/snc4-twomodes_gddr-20261214T174117Z/system/node_state_end
+[17:49:28] done

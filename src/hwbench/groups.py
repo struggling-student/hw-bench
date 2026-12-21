@@ -22,11 +22,22 @@ discovered topology through :mod:`hwbench.roles`; nothing here knows a node numb
   to another node rejects the launch like any other misplaced page;
 - ``firsttouch_own``: the 56-core first-touch comparison. The case builder has already
   split it into one member per domain, each bound to its own local node, so within a
-  group it is ``--membind`` of that member's nodes.
+  group it is ``--membind`` of that member's nodes;
+- ``firsttouch_bind``: ``--membind`` of several nodes for one multi-domain process. Each
+  thread first-touches its own array, so the kernel places it on the listed node nearest
+  the thread's CPU; the pages must therefore also be spread over the nodes like an
+  interleave's;
+- ``local``: no memory flag at all (only ``--physcpubind``), the OS default: each thread's
+  pages land on its own CPU's node. ``nodes`` are those nodes (resolved by the case
+  builder) and, when there are several, the pages must be spread over them;
+- ``preferred_spill``: ``numactl --preferred=<first node>``; the other nodes are where the
+  pages beyond the preferred node's free memory may spill. Every page must lie on one of
+  them, in any split (the record keeps the split).
 
 Acceptance is stricter than the November study's 99 %: a launch is rejected when *any*
 anonymous page of *any* member lies outside the member's allowed nodes (easy to get wrong
-under SNC4). The record is always written, with its rejection reason; nothing is rerun.
+under SNC4), or when a spread policy (``SPREAD_POLICIES``) left a node short. The record is
+always written, with its rejection reason; nothing is rerun.
 """
 from __future__ import annotations
 
@@ -40,7 +51,9 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
-POLICIES = ("membind", "interleave", "preferred", "firsttouch_own")
+POLICIES = ("membind", "interleave", "preferred", "firsttouch_own", "firsttouch_bind", "local", "preferred_spill")
+#: Policies whose pages must be spread over the member's nodes (each node at least half an even share).
+SPREAD_POLICIES = ("interleave", "firsttouch_bind", "local")
 STREAM_KINDS = ("read", "triad", "triad_nt", "copy", "copy_nt")
 LATENCY_KIND = "latency"
 KINDS = STREAM_KINDS + (LATENCY_KIND,)
@@ -66,15 +79,23 @@ def numactl_args(member: Mapping[str, Any]) -> list[str]:
     if policy not in POLICIES:
         raise ValueError(f"member {member.get('name')}: unknown policy {policy!r}")
     node_list = ",".join(map(str, nodes))
+    placement = ["numactl", "--physcpubind=" + ",".join(map(str, cpus))]
+    if policy == "local":  # the OS default: nothing but the CPUs
+        return placement
     if policy == "interleave":
         mem = f"--interleave={node_list}"
     elif policy == "preferred":
         if len(nodes) != 1:
             raise ValueError(f"member {member.get('name')}: preferred takes exactly one node")
         mem = f"--preferred={node_list}"
-    else:  # membind, and firsttouch_own (already one member per domain, bound to its own node)
+    elif policy == "preferred_spill":
+        if len(nodes) < 2:
+            raise ValueError(f"member {member.get('name')}: preferred_spill needs the preferred node and at least "
+                             "one spill node")
+        mem = f"--preferred={nodes[0]}"
+    else:  # membind; firsttouch_own (one member per domain, bound to its own node); firsttouch_bind
         mem = f"--membind={node_list}"
-    return ["numactl", "--physcpubind=" + ",".join(map(str, cpus)), mem]
+    return placement + [mem]
 
 
 def build_command(member: Mapping[str, Any], binary: str | Path, seconds: float,
@@ -149,7 +170,8 @@ def read_numa_maps(pid: int) -> str:
     return Path(f"/proc/{pid}/numa_maps").read_text()
 
 
-#: Under ``interleave`` every node must hold at least this fraction of an even share of the pages.
+#: Under a spread policy (``interleave`` and the first-touch ones) every node must hold at least this fraction
+#: of an even share of the pages.
 INTERLEAVE_MIN_SHARE = 0.5
 
 
@@ -157,7 +179,9 @@ def residency_violation(pages: Mapping[str, int], nodes: Sequence[int], policy: 
     """Why the observed pages break the binding, or None. Threshold: every page.
 
     Under ``interleave`` the pages must also be spread: each node needs at least half of an even share, so a
-    launch whose pages landed on one node of the set is not reported as interleaved.
+    launch whose pages landed on one node of the set is not reported as interleaved.  ``firsttouch_bind`` and
+    ``local`` (one multi-domain process whose threads first-touch on their own tiles) are held to the same
+    spread.  ``preferred_spill`` and ``membind`` accept any split inside the nodes.
     """
 
     total = sum(pages.values())
@@ -167,12 +191,12 @@ def residency_violation(pages: Mapping[str, int], nodes: Sequence[int], policy: 
     if outside:
         shown = ", ".join(f"N{n}={c}" for n, c in sorted(outside.items(), key=lambda kv: int(kv[0])))
         return f"{sum(outside.values())} of {total} anonymous pages outside nodes {list(nodes)} ({shown})"
-    if policy == "interleave" and len(nodes) > 1:
+    if policy in SPREAD_POLICIES and len(nodes) > 1:
         floor = INTERLEAVE_MIN_SHARE * total / len(nodes)
         thin = {node: pages.get(str(node), 0) for node in nodes if pages.get(str(node), 0) < floor}
         if thin:
             shown = ", ".join(f"N{n}={c}" for n, c in sorted(thin.items()))
-            return f"interleave not spread: {shown} of {total} pages, below half an even share over {list(nodes)}"
+            return f"{policy} not spread: {shown} of {total} pages, below half an even share over {list(nodes)}"
     return None
 
 
@@ -288,6 +312,10 @@ def _median_range(values: Sequence[float]) -> dict[str, float]:
 
 
 def _socket(domain: Any) -> str | None:
+    """``s0`` for ``s0``, ``s0d2`` or ``s0v2``; None for a member over several sockets (``s0+s1``)."""
+
+    if "+" in str(domain or ""):
+        return None
     match = re.match(r"^s(\d+)", str(domain or ""))
     return f"s{match.group(1)}" if match else None
 

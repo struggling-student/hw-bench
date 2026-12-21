@@ -1,0 +1,56 @@
+[18:40:46] two-mode block q4 (snc4) on cresco8-hbm13, job 6101240
+node state written to <results-root>/snc4-twomodes_q4-20261213T184032Z/system/node_state_start
+[18:45:13] thermal stop at 77000 mC: TjMax 82 C from turbostat (system/node_state_start/turbostat_header.txt); turbostat TCC 82, coretemp crit 82
+avx512_fma: 16 in a loop of _Z11sweep_blockILi16EEvPKdPdmi._omp_fn.0 at 0x40b268
+amx_bf16: 4 in a loop of _ZZ4mainENKUlmE_clEm._omp_fn.6 at 0x407ce0
+amx_int8: 4 in a loop of _ZZ4mainENKUlmE_clEm._omp_fn.6 at 0x408de0
+avx512_vnni: 12 in a loop of _ZZ4mainENKUlmE_clEm._omp_fn.6 at 0x408a5f
+avx512_bf16: 12 in a loop of _ZZ4mainENKUlmE_clEm._omp_fn.6 at 0x40a10a
+nt_store: 1 in a loop of _ZZ4mainENKUlmE_clEm._omp_fn.2 at 0x40ae78
+[18:45:16] run_two_modes.py --block q4
+tools missing (recorded in every record; launches still run): uncore_freq_sysfs
+[19:45:17] 1/21 r1 anchor_q4_read_hbm_k14_d4_random
+  702.6 GB/s
+[19:45:33] 2/21 r1 q4_read_hbm_tile_k14_d1_random
+  142.9 GB/s
+[19:45:48] 3/21 r1 q4_read_hbm_remote_k14_d1_random
+  40.7 GB/s
+[19:46:04] 4/21 r1 q4_read_hbm_interleave_k14_d1_thpon_random
+  191.3 GB/s
+[19:46:19] 5/21 r1 q4_read_hbm_interleave_k14_d1_thpoff_random
+  213.5 GB/s
+[19:46:35] 6/21 r1 q4_read_hbm_interleave_k56_s0_thpon_random
+  379.7 GB/s
+[19:46:51] 7/21 r1 q4_read_hbm_interleave_k56_s0_thpoff_random
+  436.4 GB/s
+[19:47:11] 8/21 r2 q4_read_hbm_tile_k14_d1_random
+  143.4 GB/s
+[19:47:27] 9/21 r2 anchor_q4_read_hbm_k14_d4_random
+  695.7 GB/s
+[19:47:42] 10/21 r2 q4_read_hbm_interleave_k56_s0_thpoff_random
+  432.0 GB/s
+[19:48:03] 11/21 r2 q4_read_hbm_interleave_k56_s0_thpon_random
+  381.4 GB/s
+[19:48:19] 12/21 r2 q4_read_hbm_interleave_k14_d1_thpoff_random
+  219.2 GB/s
+[19:48:34] 13/21 r2 q4_read_hbm_interleave_k14_d1_thpon_random
+  191.6 GB/s
+[19:48:50] 14/21 r2 q4_read_hbm_remote_k14_d1_random
+  40.3 GB/s
+[19:49:06] 15/21 r3 q4_read_hbm_interleave_k14_d1_thpoff_random
+  219.7 GB/s
+[19:49:21] 16/21 r3 q4_read_hbm_interleave_k56_s0_thpon_random
+  382.7 GB/s
+[19:49:37] 17/21 r3 q4_read_hbm_interleave_k56_s0_thpoff_random
+  432.1 GB/s
+[19:49:58] 18/21 r3 anchor_q4_read_hbm_k14_d4_random
+  693.5 GB/s
+[19:50:13] 19/21 r3 q4_read_hbm_tile_k14_d1_random
+  142.6 GB/s
+[19:50:29] 20/21 r3 q4_read_hbm_remote_k14_d1_random
+  40.4 GB/s
+[19:50:45] 21/21 r3 q4_read_hbm_interleave_k14_d1_thpon_random
+  191.2 GB/s
+block q4: 21 launches, 0 failed or rejected
+node state written to <results-root>/snc4-twomodes_q4-20261213T184032Z/system/node_state_end
+[18:51:13] done

@@ -1,0 +1,11 @@
+node,mode,kernel,scope,regime,s0_case,s1_case,s0_gbs,s1_gbs,gbs_ratio,s0_uncore_ghz,s1_uncore_ghz,uncore_ratio,s0_ctrl_per_ghz,s1_ctrl_per_ghz,per_ghz_ratio,s0_pcu_clip,s1_pcu_clip
+cresco8-hbm14,quadrant,read,"56 cores, one socket at a time",clipped,flat-bandwidth-search-20261101T112108Z s0_split_h56,flat-bandwidth-search-20261101T112108Z s1_split_h56,571.188,586.92,1.02754,1.609,1.6543,1.02815,353.135,353.251,1.00033,0.98784,0.989358
+cresco8-hbm14,quadrant,read,"56 cores per socket, both sockets at once",clipped,flat-bandwidth-search-20261101T112108Z s01_split_h56 (socket 0),flat-bandwidth-search-20261101T112108Z s01_split_h56 (socket 1),577.64,585.186,1.01306,1.63527,1.64749,1.00747,352.271,353.526,1.00357,0.969612,0.988488
+cresco8-hbm13,snc4,read,"56 cores, one socket at a time (block q2q5)",clipped,anchor_q2q5_read_hbm_k14_d4_random,q5_read_hbm_k14_s1_random,701.73,678.848,0.967392,1.6884,1.81984,1.07785,413,369.559,0.894817,1,0.991008
+cresco8-hbm13,snc4,read,"56 cores per socket, both sockets at once",clipped,q5_read_hbm_k14_d8_random (socket 0),q5_read_hbm_k14_d8_random (socket 1),693.37,688.268,0.992642,1.69393,1.77831,1.04981,406.438,384.442,0.94588,0.995912,0.98889
+cresco8-hbm13,snc4,triad,"56 cores, one socket at a time (s0 block q3b, s1 block q2q5)",clipped,q3_triad_hbm_k14_d4_spread_random,q5_triad_hbm_k14_s1_random,725.263,735.342,1.0139,1.52355,1.56947,1.03014,472.655,465.456,0.984768,1,1
+cresco8-hbm13,snc4,triad,"56 cores per socket, both sockets at once",clipped,q5_triad_hbm_k14_d8_random (socket 0),q5_triad_hbm_k14_d8_random (socket 1),726.063,734.329,1.01138,1.52491,1.56843,1.02854,472.978,465.065,0.98327,1,1
+cresco8-hbm13,snc4,read,"14 cores, one domain (d0), local HBM",unclipped,q3_read_hbm_k14_d1_spread_random,gtile_read_hbm_s1d0_local_k14_random,222.344,223.323,1.0044,,,,,,,0,0
+cresco8-hbm13,snc4,read,"14 cores, one domain (d1), local HBM",unclipped,q8_read_hbm_k14_dom1_boxes_random,gtile_read_hbm_s1d1_local_k14_random,220.287,220.394,1.00048,,,,,,,0,0
+cresco8-hbm13,snc4,read,"14 cores, one domain (d2), local HBM",unclipped,q8_read_hbm_k14_dom2_boxes_random,gtile_read_hbm_s1d2_local_k14_random,227.798,227.011,0.996545,,,,,,,0,0
+cresco8-hbm13,snc4,read,"14 cores, one domain (d3), local HBM",unclipped,q8_read_hbm_k14_dom3_boxes_random,gtile_read_hbm_s1d3_local_k14_random,227.126,226.764,0.998403,,,,,,,0,0

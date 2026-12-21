@@ -1,0 +1,169 @@
+% TikZ diagrams of the Xeon Max 9480 socket, its two NUMA views and the page placement policies.
+% Colours shared with plots.py: HBM maroon, DDR steel blue, hybrid ochre, Quadrant grey.
+% Drawn at natural size (no transform shape), so every label keeps its font size.
+\definecolor{hbm}{HTML}{822433}
+\definecolor{ddr}{HTML}{2F6F9F}
+\definecolor{hyb}{HTML}{C89B14}
+\definecolor{quad}{HTML}{7F7F7F}
+\definecolor{band}{HTML}{D9D9D9}
+
+\tikzset{
+  tile/.style={draw=black!70, fill=black!4, rounded corners=2pt, minimum width=1.4cm, minimum height=0.9cm,
+    inner sep=1pt, font=\scriptsize, align=center},
+  hbmbox/.style={draw=hbm, fill=hbm!18, rounded corners=1pt, minimum width=1.2cm, minimum height=0.32cm,
+    inner sep=0pt, font=\scriptsize},
+  ddrbox/.style={draw=ddr, fill=ddr!15, rounded corners=1pt, minimum width=0.8cm, minimum height=0.32cm,
+    inner sep=0pt, font=\scriptsize, rotate=90},
+  numa/.style={very thick, dashed, rounded corners=3pt},
+  lbl/.style={font=\scriptsize, align=left},
+  small/.style={font=\tiny},
+  marr/.style={-{Latex[length=1.6mm,width=1.4mm]}, line width=0.9pt},
+}
+
+% One socket: tiles t0..t3, HBM stacks h0..h3 (outside, above and below), DDR channel pairs d0..d3 (left, right).
+% #1 x shift, #2 label above, #3 tile text (\i is the tile number), #4 HBM text, #5 name prefix.
+\newcommand{\SocketHW}[5]{%
+  \begin{scope}[xshift=#1]
+    \foreach \i/\x/\y in {0/0/1.1, 1/1.7/1.1, 2/0/0, 3/1.7/0} {
+      \node[tile] (#5t\i) at (\x,\y) {#3};
+    }
+    \draw[thick, black!45] (#5t0) -- (#5t1); \draw[thick, black!45] (#5t2) -- (#5t3);
+    \draw[thick, black!45] (#5t0) -- (#5t2); \draw[thick, black!45] (#5t1) -- (#5t3);
+    \foreach \i/\x/\y in {0/0/1.95, 1/1.7/1.95, 2/0/-0.85, 3/1.7/-0.85} {
+      \node[hbmbox] (#5h\i) at (\x,\y) {#4};
+      \draw[hbm, thick] (#5h\i) -- (#5t\i);
+    }
+    \foreach \i/\x/\y in {0/-1.0/1.1, 2/-1.0/0, 1/2.7/1.1, 3/2.7/0} {
+      \node[ddrbox] (#5d\i) at (\x,\y) {DDR5};
+      \draw[ddr, thick] (#5d\i) -- (#5t\i);
+    }
+    \node[font=\scriptsize\bfseries] at (0.85,2.42) {#2};
+  \end{scope}
+}
+
+\newcommand{\DrawHardware}{%
+  \begin{tikzpicture}
+    \SocketHW{0cm}{socket 0}{tile \i\\14 cores}{HBM}{a}
+    \SocketHW{4.9cm}{socket 1}{tile \i\\14 cores}{HBM}{b}
+    \draw[<->, very thick, black!60] (3.0,0.55) -- node[above, font=\scriptsize]{UPI} (3.75,0.55);
+    \node[lbl, anchor=north west, text width=8.7cm] at (-1.2,-1.2) {%
+      \textcolor{hbm}{\rule{0.8em}{0.6em}} HBM stack, 16 GiB \quad
+      \textcolor{ddr}{\rule{0.6em}{0.8em}} two DDR5 channels, about 128 GB \quad
+      grey lines: on-package mesh links};
+  \end{tikzpicture}%
+}
+
+% Quadrant: one 56-core DDR node and one CPU-less HBM node per socket; lines hashed over all four stacks.
+\newcommand{\DrawQuadrant}{%
+  \begin{tikzpicture}
+    \SocketHW{0cm}{socket 0}{tile \i}{HBM}{q}
+    \draw[numa, ddr] (-1.3,-0.55) rectangle (3.0,1.65);
+    \node[ddr, lbl, anchor=north west, font=\scriptsize\bfseries] at (-1.3,-1.15) {node 0: 56 CPUs, 512 GB DDR};
+    \draw[numa, hbm] (-0.75,1.72) rectangle (2.45,2.18);
+    \draw[numa, hbm] (-0.75,-1.08) rectangle (2.45,-0.62);
+    \foreach \j in {1,2,3} \draw[hbm!70, line width=0.6pt, -{Latex[length=1.2mm]}] (qt0) -- (qh\j);
+    \node[hbm, lbl, anchor=west, font=\scriptsize\bfseries] at (3.15,1.95) {node 2: 64 GiB HBM,\\no CPUs};
+    \node[lbl, anchor=west] at (3.15,0.55) {tile 0 reads from\\all four stacks:\\each line is hashed\\over the socket};
+    \node[lbl, anchor=west, text=black!60] at (3.15,-0.85) {socket 1: nodes 1, 3};
+  \end{tikzpicture}%
+}
+
+% SNC4: each tile is a domain with its own DDR node d and HBM node 8 + d.
+\newcommand{\DrawSNCfour}{%
+  \begin{tikzpicture}
+    \SocketHW{0cm}{socket 0}{node \i\\14 CPUs}{}{s}
+    \foreach \i/\n in {0/8, 1/9, 2/10, 3/11} \node[font=\scriptsize, text=hbm] at (sh\i) {node \n};
+    \draw[numa, black!65] (-1.3,0.6) rectangle (0.8,2.2);
+    \draw[numa, black!65] (0.9,0.6) rectangle (3.0,2.2);
+    \draw[numa, black!65] (-1.3,-1.1) rectangle (0.8,0.5);
+    \draw[numa, black!65] (0.9,-1.1) rectangle (3.0,0.5);
+    \node[lbl, anchor=west] at (3.15,1.6) {domain $d$:\\14 CPUs of node $d$,\\DDR node $d$ (128 GB),\\HBM node $8+d$ (16 GiB)};
+    \node[lbl, anchor=west, text=black!60] at (3.15,-0.2) {socket 1:\\domains 4--7,\\HBM nodes 12--15};
+  \end{tikzpicture}%
+}
+
+\newcommand{\SNCDistanceInset}{%
+  {\scriptsize\setlength{\tabcolsep}{3pt}%
+  \begin{tabular}{@{}lccc@{}}
+    \toprule
+    from node 0 to & own & other tile & other socket \\
+    \midrule
+    \textcolor{ddr}{DDR} & \textbf{10} (0) & 12 (1--3) & 21 (4--7) \\
+    \textcolor{hbm}{HBM} & \textbf{13} (8) & 14 (9--11) & 23 (12--15) \\
+    \bottomrule
+  \end{tabular}}%
+}
+\newcommand{\QuadDistanceInset}{%
+  {\scriptsize\setlength{\tabcolsep}{3pt}%
+  \begin{tabular}{@{}lcc@{}}
+    \toprule
+    from node 0 to & own socket & other socket \\
+    \midrule
+    \textcolor{ddr}{DDR} & \textbf{10} (0) & 21 (1) \\
+    \textcolor{hbm}{HBM} & \textbf{13} (2) & 23 (3) \\
+    \bottomrule
+  \end{tabular}}%
+}
+
+% ---------------------------------------------------------------------------------------------------
+% Placement policies on one socket: small tile diagrams (socket 1 drawn as a stub where it matters).
+\tikzset{
+  mtile/.style={draw=black!55, fill=black!5, minimum size=0.42cm, inner sep=0pt},
+  mtileon/.style={mtile, fill=black!65},
+  mhbm/.style={draw=hbm, fill=hbm!30, minimum width=0.4cm, minimum height=0.15cm, inner sep=0pt},
+  mddr/.style={draw=ddr, fill=ddr!25, minimum width=0.15cm, minimum height=0.4cm, inner sep=0pt},
+}
+% #1: the tiles whose cores stream (list for \foreach)
+\newcommand{\MiniSocket}[1]{%
+  \useasboundingbox (-0.55,-0.6) rectangle (2.25,1.05);
+  \foreach \i/\x/\y in {0/0/0.5,1/0.55/0.5,2/0/0,3/0.55/0} \node[mtile] (m\i) at (\x,\y) {};
+  \foreach \i in {#1} \node[mtileon] at (m\i) {};
+  \node[mhbm] (h0) at (0,0.9) {}; \node[mhbm] (h1) at (0.55,0.9) {};
+  \node[mhbm] (h2) at (0,-0.4) {}; \node[mhbm] (h3) at (0.55,-0.4) {};
+  \node[mddr] (d0) at (-0.4,0.5) {}; \node[mddr] (d2) at (-0.4,0) {};
+  \node[mddr] (d1) at (0.95,0.5) {}; \node[mddr] (d3) at (0.95,0) {};
+}
+\newcommand{\MiniRemote}{%
+  \node[draw=black!30, fill=black!3, minimum width=0.65cm, minimum height=0.92cm, inner sep=0pt] (rs) at (1.85,0.25) {};
+  \node[font=\tiny, text=black!55, align=center] at (1.85,0.25) {sock.\\1};
+  \node[mhbm] (rh) at (1.85,0.9) {};
+}
+% #1 tikz body, #2 caption, #3 value line
+\newcommand{\PolicyPanel}[3]{%
+  \begin{minipage}[t]{0.245\textwidth}\centering
+    \begin{tikzpicture}#1\end{tikzpicture}\\[1pt]
+    {\scriptsize\textbf{#2}}\\[-1pt]
+    {\scriptsize #3}
+  \end{minipage}}
+\newcommand{\DrawPolicies}{%
+  \PolicyPanel{\MiniSocket{0}\draw[marr,hbm] (m0) -- (h0);}
+    {membind own HBM}{\M{\VdomRead} GB/s, 14 cores}\hfill
+  \PolicyPanel{\MiniSocket{0}\draw[marr,hbm] (m0) -- (h1);}
+    {membind next tile's HBM}{\M{\VqFourTile} GB/s, \R{\VqFourTileRatio}}\hfill
+  \PolicyPanel{\MiniSocket{0}\MiniRemote\draw[marr,hbm] (m0.north) to[out=80,in=180] (rh.west);}
+    {membind other socket's HBM}{\M{\VqFourRemote} GB/s, \R{\VqFourRemoteRatio}}\hfill
+  \PolicyPanel{\MiniSocket{0}\draw[marr,hbm] (m0) -- (h0);\draw[marr,hbm,dashed] (m0) -- (h1);}
+    {preferred own HBM, 20 GiB}{\M{\VcapTwenty} GB/s: \M{\VcapTwentyOwn} + \M{\VcapTwentyNext} GiB}\\[5pt]
+  \PolicyPanel{\MiniSocket{0,1,2,3}\foreach \j in {0,1,2,3} \draw[marr,hbm] (m\j) -- (h\j);}
+    {4 ranks, or 1 process + first touch}{\M{\VplSockAnchor}, \M{\VplSockFt} GB/s, 56 cores}\hfill
+  \PolicyPanel{\MiniSocket{0,1,2,3}\foreach \i in {0,1,2,3} \foreach \j in {0,1,2,3} \draw[hbm!70,line width=0.4pt] (m\i) -- (h\j);}
+    {1 process, interleave 4 HBM}{\M{\VplSockInt} GB/s, \R{\VplSockIntR}}\hfill
+  \PolicyPanel{\MiniSocket{0,1,2,3}\foreach \i in {0,1,2,3} \draw[marr,hbm,line width=0.6pt] (m\i) -- (h0);}
+    {1 process, one HBM node}{\M{\VplSockOne} GB/s, \R{\VplSockOneR}}\hfill
+  \PolicyPanel{\MiniSocket{0,1,2,3}\foreach \i in {0,1,2,3} \draw[marr,ddr] (m\i) -- (d\i);}
+    {1 process, no policy}{\M{\VplSockNone} GB/s on DDR, \R{\VplSockNoneR}}%
+}
+
+% The recipe: one rank per domain, bound to its own HBM node.
+\newcommand{\DrawRecipe}{%
+  \begin{tikzpicture}[font=\scriptsize]
+    \foreach \i/\x/\y in {0/0/1.1,1/1.7/1.1,2/0/0,3/1.7/0} {
+      \node[draw=black!60, fill=black!65, text=white, minimum width=1.4cm, minimum height=0.8cm, align=center,
+            rounded corners=1pt, inner sep=1pt] (r\i) at (\x,\y) {rank \i\\CPUs of node \i};
+    }
+    \foreach \i/\x/\y/\n in {0/0/1.95/8,1/1.7/1.95/9,2/0/-0.85/10,3/1.7/-0.85/11} {
+      \node[hbmbox, minimum width=1.4cm] (n\i) at (\x,\y) {HBM node \n};
+      \draw[marr,hbm] (r\i) -- (n\i);
+    }
+    \node[anchor=west, align=left, text=black!60] at (2.55,0.55) {socket 0;\\socket 1:\\ranks 4--7,\\nodes 12--15};
+  \end{tikzpicture}}
