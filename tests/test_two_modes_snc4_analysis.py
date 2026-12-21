@@ -424,7 +424,7 @@ def test_gap_predictions_are_verbatim_in_the_frozen_doc():
 
 def test_campaign_predictions_without_data_are_inconclusive_with_a_reason():
     out = tm.evaluate_campaign_predictions(dict(cases=pd.DataFrame()))
-    assert list(out.columns) == tm.CAMPAIGN_PREDICTION_COLUMNS and len(out) == 48
+    assert list(out.columns) == tm.CAMPAIGN_PREDICTION_COLUMNS and len(out) == 57
     assert set(out.verdict) == {"inconclusive"} and out.reason.str.contains(tm.NO_DATA).all()
 
 
@@ -585,7 +585,7 @@ def test_snc4_tables_and_predictions_on_every_generated_block(tmp_path):
     assert audit.accepted.all()
     tables = tm.build_snc4_tables(runs, tm.load_reference(ROOT))
     assert len(tables["q4b"]) == 16 and len(tables["q10"]) >= 10 and len(tables["q11"]) == 5
-    assert len(tables["drift"]) == 15 and tables["comparison"].verdict.ne(tm.VERDICT_NO_REFERENCE).any()
+    assert len(tables["drift"]) == 16 and len(tables["q12"]) == 10 and tables["comparison"].verdict.ne(tm.VERDICT_NO_REFERENCE).any()
     predictions = tm.evaluate_campaign_predictions(tables)
     gap = predictions[predictions.id.str.startswith("G")]
     assert gap.verdict.isin(["held", "partly held", "failed"]).all(), gap[gap.verdict == "inconclusive"].reason.tolist()
@@ -1108,3 +1108,54 @@ def test_sweep_groups_are_the_one_split_that_fits_the_triples():
     assert tm.sweep_groups(tm.q1e_table(_sweep_cases(_sweep_rates(triples={a: 53.5 for a in range(12)})))) is None
     # a missing window: no grouping
     assert tm.sweep_groups(q1e[~q1e.name.eq("gsweep_read_ddr_s0d0_c05_k03")]) is None
+
+
+# --------------------------------------------------------------------------- Q12 (block gfill, section 3.5)
+def _gfill_rows(**changed):
+    gbs = {"hbm_remote_k14_d4": 46.0, "ddr_remote_k14_d4": 120.0, "hbm_remote_k04_d4": 100.0,
+           "hbm_interleave_k112_thpon": 250.0, "hbm_interleave_k112_thpoff": 260.0, "h42_striped_d4": 600.0,
+           "h42_contiguous_d4": 550.0, "h84_striped_d8": 1190.0, **{k: v for k, v in changed.items() if k[:3] != "ns_"}}
+    split = {"s0d0_read_local_hbm": 440.0, "s0d0_read_local_ddr": 160.0}
+    rows = [row(f"gfill_read_{k}_random", question="Q12", block="gfill", gbs=v,
+                member_gbs=split if k == "h42_striped_d4" else {}) for k, v in gbs.items()]
+    for tier, ns in (("hbm", changed.get("ns_hbm", 185.0)), ("ddr", changed.get("ns_ddr", 420.0))):
+        rows.append(row(f"gfill_latency_local_{tier}_n55", question="Q12", block="gfill", gbs=500.0, latency_ns=ns,
+                        latency_low=ns - 1, latency_high=ns + 1, result="latency_ns"))
+    rows += [row("anchor_gfill_read_hbm_k14_d4_random", question="anchor", block="gfill", gbs=700.0),
+             row("gplace_read_hbm_ft112_random", question="Q10", block="gplace", gbs=1368.0),
+             row("q6_latency_local_ddr_n13", question="Q6", block="q6", gbs=67.0, latency_ns=410.0, result="latency_ns")]
+    return frame(*rows)
+
+
+def test_q12_table_fills_every_cell():
+    cases = _gfill_rows()
+    table = tm.q12_table(cases).set_index("name")
+    assert list(table.index) == list(tm.Q12_CASES) and set(table.status) == {"measured"}
+    chase = table.loc["gfill_latency_local_hbm_n55"]
+    assert (chase.metric, chase.value, chase.stream_gbs) == ("ns", 185.0, 500.0) and pd.isna(chase.ratio_anchor)
+    split = table.loc["gfill_read_h42_striped_d4_random"]
+    assert (split.hbm_gbs, split.ddr_gbs) == (440.0, 160.0) and split.ratio_anchor == pytest.approx(600 / 700)
+    assert split.ratio_quadrant == pytest.approx(600 / 587)
+    assert pd.isna(table.loc["gfill_read_hbm_remote_k04_d4_random", "ratio_quadrant"])
+    assert tm.q12_table(pd.DataFrame()).empty and tm.q12_table(frame(row("q1_read_hbm_k01_d1_random", gbs=19.0))).empty
+
+
+@pytest.mark.parametrize("pid,changed,verdict,in_range", [
+    ("G26", {}, "held", True), ("G26", dict(ns_hbm=208.0), "held", False), ("G26", dict(ns_hbm=215.0), "failed", False),
+    ("G26", dict(ns_hbm=158.0), "failed", False),
+    ("G27", {}, "held", True), ("G27", dict(ns_ddr=500.0), "failed", False),
+    ("G28", {}, "held", True), ("G28", dict(hbm_remote_k14_d4=100.0), "held", False),
+    ("G28", dict(hbm_remote_k14_d4=200.0), "failed", False),
+    ("G29", {}, "held", True), ("G29", dict(ddr_remote_k14_d4=47.0), "failed", False),
+    ("G30", {}, "held", True), ("G30", dict(hbm_remote_k04_d4=46.0), "failed", False),
+    ("G31", {}, "held", True), ("G31", dict(hbm_interleave_k112_thpoff=350.0), "held", False),
+    ("G31", dict(hbm_interleave_k112_thpon=700.0), "failed", False),
+    ("G32", {}, "held", True), ("G32", dict(h42_striped_d4=690.0), "held", False),
+    ("G32", dict(h42_striped_d4=740.0), "failed", False),
+    ("G33", {}, "held", True), ("G33", dict(h42_contiguous_d4=600.0), "failed", False),
+    ("G34", {}, "held", True), ("G34", dict(h84_striped_d8=1000.0), "failed", False),
+])
+def test_g26_to_g34(pid, changed, verdict, in_range):
+    bounds = {p.id: p.bounds for p in tm.GAP_PREDICTIONS}[pid]
+    out = tm.CAMPAIGN_CHECKS[pid](_gfill_rows(**changed), {}, bounds)
+    assert (out.verdict, bool(out.in_range)) == (verdict, in_range), out

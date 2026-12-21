@@ -123,7 +123,7 @@ if not listed:
 SECTION_TABLES = ['cases', 'comparison', 'drift', 'audit_blocks', 'node_state', 'snc4_q1', 'snc4_q2', 'snc4_q3', 'rank_q3',
                   'snc4_q4', 'q4_thp', 'snc4_q5', 'snc4_q6', 'snc4_q7', 'snc4_q8', 'q8_shares', 'q9', 'q1b', 'q4b',
                   'q4b_all', 'q6b', 'q9b', 'q10', 'q11', 'decomposition', 'node_confound', 'triad_read', 'limitations',
-                  'ctrl_useful', 'q1c', 'q1c_context', 'q1d', 'q1e', 'q4b_classes', 'q9_members', 'socket_spread',
+                  'ctrl_useful', 'q1c', 'q1c_context', 'q1d', 'q1e', 'q12', 'q4b_classes', 'q9_members', 'socket_spread',
                   'needed_counts']
 if listed:
     for name, frame in dict(launches=runs, acceptance=audit_all, predictions=predictions,
@@ -239,6 +239,13 @@ if ready(q1e, 'Q1e (block gsweep)'):
     groups = tm.sweep_groups(q1e)
     say('Groups of consecutive CPUs (s0d0, derived): ' + (', '.join('{' + f"{g[0]}–{g[-1]}" + '}' for g in groups)
         if groups else 'no single split fits'))
+"""),
+        md("""### 3f. The reference cells no earlier block measured (Q12, block `gfill`)
+
+`gfill` (2026-12-21, G26–G34 frozen in §3.5 before it ran, over SSH on the drained node) fills the SNC4 cells of the Quadrant/SNC4 reference tables that had no measurement, each in the configuration of its Quadrant counterpart. `value` is the median of 3 launches (measured): ns per load for the two loaded chases, whose readers' useful rate is `stream_gbs`; useful GB/s for the reads, split by tier in `hbm_gbs` and `ddr_gbs`. `ratio_anchor` is against the block's own 56-core HBM read; `ratio_quadrant` against `quadrant_value` (both derived). The Quadrant values are from the other node (hbm14), so a ratio does not separate the mode from the node."""),
+        code("""q12 = tables['q12']
+if ready(q12, 'Q12 (block gfill)'):
+    table(q12)
 """),
         md("""## 4. Domains streaming at once (Q2)
 

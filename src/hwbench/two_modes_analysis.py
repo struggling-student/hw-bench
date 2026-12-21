@@ -3020,6 +3020,7 @@ def build_snc4_tables(runs: pd.DataFrame, reference: pd.DataFrame | None = None,
         q1c_context=q1c_context_table(cases),
         q1d=q1d_table(cases),
         q1e=q1e_table(cases),
+        q12=q12_table(cases),
         needed_counts=needed_counts_table(comparison, cases, reference),
     )
     tables["node_confound"] = node_confound_table(tables["decomposition"], comparison)
@@ -3355,6 +3356,25 @@ GAP_PREDICTIONS: tuple[Prediction, ...] = (
     Prediction("G25", "Three readers are enough to reach the cap: every capped window of four contains a capped "
                       "window of three",
                "each 4-CPU window ≤ 42 GB/s contains a 3-CPU window ≤ 42 GB/s", dict(cap=42.0)),
+    # docs/TWO_MODES.md section 3.5 (Q12, the missing reference cells, frozen 2026-12-21 before gfill runs).
+    Prediction("G26", "A chase on local HBM beside 55 HBM readers waits longer than beside its own domain's 13, and less than the Quadrant 209 ns",
+               "165–205 ns", dict(ns=(165, 205), above=160.9, below=209.0)),
+    Prediction("G27", "A chase on local DDR beside 55 DDR readers waits as long as beside its own domain's 13",
+               "0.95–1.10 × the 13-neighbour 410 ns", dict(ratio=(0.95, 1.10))),
+    Prediction("G28", "56 cores read the other socket's HBM at a small fraction of the local rate, as in Quadrant",
+               "35–65 GB/s", dict(gbs=(35, 65))),
+    Prediction("G29", "56 cores read the other socket's DDR faster than its HBM",
+               "100–130 GB/s", dict(gbs=(100, 130))),
+    Prediction("G30", "16 cores over the four domains read the other socket's HBM faster than all 56",
+               "80–120 GB/s", dict(gbs=(80, 120))),
+    Prediction("G31", "One 112-thread process interleaved over all 8 HBM nodes loses most of the two-socket rate, whatever the page size",
+               "THP on and off each 200–300 GB/s", dict(gbs=(200, 300), most=0.5)),
+    Prediction("G32", "The striped 42 HBM + 14 DDR split does not beat 56 HBM readers",
+               "0.75–0.95 × the block's anchor", dict(ratio=(0.75, 0.95))),
+    Prediction("G33", "At 42 + 14, striped DDR readers give a higher total than contiguous ones",
+               "striped 1.03–1.25 × contiguous", dict(ratio=(1.03, 1.25))),
+    Prediction("G34", "The striped split adds up over two sockets",
+               "1.90–2.05 × one socket", dict(ratio=(1.90, 2.05))),
 )
 
 HELD, PARTLY, FAILED = "held", "partly held", "failed"
@@ -4511,6 +4531,137 @@ def _g25(c, t, b):
                     "capped four(s) " + ", ".join(f"{a}–{a + 3}" for a in lacking) + " contain no capped three")
 
 
+#: Q12 (block gfill): case -> (what it fills, the Quadrant value of the same configuration, its source).  The
+#: Quadrant values are medians of the accepted windows (measurements.csv) or launches (bandwidth_search) on hbm14.
+Q12_CASES: dict[str, tuple[str, float | None, str]] = {
+    "gfill_latency_local_hbm_n55": ("loaded latency, local HBM, 55 readers", 209.0, "flat-loadedlat loaded_latency_n55"),
+    "gfill_latency_local_ddr_n55": ("loaded latency, local DDR, 55 readers", 373.4, "flat-loadedlat loaded_latency_n55"),
+    "gfill_read_hbm_remote_k14_d4_random": ("56 cores, other socket's HBM", 46.5, "remotehbm remote_repeat, 56 threads"),
+    "gfill_read_ddr_remote_k14_d4_random": ("56 cores, other socket's DDR", 123.1, "remotehbm remote_repeat, 56 threads"),
+    "gfill_read_hbm_remote_k04_d4_random": ("16 cores over 4 domains, other socket's HBM", None,
+                                            "no 16-thread point (14 threads: 112.1)"),
+    "gfill_read_hbm_interleave_k112_thpon_random": ("112 threads interleaved over all HBM nodes, THP on", 254.0,
+                                                    "bandwidth_search span_hbm_interleave"),
+    "gfill_read_hbm_interleave_k112_thpoff_random": ("112 threads interleaved over all HBM nodes, THP off", None,
+                                                     "not measured with THP off"),
+    "gfill_read_h42_striped_d4_random": ("42 HBM + 14 DDR, striped, one socket", 587.0, "bandwidth_search s0_striped_h42"),
+    "gfill_read_h42_contiguous_d4_random": ("42 HBM + 14 DDR, contiguous in each domain, one socket", None,
+                                            "no counterpart (its blocked split puts 14 consecutive cores on DDR)"),
+    "gfill_read_h84_striped_d8_random": ("42 HBM + 14 DDR per socket, striped, both sockets", 1186.7,
+                                         "bandwidth_search s01_striped_h42"),
+}
+Q12_COLUMNS = ["name", "cell", "metric", "value", "low", "high", "launches", "stream_gbs", "hbm_gbs", "ddr_gbs",
+               "ctrl_gbs", "uncore_ghz_s0", "uncore_ghz_s1", "pkg_w_s0", "pkg_w_s1", "ratio_anchor", "quadrant_value",
+               "quadrant_source", "ratio_quadrant", "status"]
+
+
+def _tier_gbs(row: Mapping[str, Any], tier: str) -> float | None:
+    """The summed useful GB/s of a case's streaming members on ``tier`` (None without per-member rates)."""
+
+    rates = row.get("member_gbs")
+    if not isinstance(rates, Mapping):
+        return None
+    values = [float(v) for m, v in rates.items() if str(m).endswith(f"_{tier}") and _present(v)]
+    return sum(values) if values else None
+
+
+def q12_table(cases: pd.DataFrame) -> pd.DataFrame:
+    """Q12 (block gfill): each missing reference cell, measured: ns for the two loaded chases (with their readers'
+    ``stream_gbs``), useful GB/s for the reads, split by tier; ratio to the block's 56-core HBM anchor and to the
+    Quadrant value of the same configuration (derived; the other node, so mode and node are not separable)."""
+
+    if cases is None or cases.empty:
+        return pd.DataFrame(columns=Q12_COLUMNS)
+    anchor = _block_anchor(cases, "gfill")
+    rows = []
+    for name, (cell, quadrant, source) in Q12_CASES.items():
+        hit = _snc4(cases, name=name)
+        if hit.empty:
+            continue
+        r = hit.iloc[0]
+        chase = r.get("result") == "latency_ns"
+        value = _num(r.get("latency_ns" if chase else "gbs"))
+        rows.append(dict(name=name, cell=cell, metric="ns" if chase else "useful GB/s", value=value,
+                         low=r.get("latency_low" if chase else "low"), high=r.get("latency_high" if chase else "high"),
+                         launches=r.get("launches"), stream_gbs=_num(r.get("gbs")) if chase else None,
+                         hbm_gbs=_tier_gbs(r, "hbm"), ddr_gbs=_tier_gbs(r, "ddr"), ctrl_gbs=_num(r.get("ctrl_gbs")),
+                         **{k: _num(r.get(k)) for k in ("uncore_ghz_s0", "uncore_ghz_s1", "pkg_w_s0", "pkg_w_s1")},
+                         ratio_anchor=None if chase or anchor is None or not value else value / float(anchor["gbs"]),
+                         quadrant_value=quadrant, quadrant_source=source,
+                         ratio_quadrant=value / quadrant if quadrant and value else None,
+                         status="measured" if r.get("rankable") else f"{r.get('launches')} launches (3 needed)"))
+    return pd.DataFrame(rows, columns=Q12_COLUMNS)
+
+
+def _stated(text: str, statement: bool, values: Mapping[str, float], bounds: Sequence[float], unit: str,
+            held: str, failed: str, digits: int = 1) -> _Outcome:
+    """A verdict whose statement and frozen range are separate: the statement decides, the range qualifies."""
+
+    miss = _misses(values, bounds, unit, digits)
+    return _Outcome(text, HELD if statement else FAILED, miss is None, held if statement else failed, miss=miss)
+
+
+def _g26(c, t, b):
+    v = float(_gname(c, "gfill_latency_local_hbm_n55")["latency_ns"])
+    return _stated(f"{v:.0f} ns beside 55 readers; 13 readers {b['above']:.0f} ns (q6); Quadrant {b['below']:.0f} ns",
+                   b["above"] < v < b["below"], {"loaded": v}, b["ns"], "ns", "between the two",
+                   "not between the 13-reader value and the Quadrant one")
+
+
+def _g27(c, t, b):
+    v = float(_gname(c, "gfill_latency_local_ddr_n55")["latency_ns"])
+    q6 = float(_gname(c, "q6_latency_local_ddr_n13")["latency_ns"])
+    return _ratio_outcome(f"{v:.0f} ns beside 55 readers against {q6:.0f} ns beside 13 (q6)", v / q6, b["ratio"])
+
+
+def _q12_gbs(c, name: str) -> float:
+    return float(_gname(c, f"gfill_read_{name}_random")["gbs"])
+
+
+def _g28(c, t, b):
+    v, anchor = _q12_gbs(c, "hbm_remote_k14_d4"), float(_gname(c, "anchor_gfill_read_hbm_k14_d4_random")["gbs"])
+    return _stated(f"{v:.1f} GB/s = {v / anchor:.3f} × the local anchor {anchor:.0f}", v / anchor < 0.25, {"remote HBM": v},
+                   b["gbs"], "GB/s", "under a quarter of the local rate", "a quarter of the local rate or more")
+
+
+def _g29(c, t, b):
+    ddr, hbm = _q12_gbs(c, "ddr_remote_k14_d4"), _q12_gbs(c, "hbm_remote_k14_d4")
+    return _stated(f"remote DDR {ddr:.1f} against remote HBM {hbm:.1f} GB/s ({ddr / hbm:.2f} ×)", ddr >= 1.05 * hbm,
+                   {"remote DDR": ddr}, b["gbs"], "GB/s", "DDR is faster by 5% or more", "DDR is not 5% faster")
+
+
+def _g30(c, t, b):
+    few, full = _q12_gbs(c, "hbm_remote_k04_d4"), _q12_gbs(c, "hbm_remote_k14_d4")
+    return _stated(f"16 cores {few:.1f} against 56 cores {full:.1f} GB/s ({few / full:.2f} ×)", few >= 1.05 * full,
+                   {"16 cores": few}, b["gbs"], "GB/s", "fewer readers read more", "16 cores do not read 5% more")
+
+
+def _g31(c, t, b):
+    rates = {f"THP {thp}": _q12_gbs(c, f"hbm_interleave_k112_thp{thp}") for thp in ("on", "off")}
+    local = float(_gname(c, "gplace_read_hbm_ft112_random")["gbs"])
+    return _stated(", ".join(f"{k} {v:.0f}" for k, v in rates.items()) + f" GB/s against first touch {local:.0f} "
+                   f"({', '.join(f'{v / local:.3f}' for v in rates.values())} ×)",
+                   all(v / local < b["most"] for v in rates.values()), rates, b["gbs"], "GB/s",
+                   "both lose more than half of the first-touch rate", "a page size keeps half of the first-touch rate", 0)
+
+
+def _g32(c, t, b):
+    v, anchor = _q12_gbs(c, "h42_striped_d4"), float(_gname(c, "anchor_gfill_read_hbm_k14_d4_random")["gbs"])
+    ratio = v / anchor
+    return _stated(f"{v:.0f} GB/s against 56 HBM readers {anchor:.0f}; ratio {ratio:.3f}", ratio < 1.05,
+                   {"ratio": ratio}, b["ratio"], "", "no gain of 5% over HBM only", "the split beats HBM only by 5%", 3)
+
+
+def _g33(c, t, b):
+    striped, contiguous = _q12_gbs(c, "h42_striped_d4"), _q12_gbs(c, "h42_contiguous_d4")
+    return _ratio_outcome(f"striped {striped:.0f} against contiguous {contiguous:.0f} GB/s", striped / contiguous, b["ratio"])
+
+
+def _g34(c, t, b):
+    both, one = _q12_gbs(c, "h84_striped_d8"), _q12_gbs(c, "h42_striped_d4")
+    return _ratio_outcome(f"two sockets {both:.0f} against one {one:.0f} GB/s", both / one, b["ratio"])
+
+
 CAMPAIGN_CHECKS: dict[str, Callable] = {
     "P1a": _g_p1a,
     "P1b": _g_p1b,
@@ -4531,13 +4682,15 @@ CAMPAIGN_CHECKS: dict[str, Callable] = {
     "G11": _g11, "G12": _g12, "G13": _g13, "G14": _g14, "G15": _g15, "G16": _g16, "G17": _g17,
     "G18": _g18, "G19": _g19, "G20": _g20, "G21": _g21,
     "G22": _g22, "G23": _g23, "G24": _g24, "G25": _g25,
+    "G26": _g26, "G27": _g27, "G28": _g28, "G29": _g29, "G30": _g30, "G31": _g31, "G32": _g32, "G33": _g33,
+    "G34": _g34,
 }
 CAMPAIGN_PREDICTION_COLUMNS = ["id", "prediction", "range", "measured", "in_range", "verdict", "reason", "snc4_half",
                                "label"]
 
 
 def evaluate_campaign_predictions(tables: Mapping[str, pd.DataFrame]) -> pd.DataFrame:
-    """P1a-P8 and G1-G25 against the SNC4 data and the Quadrant reference.
+    """P1a-P8 and G1-G34 against the SNC4 data and the Quadrant reference.
 
     ``measured`` gives the values (labelled in ``label``); ``in_range`` "inside" / "outside" the estimated
     range ("—" without data); ``verdict`` one of :data:`VERDICT_LEVELS` with a one-line ``reason``: held

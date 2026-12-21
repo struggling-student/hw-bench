@@ -581,6 +581,18 @@ Totals unchanged: 15 held, 6 partly held, 11 failed, 8 inconclusive.
   strided sets and the other two domains fit "the most readers in one group sets the rate" (4: 39.7; 3: 53.4–56.6;
   ≤ 2: 64.0–64.2). It also accounts for q1's k = 3–7, q6's 56.1 and q9's 39.1. Not claimed: what the groups share.
 
+## Phase 11: the missing reference cells, `gfill` (2026-12-21)
+
+- Lucian asked for the SNC4 cells the thesis table still lacks (loaded latency beside 55 cores, 56 cores on the other
+  socket, the two-socket interleave, the 42 + 14 split). hbm13 is drained in Slurm but free to use over SSH; hbm14
+  (Quadrant) is in use, so nothing runs there.
+- Block `gfill`: 10 cases and the anchor, 3 launches each, about 10 min. The striped split uses the CPUs of the Quadrant
+  search's `s0_striped_h42`; the contiguous one changes the layout alone.
+- **Deviation D8:** launched over SSH (`submit_two_modes.sh --ssh`, `launch_method: ssh_drained`, no job id) instead of an
+  exclusive Slurm allocation. The wrapper refuses a node that Slurm does not report as drained, and the driver checks the
+  drain and the job list before every launch. All other checks are those of the earlier blocks.
+- G26–G34 frozen in TWO_MODES.md §3.5, with their rating code (`q12_table`), before the block was started.
+
 ## Jobs
 
 All on cresco8-hbm13, exclusive, times from `sacct` (2026-12-13, local time). Staged from `hw-bench-stage` at `6c5eced`

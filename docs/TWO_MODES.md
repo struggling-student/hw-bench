@@ -2,7 +2,7 @@
 
 Status: **SNC4 data in, evaluated in section 5** (2026-12-13); predictions in sections 3, 3.1 and 3.2 unchanged
 since they were frozen. Section 3.3 (diagnostic `gddr`, 2026-12-14) frozen before its block ran; evaluated in section 5 too. Section 3.4
-(sweep `gsweep`, 2026-12-14) frozen before its block ran; evaluated in section 5 too. This document gives the questions, the predictions written before the data they
+(sweep `gsweep`, 2026-12-14) frozen before its block ran; evaluated in section 5 too. Section 3.5 (block `gfill`, 2026-12-21) frozen before its block ran. This document gives the questions, the predictions written before the data they
 rate (section 3 before any two-mode launch; 3.1 after the smoke data and 3.2 after the q1 data, see 5.6), and (section 4) the blocks to run in order with their stop conditions. Section 5 evaluates the
 predictions once the data exist. A "no" is a valid answer.
 
@@ -193,6 +193,37 @@ Verdicts follow section 5.1. G22, G23 and G25 carry their range as their stateme
 | G24 | **The one-CPU shift repeats in other domains: the four CPUs from the domain's second read more than its first four** | s0d1 and s1d0: 1.30–1.50 × the domain's first four | the first four CPUs of every socket-0 domain read 39.7 (q3b); the domains share one layout | low |
 | G25 | **Three readers are enough to reach the cap: every capped window of four contains a capped window of three** | each 4-CPU window ≤ 42 GB/s contains a 3-CPU window ≤ 42 GB/s | CPUs 0–2 read 39.7, as 0–3 | medium |
 
+### 3.5 Q12: the reference cells no block has measured (2026-12-21, frozen before `gfill` runs)
+
+**Q12.** The thesis compares Quadrant and SNC4 in one reference table. Five of its SNC4 cells have no measurement: the
+latency of a chase beside 55 streaming cores (q6 stops at the domain's own 13), the whole socket reading the other
+socket (q4 has one domain), one process interleaved over both sockets' HBM, and the 42 HBM + 14 DDR split on one and on
+both sockets (ghybrid has 40 + 16 and 48 + 8). `gfill` (SNC4 only, on hbm13) measures them, each in the configuration
+of its Quadrant counterpart:
+- a chase on CPU 0's local HBM or DDR beside CPUs 1–55 streaming the same tier, each from its own domain's node;
+- socket 0's 56 cores reading socket 1's HBM, and its DDR, domain by domain; and 16 cores, 4 per domain, reading its
+  HBM, because Quadrant peaks at 14–28 threads and one SNC4 domain reaches only one remote node;
+- one 112-thread process with 16 GiB page-interleaved over HBM nodes 8–15, THP on and off;
+- 42 HBM + 14 DDR readers on the CPUs of the Quadrant search's best split, where every fourth CPU of the socket reads
+  DDR (`striped`: 3 or 4 per domain); the same counts on each domain's last CPUs (`contiguous`), since gsweep showed
+  that the CPU set decides the DDR rate; and the striped split on both sockets.
+
+The node is drained in Slurm, so the block runs over SSH (`submit_two_modes.sh --ssh`, launch method `ssh_drained`).
+It keeps every check of the earlier blocks and adds one: the node must stay drained. The Quadrant values come from hbm14,
+the other node, so no prediction rates the mode. Verdicts follow section 5.1.
+
+| Id | Prediction | Range (estimated) | Basis | Confidence |
+| --- | --- | --- | --- | --- |
+| G26 | **A chase on local HBM beside 55 HBM readers waits longer than beside its own domain's 13, and less than the Quadrant 209 ns** | 165–205 ns | 13 neighbours give 161 ns with the uncore at 2.46 GHz; 55 clip the package at 350 W (uncore about 1.7 GHz), while the HBM node of the chase still serves only its own 13 | medium |
+| G27 | **A chase on local DDR beside 55 DDR readers waits as long as beside its own domain's 13** | 0.95–1.10 × the 13-neighbour 410 ns | the domain's two channels are already full at 13 readers; the other domains use their own channels | medium |
+| G28 | **56 cores read the other socket's HBM at a small fraction of the local rate, as in Quadrant** | 35–65 GB/s | Quadrant 46.5 (November search 50–60); one SNC4 domain already reads 40.4 | medium |
+| G29 | **56 cores read the other socket's DDR faster than its HBM** | 100–130 GB/s | Quadrant 123, the same inter-socket links; one SNC4 domain reads 60 beside a chase, four reach four remote nodes | medium |
+| G30 | **16 cores over the four domains read the other socket's HBM faster than all 56** | 80–120 GB/s | Quadrant reads 112 at 14 threads and 46.5 at 56; 4 cores of one SNC4 domain read 34 beside a chase | low |
+| G31 | **One 112-thread process interleaved over all 8 HBM nodes loses most of the two-socket rate, whatever the page size** | THP on and off each 200–300 GB/s | Quadrant 254: half of the pages are on the other socket, and the slowest path sets the rate | medium |
+| G32 | **The striped 42 HBM + 14 DDR split does not beat 56 HBM readers** | 0.75–0.95 × the block's anchor | 40 + 16 reads 0.76 and 48 + 8 0.96 (ghybrid, contiguous); in Quadrant the striped split reads 1.03 × | medium |
+| G33 | **At 42 + 14, striped DDR readers give a higher total than contiguous ones** | striped 1.03–1.25 × contiguous | contiguous readers sit in one CPU group and are capped near 40 GB/s per domain, striped ones are not (gsweep); under the package limit the extra DDR traffic may cost HBM rate | low |
+| G34 | **The striped split adds up over two sockets** | 1.90–2.05 × one socket | HBM-only reads 1.98 × over two sockets (gplace, q5) | high |
+
 ## 4. Blocks, in order, with stop conditions
 
 Each block is one exclusive Slurm job per node (`scripts/submit_two_modes.sh MODE BLOCK`), and Lucian approves blocks one
@@ -266,6 +297,7 @@ questions are not part of the frozen predictions in section 3.
 | 12 | `ghybrid` | Q9b concurrent HBM and DDR readers: h = 12, 13 HBM cores of 14 on one domain, h = 7, 10, 12, 13 on all four | 21 | 6.5 | — |
 | 13 | `gddr` | Q1d diagnostic (§3.3, added 2026-12-14): 4 DDR readers on s0d0 by CPU set and by the chase next to them; two same-day controls | 24 | 8.2 | — |
 | 14 | `gsweep` | Q1e sweep (§3.4, added 2026-12-14): one domain's local DDR read by CPU set, 1, 3 and 4 readers, and the shifted four in two other domains; five same-day controls | 135 | 36.1 | — |
+| 15 | `gfill` | Q12 (§3.5, added 2026-12-21): the reference cells no block had measured: loaded latency beside 55 cores, 56 cores on the other socket, 112 threads interleaved, the 42 + 14 split | 33 | 10.1 | — |
 
 New placement policies (`src/hwbench/groups.py`): `firsttouch_bind` is one multi-domain process with `--membind` to
 several nodes, and its pages must be spread over them. `local` passes no memory flag (the OS default), so the pages
