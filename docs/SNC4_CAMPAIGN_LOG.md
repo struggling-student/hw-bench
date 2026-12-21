@@ -77,7 +77,8 @@ fetched, scrubbed, QA'd and committed.
 | D6 | Diagnostic block `gddr` (Q1d, 7 cases and the anchor) added on 2026-12-14 at Lucian's request, with G18–G21 frozen in a dated §3.3 before it ran. Two cases repeat earlier ones on purpose as same-day controls (`control_of`, a new case field; the no-repeat test now allows exactly these two). | The independent review found the Q1c step contradicted by q6 (56.1 GB/s on CPUs 1–4 next to a chaser against 39.8 on CPUs 0–3); placement and the chaser were confounded. The block separates them. |
 | D7 | Sweep block `gsweep` (Q1e, 44 cases and the anchor, 135 launches) added on 2026-12-14 at Lucian's request, with G22–G25 frozen in a dated §3.4 before it ran. Strided CPU sets need a new `stride` field of a group. The Quadrant node (hbm14) is not available, so the sweep has no Quadrant side. | `gddr` showed the 4-reader DDR rate depends on the CPU set (1.43×); the sweep maps which sets are capped and whether other domains repeat the pattern. |
 | D8 | `gfill` (Q12, 10 cases and the anchor, 33 launches) added on 2026-12-21 at Lucian's request and run over SSH on the drained node, not in a Slurm allocation; the launch method is recorded and the drain is checked before every launch. | Phase 11 |
-| D9 | Three of the 33 `gfill` launches had disturbed windows of unknown cause (one rejected, not rerun), and the node had a newer kernel build than on 13–14 December. | Phase 11 |
+| D9 | Three of the 33 launches of the first `gfill` run had disturbed windows of unknown cause (one rejected, not rerun), and the node had a newer kernel build than on 13–14 December. | Phase 11 |
+| D10 | The whole `gfill` block was repeated once on 2026-12-21, after its first data were seen, with Lucian's approval; the pooling rule was committed before the repeat ran. The rejected launch was not rerun on its own. | One case had 2 accepted launches, 3 are needed to rate it. |
 
 ## Phase 1–2: preflight and smoke
 
@@ -598,7 +599,8 @@ Totals unchanged: 15 held, 6 partly held, 11 failed, 8 inconclusive.
 ### gfill (over SSH, 22:18:46–22:29:14, `COMPLETED`)
 
 - 33/33 launches run, 32 accepted. Rejected and not rerun: `gfill_latency_local_hbm_n55_r1`, window 1 overlap 0.714 (three
-  of the four processes started that window 570 ms late). That case has 2 launches, 179.5 and 180.4 ns, so G26 is not rated.
+  of the four processes started that window 570 ms late). That case has 2 launches here, 179.5 and 180.4 ns, so G26 was not
+  rated on this run.
 - **Deviation D9, disturbed windows:** 3 of the 33 launches have a window more than 10% off their median, against 0 of the 753
   launches of 13–14 December: launches 2 and 3 (22:19:24–22:20:23, also slow to set up) and launch 21 (22:25). All processes
   of a launch slow down together. The cause is not known: no other user or Slurm job was on the node, and the system
@@ -610,7 +612,7 @@ Totals unchanged: 15 held, 6 partly held, 11 failed, 8 inconclusive.
   repeats q6's 13-reader value (0.994 ×), and the contiguous split (0.77 × the anchor) agrees with ghybrid's 40 + 16 (0.76 ×).
 - The fetch check stopped on the node's `tuned` profile name, which equals the login alias; the fetch script now writes
   `<site-profile>` on the two lines that name it.
-- Results (`q12.csv`): see SNC4_FINDINGS §§1, 2, 4, 6. Totals now 57: 25 held, 9 partly held, 14 failed, 9 inconclusive.
+- Ratings on this run alone, 57 predictions: 25 held, 9 partly held, 14 failed, 9 inconclusive (superseded by the pooled ones below).
 
 ### gfill repeat (approved by Lucian on 2026-12-21, rule written before it ran)
 
@@ -619,12 +621,18 @@ Totals unchanged: 15 held, 6 partly held, 11 failed, 8 inconclusive.
 - **Rule, fixed before the data:** both campaigns are listed in `configs/two_modes.json` and pooled. Every accepted launch of
   either counts, a case's value is the median over all of them, and G26–G34 are rated on the pooled values with the frozen
   ranges and code. No launch is dropped for its value, and the block is not run a third time, whatever the outcome.
+- **Run** (rule committed at 23:00:22, `6a638f11`): over SSH, 23:00:36–23:10:40, `COMPLETED`, 33/33 launches accepted, same
+  kernel as the first run. One window of launch 23 (interleave, THP off) is 11% off its median; no late start.
+- **Agreement:** the medians of the two runs differ by less than 1% in every case. The HBM chase beside 55 readers gives
+  180.0, 179.7 and 179.4 ns (first run 180.4, 179.5); the anchor 692.7 GB/s (first run 695.2).
+- **Pooled results** (`q12.csv`; SNC4_FINDINGS §§1, 2, 4, 6): G26 is now rated and held (180 ns, 5 launches). No other verdict
+  changed. Totals for 57 predictions: 26 held, 9 partly held, 14 failed, 8 inconclusive.
 
 ## Jobs
 
 All on cresco8-hbm13, exclusive, times from `sacct` (2026-12-13, local time). Staged from `hw-bench-stage` at `6c5eced`
 (q-blocks) and `hw-bench-gstage` at `65a670a` (gap blocks) and `9ffc917` (`gddr`) and `faf26de` (`gsweep`) on 2026-12-14. `gfill`
-ran over SSH at `ea6c033a` on 2026-12-21, without a job.
+ran over SSH at `ea6c033a` and again at `6a638f11` on 2026-12-21, without a job.
 
 | Job | Block | Campaign | Start–end | Elapsed s | Launches accepted | Note |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -645,4 +653,5 @@ ran over SSH at `ea6c033a` on 2026-12-21, without a job.
 | 6113713 | gddr | `snc4-twomodes_gddr-20261214T174117Z` | 2026-12-14 18:41–18:49 | 487 | 24/24 | diagnostic (D6), staged at `9ffc917` |
 | 6113718 | gsweep | `snc4-twomodes_gsweep-20261214T182341Z` | 2026-12-14 19:24–20:04 | 2376 | 135/135 | sweep (D7), staged at `faf26de` |
 | — (SSH) | gfill | `snc4-twomodes_gfill-20261221T211831Z` | 2026-12-21 22:18–22:29 | 628 | 32/33 | missing reference cells (D8, D9), staged at `ea6c033a` |
-| | **total** | 16 jobs and 1 SSH block | | **15,170 (4.21 node-h)** | **785/786** | |
+| — (SSH) | gfill repeat | `snc4-twomodes_gfill-20261221T220022Z` | 2026-12-21 23:00–23:10 | 604 | 33/33 | approved repeat (D10), staged at `6a638f11` |
+| | **total** | 16 jobs and 2 SSH blocks | | **15,774 (4.38 node-h)** | **818/819** | |

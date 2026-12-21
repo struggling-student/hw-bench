@@ -2,11 +2,11 @@
 
 What the SNC4 campaign found, ordered from most to least certain. Labels: measured (m), derived (d), estimated (e).
 The data are 14 result blocks and 3 smoke blocks:
-- 785 of 786 launches accepted (753 of 753 on 13–14 December, 32 of 33 in `gfill`);
-- 16 exclusive jobs and one SSH block on the drained node, 4.21 node-hours;
+- 818 of 819 launches accepted (753 of 753 on 13–14 December, 65 of 66 in the two runs of `gfill`);
+- 16 exclusive jobs and two SSH blocks on the drained node, 4.38 node-hours;
 - every block opens with the drift anchor (56-core HBM read on socket 0), which stayed at 694–705 GB/s (block medians) on
-  all three days, within ±1.1% of its median (`gddr` 700.1, `gsweep` 700.2, `gfill` 695.2);
-- `gfill` ran under a newer build of the same kernel, and 3 of its 33 launches had disturbed windows of unknown cause
+  all three days, within ±1.1% of its median (`gddr` 700.1, `gsweep` 700.2, `gfill` 693.9);
+- `gfill` ran under a newer build of the same kernel, and 3 of the 33 launches of its first run had disturbed windows of unknown cause
   (`SNC4_CAMPAIGN_LOG.md`, D9). Its medians are used; its ranges are wider than the other blocks'.
 
 Campaign ids are in `configs/two_modes.json`. The run is in `SNC4_CAMPAIGN_LOG.md`, the prediction ratings in
@@ -52,7 +52,7 @@ Two kinds of statement appear below:
 | 1 process, page interleave over the 4 HBM nodes | 381 (THP on) / 432 (THP off) | 0.55 / 0.62 |
 | 1 process on DDR, no policy | 267 | 0.38 |
 | one process over both sockets' 8 HBM nodes, first touch | 1,368 | 1.98 × one socket |
-| … the same, page interleave over the 8 nodes | 227 (THP on) / 254 (THP off) | 0.17 / 0.19 × first touch |
+| … the same, page interleave over the 8 nodes | 226 (THP on) / 254 (THP off) | 0.17 / 0.19 × first touch |
 
 - **Per-domain locality makes the socket.** Each thread first-touches its own array, so a single process with
   `--membind` over the 4 HBM nodes is as good as 4 bound processes. Binding the whole socket to one node, or page
@@ -152,6 +152,9 @@ Two kinds of statement appear below:
     were frozen after q1 had measured k = 2, 4 and 7, so their holding is weak support.
 - **DDR latency quadruples under load.** Idle 104 ns, 214 ns with 4 streaming neighbours, 410 ns with 13. HBM goes
   127 → 138 → 161 ns.
+- **Beside 55 readers, the whole socket, a chase waits 180 ns on HBM and 407 ns on DDR** (`gfill`, m; 5 and 6 launches). HBM
+  rises from 161 ns beside 13 as the package clips; DDR does not rise from 410, because 13 readers already fill the domain's
+  two channels. Quadrant on hbm14 has 209 and 373 ns under the same load (mode and node not separable).
 
 ## 6. DDR readers that saturate their domain slow its HBM readers (within SNC4)
 
@@ -175,10 +178,10 @@ Two kinds of statement appear below:
 
   | DDR readers | total, GB/s | HBM + DDR | × anchor (d) | uncore GHz |
   | --- | --- | --- | --- | --- |
-  | every fourth CPU (3, 7, … 55) | 721 | 540 + 181 | 1.04 | 1.57 |
-  | the last 3 or 4 CPUs of each domain | 538 | 415 + 123 | 0.77 | 2.16 |
+  | every fourth CPU (3, 7, … 55) | 721 | 540 + 181 | 1.04 | 1.59 |
+  | the last 3 or 4 CPUs of each domain | 538 | 414 + 123 | 0.77 | 2.17 |
 
-  Striped reads 1.34 × contiguous, repeated within 0.3% in 3 launches each, and on both sockets 1,453 GB/s (2.02 × one).
+  Striped reads 1.34 × contiguous, repeated within 0.5% in 6 launches each, and on both sockets 1,453 GB/s (2.02 × one).
   Striping spreads the DDR readers over the CPU groups of section 5, and the HBM readers gain too. The gain over HBM-only
   (4%) is below the 5% threshold, so "no split beats HBM-only" stands; "a split loses a quarter" does not. The h = 7,
   10, 12, 13 splits have not been run striped.
