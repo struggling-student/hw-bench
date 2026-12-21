@@ -612,6 +612,14 @@ Totals unchanged: 15 held, 6 partly held, 11 failed, 8 inconclusive.
   `<site-profile>` on the two lines that name it.
 - Results (`q12.csv`): see SNC4_FINDINGS §§1, 2, 4, 6. Totals now 57: 25 held, 9 partly held, 14 failed, 9 inconclusive.
 
+### gfill repeat (approved by Lucian on 2026-12-21, rule written before it ran)
+
+- Reason: G26's case has 2 accepted launches. Section 4 of TWO_MODES.md forbids rerunning a rejected launch, so **the whole
+  block is repeated once**, unchanged (33 launches, same source of cases, order and checks), over SSH as before.
+- **Rule, fixed before the data:** both campaigns are listed in `configs/two_modes.json` and pooled. Every accepted launch of
+  either counts, a case's value is the median over all of them, and G26–G34 are rated on the pooled values with the frozen
+  ranges and code. No launch is dropped for its value, and the block is not run a third time, whatever the outcome.
+
 ## Jobs
 
 All on cresco8-hbm13, exclusive, times from `sacct` (2026-12-13, local time). Staged from `hw-bench-stage` at `6c5eced`
