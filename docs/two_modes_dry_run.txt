@@ -2978,6 +2978,129 @@ launches (rotated; even launches reversed):
    135  r3  gsweep_read_ddr_s0d0_c02_k04                   ~ 16 s
 gsweep (snc4): 135 launches, ~36.1 min of launches + ~1.0 min set-up = ~37.1 min (queue wait and the idle wait of up to 10 min not included); sbatch --time 02:07:00
 
+two-mode block gfill on the snc4 node (dry run; nothing runs)
+  job set-up: idle wait (load < 0.5, up to 10 min), foreign-job check, mode check, node state at start and end,
+  TjMax readback (thermal stop at min(77, TjMax - 5) C), build and disassembly check
+== block gfill, mode snc4 (fixture snc4: NUMA ids of the fixture; on the node every id is rediscovered)
+cases: 11 launched x 3 launch(es), 0 n/a, 0 same as another case
+  anchor_gfill_read_hbm_k14_d4_random  anchor scope=socket domains=4 cores/domain=14 total=56 layout=None pattern=random events=base  ~16 s/launch
+      note: cross-block drift anchor: the 56-core HBM read of socket 0, launched in every block
+      s0d0_read_local_hbm          read    cpus 0-13         nodes 8         membind        init random thp default 2.00 GiB  chunk 4 MiB
+      s0d1_read_local_hbm          read    cpus 14-27        nodes 9         membind        init random thp default 2.00 GiB  chunk 4 MiB
+      s0d2_read_local_hbm          read    cpus 28-41        nodes 10        membind        init random thp default 2.00 GiB  chunk 4 MiB
+      s0d3_read_local_hbm          read    cpus 42-55        nodes 11        membind        init random thp default 2.00 GiB  chunk 4 MiB
+  gfill_latency_local_hbm_n55  Q12 scope=socket domains=4 cores/domain=14 total=56 layout=None pattern=random events=base  ~20 s/launch
+      note: loaded latency: a chase on s0d0's HBM beside 55 cores streaming the same tier, each on its own domain's node (Quadrant: loaded_latency_n55; q6 has the 13 cores of the domain)
+      s0d0_latency_local_hbm       latency cpus 0            nodes 8         membind        init -      thp default 1.00 GiB
+      s0d0_read_local_hbm          read    cpus 1-13         nodes 8         membind        init random thp default 2.00 GiB  chunk 4 MiB
+      s0d1_read_local_hbm          read    cpus 14-27        nodes 9         membind        init random thp default 2.00 GiB  chunk 4 MiB
+      s0d2_read_local_hbm          read    cpus 28-41        nodes 10        membind        init random thp default 2.00 GiB  chunk 4 MiB
+      s0d3_read_local_hbm          read    cpus 42-55        nodes 11        membind        init random thp default 2.00 GiB  chunk 4 MiB
+  gfill_latency_local_ddr_n55  Q12 scope=socket domains=4 cores/domain=14 total=56 layout=None pattern=random events=base  ~20 s/launch
+      note: loaded latency: a chase on s0d0's DDR beside 55 cores streaming the same tier, each on its own domain's node (Quadrant: loaded_latency_n55; q6 has the 13 cores of the domain)
+      s0d0_latency_local_ddr       latency cpus 0            nodes 0         membind        init -      thp default 1.00 GiB
+      s0d0_read_local_ddr          read    cpus 1-13         nodes 0         membind        init random thp default 2.00 GiB  chunk 4 MiB
+      s0d1_read_local_ddr          read    cpus 14-27        nodes 1         membind        init random thp default 2.00 GiB  chunk 4 MiB
+      s0d2_read_local_ddr          read    cpus 28-41        nodes 2         membind        init random thp default 2.00 GiB  chunk 4 MiB
+      s0d3_read_local_ddr          read    cpus 42-55        nodes 3         membind        init random thp default 2.00 GiB  chunk 4 MiB
+  gfill_read_hbm_remote_k14_d4_random  Q12 scope=socket domains=4 cores/domain=14 total=56 layout=None pattern=random events=base  ~16 s/launch
+      note: cross-socket: socket 0's 56 cores reading socket 1's HBM, domain by domain (Quadrant: remote_repeat at 56 threads)
+      s0d0_read_remote_hbm         read    cpus 0-13         nodes 12        membind        init random thp default 2.00 GiB  chunk 4 MiB
+      s0d1_read_remote_hbm         read    cpus 14-27        nodes 13        membind        init random thp default 2.00 GiB  chunk 4 MiB
+      s0d2_read_remote_hbm         read    cpus 28-41        nodes 14        membind        init random thp default 2.00 GiB  chunk 4 MiB
+      s0d3_read_remote_hbm         read    cpus 42-55        nodes 15        membind        init random thp default 2.00 GiB  chunk 4 MiB
+  gfill_read_ddr_remote_k14_d4_random  Q12 scope=socket domains=4 cores/domain=14 total=56 layout=None pattern=random events=base  ~16 s/launch
+      note: cross-socket: socket 0's 56 cores reading socket 1's DDR, domain by domain (Quadrant: remote_repeat at 56 threads)
+      s0d0_read_remote_ddr         read    cpus 0-13         nodes 4         membind        init random thp default 2.00 GiB  chunk 4 MiB
+      s0d1_read_remote_ddr         read    cpus 14-27        nodes 5         membind        init random thp default 2.00 GiB  chunk 4 MiB
+      s0d2_read_remote_ddr         read    cpus 28-41        nodes 6         membind        init random thp default 2.00 GiB  chunk 4 MiB
+      s0d3_read_remote_ddr         read    cpus 42-55        nodes 7         membind        init random thp default 2.00 GiB  chunk 4 MiB
+  gfill_read_hbm_remote_k04_d4_random  Q12 scope=socket domains=4 cores/domain=4 total=16 layout=None pattern=random events=base  ~16 s/launch
+      note: cross-socket: 16 cores over the 4 domains, reaching all 4 remote HBM nodes (q4's 14 cores of one domain reach one; Quadrant peaks at 14 to 28 threads and drops at 56)
+      s0d0_read_remote_hbm         read    cpus 0-3          nodes 12        membind        init random thp default 2.00 GiB  chunk 4 MiB
+      s0d1_read_remote_hbm         read    cpus 14-17        nodes 13        membind        init random thp default 2.00 GiB  chunk 4 MiB
+      s0d2_read_remote_hbm         read    cpus 28-31        nodes 14        membind        init random thp default 2.00 GiB  chunk 4 MiB
+      s0d3_read_remote_hbm         read    cpus 42-45        nodes 15        membind        init random thp default 2.00 GiB  chunk 4 MiB
+  gfill_read_hbm_interleave_k112_thpon_random  Q12 scope=two_sockets domains=8 cores/domain=14 total=112 layout=None pattern=random events=base  ~16 s/launch
+      note: one 112-thread process page-interleaved over all 8 HBM nodes, THP on (Quadrant: span_hbm_interleave; gplace has the first-touch process)
+      s0+s1_read_socket_hbm        read    cpus 0-111        nodes 8,9,10,11,12,13,14,15 interleave     init random thp on      16.00 GiB  chunk 4 MiB
+  gfill_read_hbm_interleave_k112_thpoff_random  Q12 scope=two_sockets domains=8 cores/domain=14 total=112 layout=None pattern=random events=base  ~16 s/launch
+      note: one 112-thread process page-interleaved over all 8 HBM nodes, THP off (Quadrant: span_hbm_interleave; gplace has the first-touch process)
+      s0+s1_read_socket_hbm        read    cpus 0-111        nodes 8,9,10,11,12,13,14,15 interleave     init random thp off     16.00 GiB  chunk 4 MiB
+  gfill_read_h42_striped_d4_random  Q12 scope=socket domains=4 cores/domain=14 total=56 layout=None pattern=random events=base  ~16 s/launch
+      note: 42 HBM + 14 DDR readers on the CPUs of the Quadrant reference s0_striped_h42 (every fourth CPU reads DDR), against the HBM-only anchor
+      s0d0_read_local_hbm          read    cpus 0-2,4-6,8-10,12-13 nodes 8         membind        init random thp default 1.57 GiB  chunk 4 MiB
+      s0d0_read_local_ddr          read    cpus 3,7,11       nodes 0         membind        init random thp default 0.43 GiB  chunk 4 MiB
+      s0d1_read_local_hbm          read    cpus 14,16-18,20-22,24-26 nodes 9         membind        init random thp default 1.43 GiB  chunk 4 MiB
+      s0d1_read_local_ddr          read    cpus 15,19,23,27  nodes 1         membind        init random thp default 0.57 GiB  chunk 4 MiB
+      s0d2_read_local_hbm          read    cpus 28-30,32-34,36-38,40-41 nodes 10        membind        init random thp default 1.57 GiB  chunk 4 MiB
+      s0d2_read_local_ddr          read    cpus 31,35,39     nodes 2         membind        init random thp default 0.43 GiB  chunk 4 MiB
+      s0d3_read_local_hbm          read    cpus 42,44-46,48-50,52-54 nodes 11        membind        init random thp default 1.43 GiB  chunk 4 MiB
+      s0d3_read_local_ddr          read    cpus 43,47,51,55  nodes 3         membind        init random thp default 0.57 GiB  chunk 4 MiB
+  gfill_read_h42_contiguous_d4_random  Q12 scope=socket domains=4 cores/domain=14 total=56 layout=None pattern=random events=base  ~16 s/launch
+      note: 42 HBM + 14 DDR readers, the DDR readers on each domain's last 3 or 4 CPUs: the layout alone changes
+      s0d0_read_local_hbm          read    cpus 0-10         nodes 8         membind        init random thp default 1.57 GiB  chunk 4 MiB
+      s0d0_read_local_ddr          read    cpus 11-13        nodes 0         membind        init random thp default 0.43 GiB  chunk 4 MiB
+      s0d1_read_local_hbm          read    cpus 14-23        nodes 9         membind        init random thp default 1.43 GiB  chunk 4 MiB
+      s0d1_read_local_ddr          read    cpus 24-27        nodes 1         membind        init random thp default 0.57 GiB  chunk 4 MiB
+      s0d2_read_local_hbm          read    cpus 28-38        nodes 10        membind        init random thp default 1.57 GiB  chunk 4 MiB
+      s0d2_read_local_ddr          read    cpus 39-41        nodes 2         membind        init random thp default 0.43 GiB  chunk 4 MiB
+      s0d3_read_local_hbm          read    cpus 42-51        nodes 11        membind        init random thp default 1.43 GiB  chunk 4 MiB
+      s0d3_read_local_ddr          read    cpus 52-55        nodes 3         membind        init random thp default 0.57 GiB  chunk 4 MiB
+  gfill_read_h84_striped_d8_random  Q12 scope=two_sockets domains=8 cores/domain=14 total=112 layout=None pattern=random events=base  ~16 s/launch
+      note: the striped split on both sockets (Quadrant: s01_striped_h42)
+      s0d0_read_local_hbm          read    cpus 0-2,4-6,8-10,12-13 nodes 8         membind        init random thp default 1.57 GiB  chunk 4 MiB
+      s0d0_read_local_ddr          read    cpus 3,7,11       nodes 0         membind        init random thp default 0.43 GiB  chunk 4 MiB
+      s0d1_read_local_hbm          read    cpus 14,16-18,20-22,24-26 nodes 9         membind        init random thp default 1.43 GiB  chunk 4 MiB
+      s0d1_read_local_ddr          read    cpus 15,19,23,27  nodes 1         membind        init random thp default 0.57 GiB  chunk 4 MiB
+      s0d2_read_local_hbm          read    cpus 28-30,32-34,36-38,40-41 nodes 10        membind        init random thp default 1.57 GiB  chunk 4 MiB
+      s0d2_read_local_ddr          read    cpus 31,35,39     nodes 2         membind        init random thp default 0.43 GiB  chunk 4 MiB
+      s0d3_read_local_hbm          read    cpus 42,44-46,48-50,52-54 nodes 11        membind        init random thp default 1.43 GiB  chunk 4 MiB
+      s0d3_read_local_ddr          read    cpus 43,47,51,55  nodes 3         membind        init random thp default 0.57 GiB  chunk 4 MiB
+      s1d0_read_local_hbm          read    cpus 56-58,60-62,64-66,68-69 nodes 12        membind        init random thp default 1.57 GiB  chunk 4 MiB
+      s1d0_read_local_ddr          read    cpus 59,63,67     nodes 4         membind        init random thp default 0.43 GiB  chunk 4 MiB
+      s1d1_read_local_hbm          read    cpus 70,72-74,76-78,80-82 nodes 13        membind        init random thp default 1.43 GiB  chunk 4 MiB
+      s1d1_read_local_ddr          read    cpus 71,75,79,83  nodes 5         membind        init random thp default 0.57 GiB  chunk 4 MiB
+      s1d2_read_local_hbm          read    cpus 84-86,88-90,92-94,96-97 nodes 14        membind        init random thp default 1.57 GiB  chunk 4 MiB
+      s1d2_read_local_ddr          read    cpus 87,91,95     nodes 6         membind        init random thp default 0.43 GiB  chunk 4 MiB
+      s1d3_read_local_hbm          read    cpus 98,100-102,104-106,108-110 nodes 15        membind        init random thp default 1.43 GiB  chunk 4 MiB
+      s1d3_read_local_ddr          read    cpus 99,103,107,111 nodes 7         membind        init random thp default 0.57 GiB  chunk 4 MiB
+launches (rotated; even launches reversed):
+     1  r1  anchor_gfill_read_hbm_k14_d4_random            ~ 16 s
+     2  r1  gfill_latency_local_hbm_n55                    ~ 20 s
+     3  r1  gfill_latency_local_ddr_n55                    ~ 20 s
+     4  r1  gfill_read_hbm_remote_k14_d4_random            ~ 16 s
+     5  r1  gfill_read_ddr_remote_k14_d4_random            ~ 16 s
+     6  r1  gfill_read_hbm_remote_k04_d4_random            ~ 16 s
+     7  r1  gfill_read_hbm_interleave_k112_thpon_random    ~ 16 s
+     8  r1  gfill_read_hbm_interleave_k112_thpoff_random   ~ 16 s
+     9  r1  gfill_read_h42_striped_d4_random               ~ 16 s
+    10  r1  gfill_read_h42_contiguous_d4_random            ~ 16 s
+    11  r1  gfill_read_h84_striped_d8_random               ~ 16 s
+    12  r2  gfill_latency_local_ddr_n55                    ~ 20 s
+    13  r2  gfill_latency_local_hbm_n55                    ~ 20 s
+    14  r2  anchor_gfill_read_hbm_k14_d4_random            ~ 16 s
+    15  r2  gfill_read_h84_striped_d8_random               ~ 16 s
+    16  r2  gfill_read_h42_contiguous_d4_random            ~ 16 s
+    17  r2  gfill_read_h42_striped_d4_random               ~ 16 s
+    18  r2  gfill_read_hbm_interleave_k112_thpoff_random   ~ 16 s
+    19  r2  gfill_read_hbm_interleave_k112_thpon_random    ~ 16 s
+    20  r2  gfill_read_hbm_remote_k04_d4_random            ~ 16 s
+    21  r2  gfill_read_ddr_remote_k14_d4_random            ~ 16 s
+    22  r2  gfill_read_hbm_remote_k14_d4_random            ~ 16 s
+    23  r3  gfill_read_hbm_interleave_k112_thpoff_random   ~ 16 s
+    24  r3  gfill_read_h42_striped_d4_random               ~ 16 s
+    25  r3  gfill_read_h42_contiguous_d4_random            ~ 16 s
+    26  r3  gfill_read_h84_striped_d8_random               ~ 16 s
+    27  r3  anchor_gfill_read_hbm_k14_d4_random            ~ 16 s
+    28  r3  gfill_latency_local_hbm_n55                    ~ 20 s
+    29  r3  gfill_latency_local_ddr_n55                    ~ 20 s
+    30  r3  gfill_read_hbm_remote_k14_d4_random            ~ 16 s
+    31  r3  gfill_read_ddr_remote_k14_d4_random            ~ 16 s
+    32  r3  gfill_read_hbm_remote_k04_d4_random            ~ 16 s
+    33  r3  gfill_read_hbm_interleave_k112_thpon_random    ~ 16 s
+gfill (snc4): 33 launches, ~9.1 min of launches + ~1.0 min set-up = ~10.1 min (queue wait and the idle wait of up to 10 min not included); sbatch --time 00:46:00
+
 ################ quadrant node, SNC4 gap blocks
 two-mode block gsmoke on the quadrant node (dry run; nothing runs)
   job set-up: idle wait (load < 0.5, up to 10 min), foreign-job check, mode check, node state at start and end,
@@ -3134,6 +3257,25 @@ cases: 0 launched x 3 launch(es), 45 n/a, 0 same as another case
 launches (rotated; even launches reversed):
 gsweep (quadrant): 0 launches, ~0.0 min of launches + ~1.0 min set-up = ~1.0 min (queue wait and the idle wait of up to 10 min not included); sbatch --time 00:18:00
 
+two-mode block gfill on the quadrant node (dry run; nothing runs)
+  job set-up: idle wait (load < 0.5, up to 10 min), foreign-job check, mode check, node state at start and end,
+  TjMax readback (thermal stop at min(77, TjMax - 5) C), build and disassembly check
+== block gfill, mode quadrant (fixture quadrant: NUMA ids of the fixture; on the node every id is rediscovered)
+cases: 0 launched x 3 launch(es), 11 n/a, 0 same as another case
+  anchor_gfill_read_hbm_k14_d4_random  [n/a in quadrant: SNC4 gap block (Quadrant counterpart listed in analysis/two_modes/quadrant_reference.csv); counterpart anchor_gfill_read_hbm_k14_d4_random]
+  gfill_latency_local_hbm_n55  [n/a in quadrant: SNC4 gap block (Quadrant counterpart listed in analysis/two_modes/quadrant_reference.csv); counterpart gfill_latency_local_hbm_n55]
+  gfill_latency_local_ddr_n55  [n/a in quadrant: SNC4 gap block (Quadrant counterpart listed in analysis/two_modes/quadrant_reference.csv); counterpart gfill_latency_local_ddr_n55]
+  gfill_read_hbm_remote_k14_d4_random  [n/a in quadrant: SNC4 gap block (Quadrant counterpart listed in analysis/two_modes/quadrant_reference.csv); counterpart gfill_read_hbm_remote_k14_d4_random]
+  gfill_read_ddr_remote_k14_d4_random  [n/a in quadrant: SNC4 gap block (Quadrant counterpart listed in analysis/two_modes/quadrant_reference.csv); counterpart gfill_read_ddr_remote_k14_d4_random]
+  gfill_read_hbm_remote_k04_d4_random  [n/a in quadrant: SNC4 gap block (Quadrant counterpart listed in analysis/two_modes/quadrant_reference.csv); counterpart gfill_read_hbm_remote_k04_d4_random]
+  gfill_read_hbm_interleave_k112_thpon_random  [n/a in quadrant: SNC4 gap block (Quadrant counterpart listed in analysis/two_modes/quadrant_reference.csv); counterpart gfill_read_hbm_interleave_k112_thpon_random]
+  gfill_read_hbm_interleave_k112_thpoff_random  [n/a in quadrant: SNC4 gap block (Quadrant counterpart listed in analysis/two_modes/quadrant_reference.csv); counterpart gfill_read_hbm_interleave_k112_thpoff_random]
+  gfill_read_h42_striped_d4_random  [n/a in quadrant: SNC4 gap block (Quadrant counterpart listed in analysis/two_modes/quadrant_reference.csv); counterpart gfill_read_h42_striped_d4_random]
+  gfill_read_h42_contiguous_d4_random  [n/a in quadrant: SNC4 gap block (Quadrant counterpart listed in analysis/two_modes/quadrant_reference.csv); counterpart gfill_read_h42_contiguous_d4_random]
+  gfill_read_h84_striped_d8_random  [n/a in quadrant: SNC4 gap block (Quadrant counterpart listed in analysis/two_modes/quadrant_reference.csv); counterpart gfill_read_h84_striped_d8_random]
+launches (rotated; even launches reversed):
+gfill (quadrant): 0 launches, ~0.0 min of launches + ~1.0 min set-up = ~1.0 min (queue wait and the idle wait of up to 10 min not included); sbatch --time 00:18:00
+
 ################ gap-block summary (estimated; SNC4 only: under Quadrant every case is n/a)
 gsmoke (snc4): 6 launches, ~1.6 min of launches + ~1.0 min set-up = ~2.6 min (queue wait and the idle wait of up to 10 min not included); sbatch --time 00:23:00
 gtile (snc4): 66 launches, ~18.1 min of launches + ~1.0 min set-up = ~19.1 min (queue wait and the idle wait of up to 10 min not included); sbatch --time 01:13:00
@@ -3141,9 +3283,11 @@ gplace (snc4): 36 launches, ~9.5 min of launches + ~1.0 min set-up = ~10.5 min (
 ghybrid (snc4): 33 launches, ~8.6 min of launches + ~1.0 min set-up = ~9.6 min (queue wait and the idle wait of up to 10 min not included); sbatch --time 00:44:00
 gddr (snc4): 24 launches, ~7.2 min of launches + ~1.0 min set-up = ~8.2 min (queue wait and the idle wait of up to 10 min not included); sbatch --time 00:40:00
 gsweep (snc4): 135 launches, ~36.1 min of launches + ~1.0 min set-up = ~37.1 min (queue wait and the idle wait of up to 10 min not included); sbatch --time 02:07:00
+gfill (snc4): 33 launches, ~9.1 min of launches + ~1.0 min set-up = ~10.1 min (queue wait and the idle wait of up to 10 min not included); sbatch --time 00:46:00
 gsmoke (quadrant): 0 launches, ~0.0 min of launches + ~1.0 min set-up = ~1.0 min (queue wait and the idle wait of up to 10 min not included); sbatch --time 00:18:00
 gtile (quadrant): 0 launches, ~0.0 min of launches + ~1.0 min set-up = ~1.0 min (queue wait and the idle wait of up to 10 min not included); sbatch --time 00:18:00
 gplace (quadrant): 0 launches, ~0.0 min of launches + ~1.0 min set-up = ~1.0 min (queue wait and the idle wait of up to 10 min not included); sbatch --time 00:18:00
 ghybrid (quadrant): 0 launches, ~0.0 min of launches + ~1.0 min set-up = ~1.0 min (queue wait and the idle wait of up to 10 min not included); sbatch --time 00:18:00
 gddr (quadrant): 0 launches, ~0.0 min of launches + ~1.0 min set-up = ~1.0 min (queue wait and the idle wait of up to 10 min not included); sbatch --time 00:18:00
 gsweep (quadrant): 0 launches, ~0.0 min of launches + ~1.0 min set-up = ~1.0 min (queue wait and the idle wait of up to 10 min not included); sbatch --time 00:18:00
+gfill (quadrant): 0 launches, ~0.0 min of launches + ~1.0 min set-up = ~1.0 min (queue wait and the idle wait of up to 10 min not included); sbatch --time 00:18:00

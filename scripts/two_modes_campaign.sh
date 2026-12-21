@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # One block of the two-mode campaign (Flat Quadrant and Flat SNC4, one case list in roles:
-# src/hwbench/two_modes.py), run ON the node inside the exclusive allocation of slurm/two_modes.sbatch.
+# src/hwbench/two_modes.py), run ON the node inside the exclusive allocation of slurm/two_modes.sbatch,
+# or, with HW_BENCH_DRAINED_SSH=1 (submit_two_modes.sh --ssh), in a direct SSH session on a node that Slurm has
+# drained: no job can start there, and the block refuses, and stops, if the drain is lifted or any job appears.
 #
 # Usage: two_modes_campaign.sh [--dry-run] STAGE OUT MODE BLOCK      (or TWO_MODES_DRY_RUN=1)
 #   MODE  quadrant | snc4 (the node must be in it: hwbench.roles.check_mode, exit 2 otherwise)
 #   BLOCK smoke | q3a | q3b | q1 | q2q5 | q4 | q6 | q7q8 | q9   (docs/TWO_MODES.md, in this order), then the
-#         SNC4 gap blocks gsmoke | gtile | gplace | ghybrid | gddr | gsweep (SNC4 only: refused on the Quadrant node)
+#         SNC4 gap blocks gsmoke | gtile | gplace | ghybrid | gddr | gsweep | gfill (SNC4 only: refused on the Quadrant node)
 #   --dry-run prints the launches of the block for the mode's topology fixture with a wall-time estimate
 #   each and touches nothing (works with bash 3.2 and any Python 3.9+, on a laptop).
 # On the node: waits up to 10 min for the node to be idle (load < 0.5), refuses a foreign Slurm job,
@@ -24,13 +26,13 @@ fi
 STAGE="${1:?staged source tree}"
 OUT="${2:?campaign output directory}"
 MODE="${3:?mode: quadrant|snc4}"
-BLOCK="${4:?block: smoke|q3a|q3b|q1|q2q5|q4|q6|q7q8|q9|gsmoke|gtile|gplace|ghybrid|gddr|gsweep}"
+BLOCK="${4:?block: smoke|q3a|q3b|q1|q2q5|q4|q6|q7q8|q9|gsmoke|gtile|gplace|ghybrid|gddr|gsweep|gfill}"
 case "${MODE}" in
   quadrant | snc4) ;;
   *) echo "unknown mode: ${MODE} (quadrant|snc4)" >&2; exit 2 ;;
 esac
 case "${BLOCK}" in
-  smoke | q3a | q3b | q1 | q2q5 | q4 | q6 | q7q8 | q9 | gsmoke | gtile | gplace | ghybrid | gddr | gsweep) ;;
+  smoke | q3a | q3b | q1 | q2q5 | q4 | q6 | q7q8 | q9 | gsmoke | gtile | gplace | ghybrid | gddr | gsweep | gfill) ;;
   *) echo "unknown block: ${BLOCK}" >&2; exit 2 ;;
 esac
 PY="${TWO_MODES_PYTHON:-python3}"
@@ -52,15 +54,23 @@ fi
 
 # ---------------------------------------------------------------- on the node
 case "${MODE}:${BLOCK}" in
-  quadrant:gsmoke | quadrant:gtile | quadrant:gplace | quadrant:ghybrid | quadrant:gddr | quadrant:gsweep)
+  quadrant:gsmoke | quadrant:gtile | quadrant:gplace | quadrant:ghybrid | quadrant:gddr | quadrant:gsweep | quadrant:gfill)
     echo "block ${BLOCK} is SNC4 only (every case is n/a under Quadrant)" >&2
     exit 2
     ;;
 esac
-[[ -n "${SLURM_JOB_ID:-}" && "${HW_BENCH_EXCLUSIVE:-}" == 1 ]] || {
-  echo "two_modes_campaign.sh runs only inside the exclusive allocation of slurm/two_modes.sbatch" >&2
+JOB="${SLURM_JOB_ID:-}"
+if [[ -n "${JOB}" && "${HW_BENCH_EXCLUSIVE:-}" == 1 ]]; then
+  LAUNCH=slurm_exclusive
+  JOB_JSON="\"${JOB}\""
+elif [[ -z "${JOB}" && "${HW_BENCH_DRAINED_SSH:-}" == 1 ]]; then
+  LAUNCH=ssh_drained
+  JOB_JSON=null
+else
+  echo "two_modes_campaign.sh runs only inside the exclusive allocation of slurm/two_modes.sbatch," >&2
+  echo "or over SSH on a node drained in Slurm (HW_BENCH_DRAINED_SSH=1, no SLURM_JOB_ID)" >&2
   exit 2
-}
+fi
 HOST="$(hostname -s)"
 [[ -n "${HW_BENCH_TWO_MODES_NODE:-}" && "${HOST}" == "${HW_BENCH_TWO_MODES_NODE}" ]] || {
   echo "on ${HOST}; this block was submitted for HW_BENCH_TWO_MODES_NODE=${HW_BENCH_TWO_MODES_NODE:-}" >&2
@@ -96,19 +106,30 @@ kill_tree() {
   kill -TERM ${pids} 2>/dev/null || true
 }
 
-# check_alone [own]: no Slurm job but the allocation's own on this node ("own": it must be listed).
+# check_drained: over SSH the node must be drained in Slurm, so that no job can be placed on it.
+check_drained() {
+  local state
+  state="$(scontrol show node "${HOST}" 2>/dev/null | grep -o 'State=[^ ]*' || true)"
+  if [[ "${state}" != *DRAIN* ]]; then
+    log "${HOST} is not drained in Slurm (${state:-state unreadable}): submit the block as a job instead"
+    exit 2
+  fi
+}
+
+# check_alone [own]: no Slurm job but the allocation's own on this node ("own": it must be listed; over SSH there
+# is no own job, so every listed job is foreign).
 check_alone() {
   local listing="" others try
   for try in 1 2 3; do
     # Job id and state only: other users' names never enter the campaign's logs.
     if listing="$(squeue -h -w "${HOST}" -o '%i %T' 2>&1)"; then
-      others="$(awk -v own="${SLURM_JOB_ID}" '$1 != own' <<<"${listing}")"
+      others="$(awk -v own="${JOB}" '$1 != own' <<<"${listing}")"
       if [[ -n "${others}" ]]; then
         log "foreign Slurm job on ${HOST}: ${others}"
         exit 1
       fi
-      if [[ "${1:-}" == own ]] && ! awk -v own="${SLURM_JOB_ID}" '$1 == own {found = 1} END {exit !found}' <<<"${listing}"; then
-        log "squeue does not list the own job ${SLURM_JOB_ID} on ${HOST}"
+      if [[ "${1:-}" == own && -n "${JOB}" ]] && ! awk -v own="${JOB}" '$1 == own {found = 1} END {exit !found}' <<<"${listing}"; then
+        log "squeue does not list the own job ${JOB} on ${HOST}"
         exit 1
       fi
       return 0
@@ -165,7 +186,8 @@ on_exit() {
 }
 trap on_exit EXIT
 
-log "two-mode block ${BLOCK} (${MODE}) on ${HOST}, job ${SLURM_JOB_ID}"
+log "two-mode block ${BLOCK} (${MODE}) on ${HOST}, ${LAUNCH}${JOB:+, job ${JOB}}"
+if [[ "${LAUNCH}" == ssh_drained ]]; then check_drained; fi
 for _ in $(seq 1 120); do
   awk '{exit !($1 < 0.5)}' /proc/loadavg && break
   sleep 5
@@ -204,7 +226,7 @@ LIMIT_MC="$(awk -v t="${TJMAX_C}" -v m="${THERMAL_MARGIN_C}" -v s="${THERMAL_STO
 log "thermal stop at ${LIMIT_MC} mC: TjMax ${TJMAX_C} C from ${TJMAX_SOURCE} (${TJMAX_FILE}); turbostat TCC ${TURBOSTAT_TCC_C}, coretemp crit ${CORETEMP_CRIT_C}"
 
 meta schema_version 1 campaign_id "\"$(basename "${OUT}")\"" block "\"${BLOCK}\"" mode "\"${MODE}\"" \
-  launch_method '"slurm_exclusive"' slurm_job_id "\"${SLURM_JOB_ID}\"" node "\"${HOST}\"" \
+  launch_method "\"${LAUNCH}\"" slurm_job_id "${JOB_JSON}" node "\"${HOST}\"" \
   started_utc "\"$(date -u +%FT%TZ)\"" status '"running"' \
   thermal_stop "{\"tjmax_c\": \"${TJMAX_C}\", \"tjmax_source\": \"${TJMAX_SOURCE}\", \"tjmax_file\": \"${TJMAX_FILE}\", \"turbostat_tcc_c\": \"${TURBOSTAT_TCC_C}\", \"coretemp_crit_c\": \"${CORETEMP_CRIT_C}\", \"margin_c\": ${THERMAL_MARGIN_C}, \"stop_c\": ${THERMAL_STOP_C}, \"limit_mc\": ${LIMIT_MC}, \"poll_s\": 1}" \
   node_state '["system/node_state_start", "system/node_state_end"]' >/dev/null

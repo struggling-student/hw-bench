@@ -224,6 +224,30 @@ def foreign_jobs(host: str, own: str, run: Callable[..., Any] = subprocess.run, 
     raise RuntimeError(f"squeue failed {tries} times: {last}")
 
 
+def drained(host: str, run: Callable[..., Any] = subprocess.run, tries: int = 3) -> bool:
+    """Whether Slurm holds ``host`` drained (no job can be placed on it); RuntimeError if scontrol keeps failing."""
+
+    last = ""
+    for attempt in range(tries):
+        done = run(["scontrol", "show", "node", host], capture_output=True, text=True)
+        states = [word for word in (done.stdout or "").split() if word.startswith("State=")]
+        if done.returncode == 0 and states:
+            return "DRAIN" in states[0]
+        last = (done.stderr or "").strip() or "no State field"
+        if attempt + 1 < tries:
+            time.sleep(5)
+    raise RuntimeError(f"scontrol failed {tries} times: {last}")
+
+
+def launch_method(environ=os.environ) -> str | None:
+    """How this block may run here: in its exclusive allocation, or, asked for by HW_BENCH_DRAINED_SSH=1 and
+    outside any job, over SSH on a node drained in Slurm. None: not at all."""
+
+    if environ.get("SLURM_JOB_ID"):
+        return "slurm_exclusive" if environ.get("HW_BENCH_EXCLUSIVE") == "1" else None
+    return "ssh_drained" if environ.get("HW_BENCH_DRAINED_SSH") == "1" else None
+
+
 def sha256s(paths=SOURCES) -> dict[str, str | None]:
     out: dict[str, str | None] = {}
     for rel in paths:
@@ -296,7 +320,8 @@ def run_block(args: argparse.Namespace) -> int:
         print("the allocation does not expose every CPU of the node", file=sys.stderr)
         return EXIT_REFUSED
     host = platform.node().split(".")[0]
-    job = os.environ["SLURM_JOB_ID"]
+    job = os.environ.get("SLURM_JOB_ID") or None
+    ssh = job is None  # main() lets a block without a job through only as ssh_drained
     block = args.block
     tools = probe_tools()
     missing = [tool for tool in ("perf", "turbostat") if not tools[tool]["usable"]]
@@ -322,10 +347,12 @@ def run_block(args: argparse.Namespace) -> int:
     (out / "records").mkdir(parents=True, exist_ok=True)
     write(out / "topology.json", topo)
     meta = campaign_metadata(topo, block, campaign_id, host, dict(
-        launch_method="slurm_exclusive", slurm_job_id=job, binary=_relative(args.binary, out), tools=tools,
+        launch_method="ssh_drained" if ssh else "slurm_exclusive", slurm_job_id=job, binary=_relative(args.binary, out), tools=tools,
         tools_missing=missing, uncore_freq_paths=[str(p) for p in freq_paths], pmus=pmus, box_error=box_error,
         started_utc=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     ))
+    if ssh:
+        meta["stop_rules"]["drained"] = "the node must stay drained in Slurm, checked before every launch"
     if box is not None:
         meta["event_sets"]["boxes"] = box
     write(out / "campaign.json", meta)
@@ -344,11 +371,14 @@ def run_block(args: argparse.Namespace) -> int:
             if (out / "ABORT_THERMAL").exists():
                 raise Stop("ABORT_THERMAL present: " + (out / "ABORT_THERMAL").read_text()[-500:], EXIT_THERMAL)
             try:
-                others = foreign_jobs(host, job)
+                others = foreign_jobs(host, job or "")
+                held = not ssh or drained(host)
             except RuntimeError as exc:
                 raise Stop(str(exc))
             if others:
                 raise Stop(f"foreign Slurm job on {host}: {others}")
+            if not held:
+                raise Stop(f"{host} is no longer drained in Slurm: a job could start beside the block")
             case = cases[name]
             stem = f"{name}_r{launch}"
             records = out / "records"
@@ -758,8 +788,9 @@ def main(argv: list[str] | None = None) -> int:
             print()
         return 0
 
-    if not os.environ.get("SLURM_JOB_ID") or os.environ.get("HW_BENCH_EXCLUSIVE") != "1":
-        p.error("runs only inside the exclusive allocation of slurm/two_modes.sbatch (SLURM_JOB_ID, HW_BENCH_EXCLUSIVE=1)")
+    if launch_method() is None:
+        p.error("runs only inside the exclusive allocation of slurm/two_modes.sbatch (SLURM_JOB_ID, HW_BENCH_EXCLUSIVE=1), "
+                "or over SSH on a drained node (HW_BENCH_DRAINED_SSH=1, no SLURM_JOB_ID)")
     if args.block == "all":
         p.error("one block per job")
     if not args.expect_mode:

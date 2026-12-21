@@ -2,11 +2,12 @@
 # Stage the source and submit one block of the two-mode campaign (scripts/two_modes_campaign.sh) as an
 # exclusive allocation of the Quadrant or the SNC4 node. Source the private environment file first;
 # no site, node or account value is embedded here, and this script sources nothing itself.
-# Usage: submit_two_modes.sh [--print] MODE BLOCK
+# Usage: submit_two_modes.sh [--print] [--ssh] MODE BLOCK
 #   MODE   quadrant (node HW_BENCH_QUADRANT_NODE) | snc4 (node HW_BENCH_SNC4_NODE)
 #   BLOCK  smoke | q3a | q3b | q1 | q2q5 | q4 | q6 | q7q8 | q9   (run them in this order, one approved at a time),
-#          then the SNC4 gap blocks gsmoke | gtile | gplace | ghybrid | gddr | gsweep (SNC4 only)
+#          then the SNC4 gap blocks gsmoke | gtile | gplace | ghybrid | gddr | gsweep | gfill (SNC4 only)
 #   --print  print the exact ssh, rsync and job-submission commands, run none of them
+#   --ssh    no job: start the block over SSH on a node that is drained in Slurm (the block refuses any other node)
 # SNC4: the node has a queued gate job of another study. Set HW_BENCH_SNC4_AFTER_JOB to its job id
 # (the block then waits for it with afterany), or HW_BENCH_SNC4_GATE_CLEARED=1 once it has left the queue.
 # Optional: HW_BENCH_TIME (Slurm time limit instead of 3 x the dry-run estimate + 15 min),
@@ -14,23 +15,28 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PRINT=0
-if [[ "${1:-}" == --print ]]; then
-  PRINT=1
+DIRECT=0
+while [[ "${1:-}" == --* ]]; do
+  case "$1" in
+    --print) PRINT=1 ;;
+    --ssh) DIRECT=1 ;;
+    *) echo "unknown option: $1" >&2; exit 2 ;;
+  esac
   shift
-fi
+done
 MODE="${1:-}"
 BLOCK="${2:-}"
 case "${MODE}" in
   quadrant) NODE_VAR=HW_BENCH_QUADRANT_NODE ;;
   snc4) NODE_VAR=HW_BENCH_SNC4_NODE ;;
-  *) echo "usage: submit_two_modes.sh [--print] quadrant|snc4 BLOCK (mode: ${MODE:-missing})" >&2; exit 2 ;;
+  *) echo "usage: submit_two_modes.sh [--print] [--ssh] quadrant|snc4 BLOCK (mode: ${MODE:-missing})" >&2; exit 2 ;;
 esac
 case "${BLOCK}" in
-  smoke | q3a | q3b | q1 | q2q5 | q4 | q6 | q7q8 | q9 | gsmoke | gtile | gplace | ghybrid | gddr | gsweep) ;;
-  *) echo "unknown block: ${BLOCK:-missing} (smoke|q3a|q3b|q1|q2q5|q4|q6|q7q8|q9|gsmoke|gtile|gplace|ghybrid|gddr|gsweep)" >&2; exit 2 ;;
+  smoke | q3a | q3b | q1 | q2q5 | q4 | q6 | q7q8 | q9 | gsmoke | gtile | gplace | ghybrid | gddr | gsweep | gfill) ;;
+  *) echo "unknown block: ${BLOCK:-missing} (smoke|q3a|q3b|q1|q2q5|q4|q6|q7q8|q9|gsmoke|gtile|gplace|ghybrid|gddr|gsweep|gfill)" >&2; exit 2 ;;
 esac
 case "${MODE}:${BLOCK}" in
-  quadrant:gsmoke | quadrant:gtile | quadrant:gplace | quadrant:ghybrid | quadrant:gddr | quadrant:gsweep)
+  quadrant:gsmoke | quadrant:gtile | quadrant:gplace | quadrant:ghybrid | quadrant:gddr | quadrant:gsweep | quadrant:gfill)
     echo "block ${BLOCK} is SNC4 only (every case is n/a under Quadrant)" >&2
     exit 2
     ;;
@@ -47,6 +53,7 @@ GATE=""
 if [[ "${MODE}" == snc4 ]]; then
   GATE="${HW_BENCH_SNC4_AFTER_JOB:-}"
   if [[ -n "${GATE}" ]]; then
+    if ((DIRECT)); then echo "--ssh cannot wait for a job: unset HW_BENCH_SNC4_AFTER_JOB" >&2; exit 2; fi
     [[ "${GATE}" =~ ^[0-9]+$ ]] || { echo "HW_BENCH_SNC4_AFTER_JOB is not a job id: ${GATE}" >&2; exit 2; }
     DEPENDENCY="--dependency=afterany:${GATE}"
   elif [[ "${HW_BENCH_SNC4_GATE_CLEARED:-}" != 1 ]]; then
@@ -106,6 +113,16 @@ remote mkdir -p "${STAGE}" "${OUTPUT}"
 run rsync -a --exclude=.git --exclude=.venv --exclude=data --exclude=figures --exclude=notebooks \
   --exclude=build --exclude=__pycache__ --exclude=.ruff_cache --exclude=.pytest_cache --exclude='.*/' \
   "${ROOT}/" "${HW_BENCH_LOGIN_ALIAS}:${STAGE}/"
+if ((DIRECT)); then
+  # Detached on the node, so the block outlives this connection; its own log is run.log in the output directory.
+  START="$(printf '%q ' env HW_BENCH_DRAINED_SSH=1 "HW_BENCH_TWO_MODES_NODE=${NODE}" "HW_BENCH_EXPECT_MODE=${MODE}" \
+    bash "${STAGE}/scripts/two_modes_campaign.sh" "${STAGE}" "${OUTPUT}" "${MODE}" "${BLOCK}")"
+  LOG="$(printf '%q' "${OUTPUT}/ssh.out")"
+  remote ssh -o BatchMode=yes "${NODE}" "nohup setsid ${START}> ${LOG} 2>&1 < /dev/null & echo started"
+  echo "campaign=${RUN_ID} launch=ssh_drained node=${NODE} mode=${MODE} block=${BLOCK}"
+  echo "remote_result=${OUTPUT}"
+  exit 0
+fi
 SUBMIT=(sbatch --parsable --partition=cresco8_hbm --exclusive --mem=0 --nodes=1 --ntasks=1 --cpus-per-task=112 \
   --nodelist="${NODE}" --account="${HW_BENCH_SLURM_ACCOUNT}" --time="${LIMIT}" ${DEPENDENCY:+"${DEPENDENCY}"} \
   --job-name="hw-twomodes-${MODE}-${BLOCK}" --output="${OUTPUT}/slurm-%j.out" --error="${OUTPUT}/slurm-%j.err" \

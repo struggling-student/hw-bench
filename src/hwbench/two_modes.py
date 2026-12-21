@@ -43,9 +43,10 @@ HBM_NODE_BUDGET = 12 * GIB
 
 #: The SNC4 gap blocks: cross-tile geometry, software placement and capacity, hybrid HBM+DDR at socket scale,
 #: and the gddr diagnostic of the one-domain DDR read (added 2026-12-14, docs/TWO_MODES.md section 3.3) with its
-#: CPU-set sweep gsweep (section 3.4).
+#: CPU-set sweep gsweep (section 3.4), and gfill, the reference-table cells no block had measured (added
+#: 2026-12-21, section 3.5).
 #: They run on the SNC4 node only and after the campaign's blocks, so every ``same_as`` they name exists.
-GAP_BLOCKS = ("gsmoke", "gtile", "gplace", "ghybrid", "gddr", "gsweep")
+GAP_BLOCKS = ("gsmoke", "gtile", "gplace", "ghybrid", "gddr", "gsweep", "gfill")
 BLOCK_ORDER = ("smoke", "q3a", "q3b", "q1", "q2q5", "q4", "q6", "q7q8", "q9") + GAP_BLOCKS
 OPTIONAL_BLOCKS = ("q9",)
 #: Machinery checks: one launch per case, and the first failed or rejected launch stops the block.
@@ -66,18 +67,23 @@ STREAM_KINDS = ("read", "triad", "copy")
 # --------------------------------------------------------------------------- specification
 def _group(index: int | None, k: int, mem_role: str, kind: str = "read", *, socket: int | None = 0, offset: int = 0,
            policy: str = "membind", thp: str = "default", cpu_role: str = "domain",
-           nbytes: int = DOMAIN_BYTES, stride: int = 1) -> dict[str, Any]:
+           nbytes: int = DOMAIN_BYTES, stride: int = 1, picks: Iterable[int] | None = None) -> dict[str, Any]:
     """One member in roles: ``k`` cores of domain ``index`` of ``socket`` (index None: the whole socket's first
     k; socket None too: one process over every socket, k/sockets cores of each, cpu_role "node").
-    In a domain, the cores are the domain's CPUs ``offset``, ``offset + stride``, ... (k of them).
+    In a domain, the cores are the domain's CPUs ``offset``, ``offset + stride``, ... (k of them), or, with
+    ``picks``, exactly the CPUs at those positions of the domain (k of them; an irregular set).
 
     ``mem_role`` is one role of :mod:`hwbench.roles` or several joined by "+" (:func:`hwbench.roles.role_nodes`).
     """
 
     if stride < 1 or (stride > 1 and index is None):
         raise ValueError("a stride is for the cores of one domain, and at least 1")
+    if picks is not None:
+        picks = sorted(picks)
+        if index is None or offset or stride != 1 or len(set(picks)) != k or len(picks) != k:
+            raise ValueError("picks are k different positions of one domain, without an offset or a stride")
     return dict(socket=socket, index=index, k=k, offset=offset, mem_role=mem_role, kind=kind, policy=policy,
-                thp=thp, cpu_role=cpu_role, bytes=nbytes, stride=stride)
+                thp=thp, cpu_role=cpu_role, bytes=nbytes, stride=stride, picks=picks)
 
 
 def _domains(d: int, k: int, mem_role: str, kind: str = "read", socket: int = 0, **extra) -> list[dict[str, Any]]:
@@ -501,6 +507,66 @@ def _gsweep() -> list[dict[str, Any]]:
     return out
 
 
+#: gfill: the DDR readers of the 42 + 14 split, by domain of a socket, as positions inside the domain.  Striped:
+#: the CPUs of the Quadrant reference (bandwidth_search s0_striped_h42, every fourth CPU of the socket: 3, 7, ... 55),
+#: which puts 3 or 4 of them in each domain.  Contiguous: the same counts on each domain's last CPUs.
+STRIPED_DDR = {i: tuple(c - 14 * i for c in range(3, 56, 4) if c // 14 == i) for i in range(4)}
+CONTIGUOUS_DDR = {i: tuple(range(14 - len(p), 14)) for i, p in STRIPED_DDR.items()}
+
+
+def _split_42(ddr: dict[int, tuple[int, ...]], sockets: Iterable[int] = (0,)) -> list[dict[str, Any]]:
+    """42 HBM and 14 DDR readers per socket, every reader on its own domain's memory, each core's share as in q9."""
+
+    share = DOMAIN_BYTES // 14 // 4096 * 4096
+    out = []
+    for s in sockets:
+        for i, picks in ddr.items():
+            hbm = [c for c in range(14) if c not in picks]
+            out += [_group(i, len(hbm), "local_hbm", socket=s, picks=hbm, nbytes=len(hbm) * share),
+                    _group(i, len(picks), "local_ddr", socket=s, picks=picks, nbytes=len(picks) * share)]
+    return out
+
+
+def _gfill() -> list[dict[str, Any]]:
+    """Q12: the SNC4 cells of the Quadrant/SNC4 reference tables that no earlier block measured (section 3.5).
+
+    A chase beside 55 streaming cores, the whole socket reading the other socket's memory, one process
+    interleaved over all 8 HBM nodes, and the 42 + 14 HBM/DDR split.  Each mirrors a Quadrant measurement.
+    """
+
+    out = []
+    for tier in ("hbm", "ddr"):
+        role = f"local_{tier}"
+        out.append(_gap(f"gfill_latency_local_{tier}_n55", "Q12", "gfill",
+                        [_chaser(0, 0, role), _group(0, 13, role, offset=1, cpu_role="neighbour")]
+                        + [_group(i, 14, role, cpu_role="neighbour") for i in (1, 2, 3)],
+                        f"loaded latency: a chase on s0d0's {tier.upper()} beside 55 cores streaming the same tier, each on "
+                        "its own domain's node (Quadrant: loaded_latency_n55; q6 has the 13 cores of the domain)"))
+    for tier in ("hbm", "ddr"):
+        out.append(_gap(f"gfill_read_{tier}_remote_k14_d4_random", "Q12", "gfill", _domains(4, 14, f"remote_{tier}"),
+                        f"cross-socket: socket 0's 56 cores reading socket 1's {tier.upper()}, domain by domain "
+                        "(Quadrant: remote_repeat at 56 threads)"))
+    out.append(_gap("gfill_read_hbm_remote_k04_d4_random", "Q12", "gfill", _domains(4, 4, "remote_hbm"),
+                    "cross-socket: 16 cores over the 4 domains, reaching all 4 remote HBM nodes (q4's 14 cores of one "
+                    "domain reach one; Quadrant peaks at 14 to 28 threads and drops at 56)"))
+    for thp in ("on", "off"):
+        out.append(_gap(f"gfill_read_hbm_interleave_k112_thp{thp}_random", "Q12", "gfill",
+                        [_group(None, 112, "socket_hbm", socket=None, policy="interleave", cpu_role="node",
+                                nbytes=2 * SOCKET_BYTES, thp=thp)],
+                        f"one 112-thread process page-interleaved over all 8 HBM nodes, THP {thp} (Quadrant: "
+                        "span_hbm_interleave; gplace has the first-touch process)"))
+    out += [
+        _gap("gfill_read_h42_striped_d4_random", "Q12", "gfill", _split_42(STRIPED_DDR),
+             "42 HBM + 14 DDR readers on the CPUs of the Quadrant reference s0_striped_h42 (every fourth CPU reads DDR), "
+             "against the HBM-only anchor"),
+        _gap("gfill_read_h42_contiguous_d4_random", "Q12", "gfill", _split_42(CONTIGUOUS_DDR),
+             "42 HBM + 14 DDR readers, the DDR readers on each domain's last 3 or 4 CPUs: the layout alone changes"),
+        _gap("gfill_read_h84_striped_d8_random", "Q12", "gfill", _split_42(STRIPED_DDR, (0, 1)),
+             "the striped split on both sockets (Quadrant: s01_striped_h42)"),
+    ]
+    return out
+
+
 ANCHOR = "anchor"
 
 
@@ -530,6 +596,7 @@ def specs() -> list[dict[str, Any]]:
         "smoke": _smoke(), "q3a": _q3("read", "q3a"), "q3b": _q3("triad", "q3b") + _q3_ddr(), "q1": _q1(),
         "q2q5": _q2() + _q5(), "q4": _q4(), "q6": _q6(), "q7q8": _q7() + _q8(), "q9": _q9(),
         "gsmoke": _gsmoke(), "gtile": _gtile(), "gplace": _gplace(), "ghybrid": _ghybrid(), "gddr": _gddr(), "gsweep": _gsweep(),
+        "gfill": _gfill(),
     }
     return [spec for block in BLOCK_ORDER for spec in [_anchor(block), *by_block[block]]]
 
@@ -579,7 +646,11 @@ def _member(topo: dict[str, Any], group: dict[str, Any], pattern: str) -> dict[s
         domain = domain_id(topo, socket, group["index"])
         stride = group.get("stride", 1)
         span = group["offset"] + stride * (group["k"] - 1) + 1
-        cpus = roles.cores(topo, domain, span, "packed")[group["offset"]::stride]
+        if group.get("picks") is not None:
+            block = roles.cores(topo, domain, max(group["picks"]) + 1, "packed")
+            cpus = [block[i] for i in group["picks"]]
+        else:
+            cpus = roles.cores(topo, domain, span, "packed")[group["offset"]::stride]
         nodes = roles.role_nodes(topo, domain, group["mem_role"])
     if group["policy"] == "local":
         # No memory flag: the OS places each thread's pages on its own CPU's node, so those are the nodes.

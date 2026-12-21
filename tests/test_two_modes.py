@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from hwbench import groups, roles, two_modes
+from hwbench import bandwidth_search, groups, roles, two_modes
 from hwbench.topology import discover
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,6 +23,8 @@ CAMPAIGN = ROOT / "scripts" / "two_modes_campaign.sh"
 SUBMIT = ROOT / "scripts" / "submit_two_modes.sh"
 SBATCH = ROOT / "slurm" / "two_modes.sbatch"
 MODES = ("snc4", "quadrant")
+#: The variables that let a block run: an exclusive allocation, or SSH on a drained node.
+GATE_VARIABLES = ("SLURM_JOB_ID", "HW_BENCH_EXCLUSIVE", "HW_BENCH_DRAINED_SSH")
 GIB = 2**30
 #: bash 3.2 on a Mac is /bin/bash; elsewhere any bash.
 BASH = "/bin/bash" if Path("/bin/bash").exists() else shutil.which("bash")
@@ -297,16 +299,21 @@ GAP_CASES = {
                + [f"gsweep_read_ddr_s0d0_c{c:02d}_k04" for c in range(11)]
                + ["gsweep_read_ddr_s0d0_c00_k04_s2", "gsweep_read_ddr_s0d0_c01_k04_s2", "gsweep_read_ddr_s0d0_c00_k04_s4"]
                + [f"gsweep_read_ddr_{d}_c{c:02d}_k04" for d in ("s0d1", "s1d0") for c in (0, 1)]),
+    "gfill": [f"gfill_latency_local_{tier}_n55" for tier in ("hbm", "ddr")]
+             + ["gfill_read_hbm_remote_k14_d4_random", "gfill_read_ddr_remote_k14_d4_random",
+                "gfill_read_hbm_remote_k04_d4_random", "gfill_read_hbm_interleave_k112_thpon_random",
+                "gfill_read_hbm_interleave_k112_thpoff_random", "gfill_read_h42_striped_d4_random",
+                "gfill_read_h42_contiguous_d4_random", "gfill_read_h84_striped_d8_random"],
 }
 #: Launches per gap block on SNC4: (cases launched incl. the anchor) x launches per case.
 GAP_LAUNCHES = {"gsmoke": 6 * 1, "gtile": (1 + 11 + 4 + 2 + 4) * 3, "gplace": (1 + 11) * 3, "ghybrid": (1 + 6 + 4) * 3,
-                 "gddr": (1 + 7) * 3, "gsweep": (1 + 14 + 12 + 11 + 3 + 4) * 3}
+                 "gddr": (1 + 7) * 3, "gsweep": (1 + 14 + 12 + 11 + 3 + 4) * 3, "gfill": (1 + 2 + 3 + 2 + 3) * 3}
 
 
 def test_gap_blocks_follow_the_campaign_and_are_snc4_only(both):
     assert two_modes.BLOCK_ORDER[:9] == ("smoke", "q3a", "q3b", "q1", "q2q5", "q4", "q6", "q7q8", "q9")
     assert two_modes.BLOCK_ORDER[9:] == two_modes.GAP_BLOCKS == ("gsmoke", "gtile", "gplace", "ghybrid", "gddr",
-                                                                 "gsweep")
+                                                                 "gsweep", "gfill")
     assert two_modes.OPTIONAL_BLOCKS == ("q9",) and two_modes.SMOKE_BLOCKS == ("smoke", "gsmoke")
     assert two_modes.launches("gsmoke") == 1 and all(two_modes.launches(b) == 3 for b in GAP_CASES if b != "gsmoke")
     assert two_modes.SKIP_SNC4_GAP == ("n/a in quadrant: SNC4 gap block (Quadrant counterpart listed in "
@@ -317,7 +324,8 @@ def test_gap_blocks_follow_the_campaign_and_are_snc4_only(both):
         assert two_modes.block_launch_order(both["quadrant"], block) == [], block
         assert two_modes.block_estimate_seconds(both["snc4"], block) < 45 * 60, block
         for c in two_modes.block_cases(both["snc4"], block):
-            assert c["note"] and c["question"] in ("anchor", "Q1b", "Q1c", "Q1d", "Q1e", "Q4b", "Q6b", "Q9b", "Q10", "Q11"), c["name"]
+            assert c["note"] and c["question"] in ("anchor", "Q1b", "Q1c", "Q1d", "Q1e", "Q4b", "Q6b", "Q9b", "Q10", "Q11",
+                                                       "Q12"), c["name"]
 
 
 def _members(case):
@@ -390,6 +398,44 @@ def test_gap_block_cases_resolve_on_snc4(both):
         assert _members(c[name]) == [(domain, "read", cpus, nodes, "membind", two)], name
     with pytest.raises(ValueError):
         two_modes._group(None, 4, "local_ddr", stride=2)
+
+
+def test_gfill_cases_mirror_their_quadrant_counterparts(both):
+    topo = both["snc4"]
+    c = {c["name"]: c for c in two_modes.cases(topo)}
+    two = 2 * GIB
+    for tier, first in (("hbm", 8), ("ddr", 0)):
+        chase, *readers = _members(c[f"gfill_latency_local_{tier}_n55"])
+        assert chase == ("s0d0", "latency", [0], [first], "membind", GIB)
+        assert [m[2] for m in readers] == [list(range(1, 14)), *(list(range(14 * i, 14 * i + 14)) for i in (1, 2, 3))]
+        assert [m[3] for m in readers] == [[first + i] for i in range(4)] and sum(len(m[2]) for m in readers) == 55
+    for tier, first in (("hbm", 12), ("ddr", 4)):
+        assert _members(c[f"gfill_read_{tier}_remote_k14_d4_random"]) == [
+            (f"s0d{i}", "read", list(range(14 * i, 14 * i + 14)), [first + i], "membind", two) for i in range(4)]
+    assert [m["cpus"] for m in c["gfill_read_hbm_remote_k04_d4_random"]["members"]] == [
+        list(range(14 * i, 14 * i + 4)) for i in range(4)]
+    for thp in ("on", "off"):
+        case = c[f"gfill_read_hbm_interleave_k112_thp{thp}_random"]
+        assert _members(case) == [("s0+s1", "read", list(range(112)), list(range(8, 16)), "interleave", 16 * GIB)]
+        assert case["members"][0]["thp"] == thp and case["scope"] == "two_sockets"
+
+    def tier_cpus(name, tier):
+        return sorted(cpu for m in c[name]["members"] if m["mem_role"] == f"local_{tier}" for cpu in m["cpus"])
+
+    # The striped split runs on exactly the CPUs of the Quadrant search's s0/s01_striped_h42.
+    quadrant = {case["name"]: case for case in bandwidth_search.matrix(both["quadrant"])}
+    for name, reference in (("gfill_read_h42_striped_d4_random", "s0_striped_h42"),
+                            ("gfill_read_h84_striped_d8_random", "s01_striped_h42")):
+        for tier in ("hbm", "ddr"):
+            assert tier_cpus(name, tier) == sorted(cpu for m in quadrant[reference]["members"] if m["tier"] == tier
+                                                   for cpu in m["cpus"]), (name, tier)
+    counts = lambda name: [len(m["cpus"]) for m in c[name]["members"]]  # noqa: E731
+    assert counts("gfill_read_h42_striped_d4_random") == counts("gfill_read_h42_contiguous_d4_random") == [
+        11, 3, 10, 4, 11, 3, 10, 4]
+    assert tier_cpus("gfill_read_h42_contiguous_d4_random", "ddr") == [11, 12, 13, 24, 25, 26, 27, 39, 40, 41, 52, 53, 54, 55]
+    for bad in (dict(picks=[0, 0]), dict(picks=[0]), dict(picks=[0, 1], offset=1), dict(picks=[0, 1], stride=2)):
+        with pytest.raises(ValueError, match="picks are"):
+            two_modes._group(0, 2, "local_ddr", **bad)
 
 
 def test_gap_block_commands(both):
@@ -525,9 +571,10 @@ def test_dry_run_from_a_topology_file(tmp_path, both):
 
 
 @pytest.mark.parametrize("env", [{}, {"SLURM_JOB_ID": "1"}, {"HW_BENCH_EXCLUSIVE": "1"},
-                                 {"SLURM_JOB_ID": "1", "HW_BENCH_EXCLUSIVE": "0"}])
+                                 {"SLURM_JOB_ID": "1", "HW_BENCH_EXCLUSIVE": "0"},
+                                 {"SLURM_JOB_ID": "1", "HW_BENCH_DRAINED_SSH": "1"}, {"HW_BENCH_DRAINED_SSH": "0"}])
 def test_driver_refuses_outside_the_exclusive_allocation(tmp_path, env):
-    base = {k: v for k, v in os.environ.items() if k not in ("SLURM_JOB_ID", "HW_BENCH_EXCLUSIVE")}
+    base = {k: v for k, v in os.environ.items() if k not in GATE_VARIABLES}
     done = run_driver("--block", "smoke", "--output", str(tmp_path / "c"), "--binary", "hardware",
                       "--expect-mode", "snc4", env=dict(base, **env))
     assert done.returncode == 2 and "exclusive allocation" in done.stderr
@@ -689,8 +736,22 @@ def test_block_wrapper_dry_run_in_plain_bash(mode):
     assert "q4_read_hbm_local_k14_d1_random" in done.stdout and "thermal stop at min(77" in done.stdout
 
 
+def test_drained_reads_the_node_state():
+    driver = load_driver()
+
+    def scontrol(state, code=0):
+        return lambda *a, **k: subprocess.CompletedProcess(a, code, f"NodeName=n\n   State={state} Weight=1\n" if state else "", "x")
+
+    assert driver.drained("n", run=scontrol("IDLE+DRAIN")) and driver.drained("n", run=scontrol("DOWN+DRAIN"))
+    assert not driver.drained("n", run=scontrol("IDLE")) and not driver.drained("n", run=scontrol("DOWN"))
+    with pytest.raises(RuntimeError, match="scontrol failed"):
+        driver.drained("n", run=scontrol("IDLE", code=1), tries=1)
+    assert driver.launch_method({"SLURM_JOB_ID": "7", "HW_BENCH_EXCLUSIVE": "1"}) == "slurm_exclusive"
+    assert driver.launch_method({"HW_BENCH_DRAINED_SSH": "1"}) == "ssh_drained"
+
+
 def test_block_wrapper_refuses_bad_arguments_and_outside_slurm(tmp_path):
-    env = {k: v for k, v in os.environ.items() if k not in ("SLURM_JOB_ID", "HW_BENCH_EXCLUSIVE")}
+    env = {k: v for k, v in os.environ.items() if k not in GATE_VARIABLES}
     for args in (["cache", "q4"], ["snc4", "q10"]):
         done = subprocess.run([BASH, str(CAMPAIGN), str(ROOT), str(tmp_path), *args], capture_output=True, text=True,
                               env=env)
@@ -698,6 +759,35 @@ def test_block_wrapper_refuses_bad_arguments_and_outside_slurm(tmp_path):
     done = subprocess.run([BASH, str(CAMPAIGN), str(ROOT), str(tmp_path / "c"), "snc4", "smoke"],
                           capture_output=True, text=True, env=env)
     assert done.returncode == 2 and "exclusive allocation" in done.stderr and not (tmp_path / "c").exists()
+
+
+def fake_node(tmp_path, state):
+    """A PATH with a Slurm that reports this machine in ``state`` with no jobs, and an idle hostname."""
+
+    fake = tmp_path / "bin"
+    fake.mkdir()
+    for name, body in {"hostname": "echo fakenode", "squeue": "exit 0", "sleep": "exit 0",
+                       "scontrol": f"echo 'NodeName=fakenode CPULoad=0.01'; echo '   State={state} ThreadsPerCore=1'"}.items():
+        (fake / name).write_text(f"#!/bin/bash\n{body}\n")
+        (fake / name).chmod(0o755)
+    env = {k: v for k, v in os.environ.items() if k not in GATE_VARIABLES}
+    return dict(env, PATH=f"{fake}:{env['PATH']}", HW_BENCH_TWO_MODES_NODE="fakenode", TWO_MODES_PYTHON=sys.executable)
+
+
+@pytest.mark.skipif(not Path("/proc/loadavg").exists(), reason="the idle check reads /proc/loadavg")
+def test_ssh_wrapper_needs_a_drained_node(tmp_path):
+    env = dict(fake_node(tmp_path, "IDLE"), HW_BENCH_DRAINED_SSH="1")
+    done = subprocess.run([BASH, str(CAMPAIGN), str(ROOT), str(tmp_path / "c"), "snc4", "gfill"], capture_output=True,
+                          text=True, env=env)
+    assert done.returncode == 2 and "is not drained in Slurm (State=IDLE)" in done.stdout
+
+
+def test_ssh_wrapper_checks_the_drain_before_anything_else():
+    text = CAMPAIGN.read_text()
+    order = [text.index(s) for s in ('if [[ "${LAUNCH}" == ssh_drained ]]; then check_drained; fi',
+                                     "for _ in $(seq 1 120)", "\ncheck_alone own\n", "node_state start\nSTARTED=1")]
+    assert order == sorted(order)
+    assert 'elif [[ -z "${JOB}" && "${HW_BENCH_DRAINED_SSH:-}" == 1 ]]' in text
 
 
 def test_block_wrapper_has_the_stop_rules():
@@ -768,6 +858,19 @@ def test_submit_script_rules():
     assert not re.search(r"hbm\d\d|\b\d{6,}\b", text)  # no node name, no job id
 
 
+def test_submit_over_ssh_starts_the_block_detached_and_submits_no_job():
+    done = submit("--print", "--ssh", "snc4", "gfill", HW_BENCH_SNC4_GATE_CLEARED="1")
+    assert done.returncode == 0, done.stderr
+    assert "sbatch" not in done.stdout and "launch=ssh_drained" in done.stdout
+    start = next(line for line in done.stdout.splitlines() if "nohup" in line)
+    assert start.startswith("ssh alias 'ssh -o BatchMode=yes nodes ")
+    for part in ("HW_BENCH_DRAINED_SSH=1", "HW_BENCH_TWO_MODES_NODE=nodes", "HW_BENCH_EXPECT_MODE=snc4", "setsid", "ssh.out"):
+        assert part in start, part
+    waits = submit("--print", "--ssh", "snc4", "gfill", HW_BENCH_SNC4_AFTER_JOB="42")
+    assert waits.returncode == 2 and "cannot wait for a job" in waits.stderr
+    assert submit("--ssl", "snc4", "gfill").returncode == 2
+
+
 def test_env_example_names_the_two_mode_variables_without_values():
     text = (ROOT / "configs" / "cresco8.env.example").read_text()
     for name in ("HW_BENCH_QUADRANT_NODE", "HW_BENCH_SNC4_NODE", "HW_BENCH_SNC4_AFTER_JOB"):
@@ -808,7 +911,7 @@ def test_every_script_knows_every_block_in_order():
 
 
 def test_gap_blocks_are_refused_on_the_quadrant_node(tmp_path):
-    env = {k: v for k, v in os.environ.items() if k not in ("SLURM_JOB_ID", "HW_BENCH_EXCLUSIVE")}
+    env = {k: v for k, v in os.environ.items() if k not in GATE_VARIABLES}
     for block in two_modes.GAP_BLOCKS:
         done = subprocess.run([BASH, str(CAMPAIGN), str(ROOT), str(tmp_path / "c"), "quadrant", block],
                               capture_output=True, text=True, env=env)
@@ -982,6 +1085,16 @@ def test_foreign_job_stops_the_block(block_env, monkeypatch):
     monkeypatch.setattr(driver, "foreign_jobs", lambda host, own: ["78 someone RUNNING"])
     code, out = run("q4")
     assert code == 1 and not calls and "foreign Slurm job" in (out / "STOPPED").read_text()
+
+
+def test_ssh_block_records_its_launch_method_and_stops_when_the_drain_is_lifted(block_env, monkeypatch):
+    driver, run, calls, behaviour = block_env
+    monkeypatch.delenv("SLURM_JOB_ID")
+    monkeypatch.setattr(driver, "drained", lambda host: len(calls) < 2)
+    code, out = run("gfill")
+    meta = json.loads((out / "campaign.json").read_text())
+    assert code == 1 and len(calls) == 2 and "no longer drained" in (out / "STOPPED").read_text()
+    assert (meta["launch_method"], meta["slurm_job_id"]) == ("ssh_drained", None) and "drained" in meta["stop_rules"]
 
 
 # --- fetch: cluster paths and the login alias never reach the repo -------------------------------------
