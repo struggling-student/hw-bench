@@ -1,0 +1,80 @@
+[22:00:36] two-mode block gfill (snc4) on cresco8-hbm13, ssh_drained
+node state written to <results-root>/snc4-twomodes_gfill-20261221T220022Z/system/node_state_start
+[22:00:52] thermal stop at 77000 mC: TjMax 82 C from turbostat (system/node_state_start/turbostat_header.txt); turbostat TCC 82, coretemp crit 82
+avx512_fma: 16 in a loop of _Z11sweep_blockILi16EEvPKdPdmi._omp_fn.0 at 0x40b268
+amx_bf16: 4 in a loop of _ZZ4mainENKUlmE_clEm._omp_fn.6 at 0x407ce0
+amx_int8: 4 in a loop of _ZZ4mainENKUlmE_clEm._omp_fn.6 at 0x408de0
+avx512_vnni: 12 in a loop of _ZZ4mainENKUlmE_clEm._omp_fn.6 at 0x408a5f
+avx512_bf16: 12 in a loop of _ZZ4mainENKUlmE_clEm._omp_fn.6 at 0x40a10a
+nt_store: 1 in a loop of _ZZ4mainENKUlmE_clEm._omp_fn.2 at 0x40ae78
+[22:00:56] run_two_modes.py --block gfill
+tools missing (recorded in every record; launches still run): uncore_freq_sysfs
+[23:00:56] 1/33 r1 anchor_gfill_read_hbm_k14_d4_random
+  706.9 GB/s
+[23:01:12] 2/33 r1 gfill_latency_local_hbm_n55
+  692.0 GB/s
+[23:01:33] 3/33 r1 gfill_latency_local_ddr_n55
+  267.2 GB/s
+[23:01:54] 4/33 r1 gfill_read_hbm_remote_k14_d4_random
+  115.9 GB/s
+[23:02:10] 5/33 r1 gfill_read_ddr_remote_k14_d4_random
+  123.9 GB/s
+[23:02:26] 6/33 r1 gfill_read_hbm_remote_k04_d4_random
+  123.1 GB/s
+[23:02:42] 7/33 r1 gfill_read_hbm_interleave_k112_thpon_random
+  224.6 GB/s
+[23:02:58] 8/33 r1 gfill_read_hbm_interleave_k112_thpoff_random
+  253.7 GB/s
+[23:03:19] 9/33 r1 gfill_read_h42_striped_d4_random
+  721.6 GB/s
+[23:03:34] 10/33 r1 gfill_read_h42_contiguous_d4_random
+  537.5 GB/s
+[23:03:50] 11/33 r1 gfill_read_h84_striped_d8_random
+  1454.0 GB/s
+[23:04:06] 12/33 r2 gfill_latency_local_ddr_n55
+  266.6 GB/s
+[23:04:27] 13/33 r2 gfill_latency_local_hbm_n55
+  684.9 GB/s
+[23:04:48] 14/33 r2 anchor_gfill_read_hbm_k14_d4_random
+  692.7 GB/s
+[23:05:03] 15/33 r2 gfill_read_h84_striped_d8_random
+  1452.6 GB/s
+[23:05:19] 16/33 r2 gfill_read_h42_contiguous_d4_random
+  537.6 GB/s
+[23:05:35] 17/33 r2 gfill_read_h42_striped_d4_random
+  720.7 GB/s
+[23:05:51] 18/33 r2 gfill_read_hbm_interleave_k112_thpoff_random
+  253.8 GB/s
+[23:06:12] 19/33 r2 gfill_read_hbm_interleave_k112_thpon_random
+  226.0 GB/s
+[23:06:28] 20/33 r2 gfill_read_hbm_remote_k04_d4_random
+  122.7 GB/s
+[23:06:44] 21/33 r2 gfill_read_ddr_remote_k14_d4_random
+  123.6 GB/s
+[23:06:59] 22/33 r2 gfill_read_hbm_remote_k14_d4_random
+  116.5 GB/s
+[23:07:15] 23/33 r3 gfill_read_hbm_interleave_k112_thpoff_random
+  255.7 GB/s
+[23:07:36] 24/33 r3 gfill_read_h42_striped_d4_random
+  720.8 GB/s
+[23:07:52] 25/33 r3 gfill_read_h42_contiguous_d4_random
+  536.3 GB/s
+[23:08:08] 26/33 r3 gfill_read_h84_striped_d8_random
+  1452.6 GB/s
+[23:08:23] 27/33 r3 anchor_gfill_read_hbm_k14_d4_random
+  686.0 GB/s
+[23:08:39] 28/33 r3 gfill_latency_local_hbm_n55
+  680.6 GB/s
+[23:09:00] 29/33 r3 gfill_latency_local_ddr_n55
+  266.6 GB/s
+[23:09:21] 30/33 r3 gfill_read_hbm_remote_k14_d4_random
+  116.8 GB/s
+[23:09:37] 31/33 r3 gfill_read_ddr_remote_k14_d4_random
+  123.2 GB/s
+[23:09:52] 32/33 r3 gfill_read_hbm_remote_k04_d4_random
+  123.1 GB/s
+[23:10:08] 33/33 r3 gfill_read_hbm_interleave_k112_thpon_random
+  225.8 GB/s
+block gfill: 33 launches, 0 failed or rejected
+node state written to <results-root>/snc4-twomodes_gfill-20261221T220022Z/system/node_state_end
+[22:10:40] done
